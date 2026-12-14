@@ -5,31 +5,28 @@ import {
 } from "@tanstack/svelte-query";
 import { api, queryKeys } from "$lib/api";
 import type {
-  ExamSessionDto,
-  ExamScheduleDto,
-  SeatingDto,
-  SecretDto,
-  ProctorDto,
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
   ScheduleExamRequest,
   ScheduleExamsBulkRequest,
-  AssignSeatingRequest,
   GenerateSeatingRequest,
-  AssignSecretRequest,
   GenerateSecretsRequest,
+  CreateCommitteeRequest,
+  DistributeCommitteesRequest,
+  RecordExamAttendanceRequest,
+  RecordCustodyLogRequest,
+  ApproveGradesRequest,
   AssignProctorRequest,
   SecretGradeBatchRequest,
   ExamProblem,
   ExamSolveStatusDto,
 } from "$lib/api/types";
 
-/** Get all exam sessions for a period. */
+/** Get all exam sessions for a period (or all org sessions if periodId is omitted). */
 export function createExamSessionsQuery(periodId: () => string | undefined) {
   return createQuery(() => ({
-    queryKey: queryKeys.exam.sessions(periodId()!),
-    queryFn: () => api.listExamSessions(periodId()!),
-    enabled: !!periodId(),
+    queryKey: queryKeys.exam.sessions(periodId() ?? "all"),
+    queryFn: () => api.listExamSessions(periodId()),
     staleTime: 5 * 60 * 1000,
   }));
 }
@@ -70,15 +67,58 @@ export function createExamSeatingQuery(sessionId: string | (() => string)) {
   }));
 }
 
-/** Get secret numbers for a schedule. */
-export function createExamSecretsQuery(scheduleId: string | (() => string)) {
+/** Get committees for a session. */
+export function createExamCommitteesQuery(sessionId: string | (() => string)) {
+  const getSessionId =
+    typeof sessionId === "function" ? sessionId : () => sessionId;
+  return createQuery(() => ({
+    queryKey: queryKeys.exam.committees(getSessionId()),
+    queryFn: () => api.listCommittees(getSessionId()),
+    enabled: !!getSessionId(),
+    staleTime: 5 * 60 * 1000,
+  }));
+}
+
+/** Get secret numbers for a session (and optional schedule). */
+export function createExamSecretsQuery(
+  sessionId: string | (() => string),
+  scheduleId?: string | (() => string | undefined),
+) {
+  const getSessionId =
+    typeof sessionId === "function" ? sessionId : () => sessionId;
   const getScheduleId =
     typeof scheduleId === "function" ? scheduleId : () => scheduleId;
   return createQuery(() => ({
-    queryKey: queryKeys.exam.secrets(getScheduleId()),
-    queryFn: () => api.listSecrets(getScheduleId()),
-    enabled: !!getScheduleId(),
+    queryKey: queryKeys.exam.secrets(getSessionId(), getScheduleId()),
+    queryFn: () => api.listSecrets(getSessionId(), getScheduleId()),
+    enabled: !!getSessionId(),
     staleTime: 5 * 60 * 1000,
+  }));
+}
+
+/** Get reconciliation & audit summary for a session. */
+export function createControlReconciliationQuery(
+  sessionId: string | (() => string),
+) {
+  const getSessionId =
+    typeof sessionId === "function" ? sessionId : () => sessionId;
+  return createQuery(() => ({
+    queryKey: queryKeys.exam.reconciliation(getSessionId()),
+    queryFn: () => api.getControlReconciliation(getSessionId()),
+    enabled: !!getSessionId(),
+    staleTime: 60 * 1000,
+  }));
+}
+
+/** Get paper custody logs for a session. */
+export function createExamCustodyQuery(sessionId: string | (() => string)) {
+  const getSessionId =
+    typeof sessionId === "function" ? sessionId : () => sessionId;
+  return createQuery(() => ({
+    queryKey: queryKeys.exam.custody(getSessionId()),
+    queryFn: () => api.listExamCustody(getSessionId()),
+    enabled: !!getSessionId(),
+    staleTime: 60 * 1000,
   }));
 }
 
@@ -175,6 +215,32 @@ export function createDeleteSessionMutation() {
   }));
 }
 
+export function createLockSeatingMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: { sessionId: string; locked: boolean }) =>
+      api.lockExamSeating(variables.sessionId, variables.locked),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.session(variables.sessionId),
+      });
+    },
+  }));
+}
+
+export function createLockSecretsMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: { sessionId: string; locked: boolean }) =>
+      api.lockExamSecrets(variables.sessionId, variables.locked),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.session(variables.sessionId),
+      });
+    },
+  }));
+}
+
 /** Schedule exam mutation. */
 export function addExamSubjectMutation() {
   const queryClient = useQueryClient();
@@ -200,6 +266,13 @@ export function createDeleteScheduleMutation() {
         queryKey: queryKeys.exam.schedules(variables.sessionId),
       });
     },
+  }));
+}
+
+/** Preview seating mutation. */
+export function createPreviewSeatingMutation() {
+  return createMutation(() => ({
+    mutationFn: (data: GenerateSeatingRequest) => api.previewSeating(data),
   }));
 }
 
@@ -230,6 +303,13 @@ export function createDeleteSeatingMutation() {
   }));
 }
 
+/** Preview secrets mutation. */
+export function createPreviewSecretsMutation() {
+  return createMutation(() => ({
+    mutationFn: (data: GenerateSecretsRequest) => api.previewSecrets(data),
+  }));
+}
+
 /** Generate secrets mutation. */
 export function createGenerateSecretsMutation() {
   const queryClient = useQueryClient();
@@ -237,21 +317,121 @@ export function createGenerateSecretsMutation() {
     mutationFn: (data: GenerateSecretsRequest) => api.generateSecrets(data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.exam.secrets(variables.exam_schedule_id),
+        queryKey: queryKeys.exam.secrets(
+          variables.exam_session_id,
+          variables.exam_schedule_id ?? undefined,
+        ),
       });
     },
   }));
 }
 
-/** Delete secret mutation. */
-export function createDeleteSecretMutation() {
+/** Mark secrets delivered mutation. */
+export function createMarkSecretsDeliveredMutation(sessionId: () => string) {
   const queryClient = useQueryClient();
   return createMutation(() => ({
-    mutationFn: (variables: { id: string; scheduleId: string }) =>
-      api.deleteSecret(variables.id),
+    mutationFn: (secretIds: string[]) => api.markSecretsDelivered(secretIds),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: [...queryKeys.exam.all, "secrets", sessionId()],
+      });
+    },
+  }));
+}
+
+/** Create committee mutation. */
+export function createCommitteeMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (data: CreateCommitteeRequest) => api.createCommittee(data),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.exam.secrets(variables.scheduleId),
+        queryKey: queryKeys.exam.committees(variables.exam_session_id),
+      });
+    },
+  }));
+}
+
+/** Delete committee mutation. */
+export function createDeleteCommitteeMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: { id: string; sessionId: string }) =>
+      api.deleteCommittee(variables.id),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.committees(variables.sessionId),
+      });
+    },
+  }));
+}
+
+/** Preview committee distribution mutation. */
+export function createPreviewCommitteeDistributionMutation() {
+  return createMutation(() => ({
+    mutationFn: (data: DistributeCommitteesRequest) =>
+      api.previewCommitteeDistribution(data),
+  }));
+}
+
+/** Distribute committees mutation. */
+export function createDistributeCommitteesMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (data: DistributeCommitteesRequest) =>
+      api.distributeCommittees(data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.committees(variables.exam_session_id),
+      });
+    },
+  }));
+}
+
+/** Record exam attendance mutation. */
+export function createRecordExamAttendanceMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (data: RecordExamAttendanceRequest) =>
+      api.recordExamAttendance(data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.reconciliation(variables.exam_session_id),
+      });
+    },
+  }));
+}
+
+/** Record custody log mutation. */
+export function createRecordExamCustodyMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (data: RecordCustodyLogRequest) => api.recordExamCustody(data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.custody(variables.exam_session_id),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.reconciliation(variables.exam_session_id),
+      });
+    },
+  }));
+}
+
+/** Approve session grades mutation. */
+export function createApproveControlGradesMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: {
+      sessionId: string;
+      data: ApproveGradesRequest;
+    }) => api.approveControlGrades(variables.sessionId, variables.data),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.reconciliation(variables.sessionId),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.session(variables.sessionId),
       });
     },
   }));
@@ -279,19 +459,6 @@ export function createDeleteProctorMutation() {
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({
         queryKey: queryKeys.exam.proctors(variables.scheduleId),
-      });
-    },
-  }));
-}
-
-/** Manual seating assignment mutation. */
-export function createAssignSeatingMutation() {
-  const queryClient = useQueryClient();
-  return createMutation(() => ({
-    mutationFn: (data: AssignSeatingRequest) => api.assignSeating(data),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.exam.seating(variables.exam_session_id),
       });
     },
   }));

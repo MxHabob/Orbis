@@ -2,6 +2,7 @@ pub mod academic_framework_repos;
 pub mod academic_repos;
 pub mod assessment_repos;
 pub mod calendar_repos;
+pub mod control_ops_repos;
 pub mod dashboard_repo;
 pub mod device_repo;
 pub mod document_repos;

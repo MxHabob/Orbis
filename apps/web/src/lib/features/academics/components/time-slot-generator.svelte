@@ -3,6 +3,7 @@ import { untrack } from "svelte";
 import { toast } from "@orbis/ui";
 import { api, extractErrorMessage, type TimeSlotDto } from "$lib/api";
 import { getWeekdayOptions } from "$lib/core/i18n";
+import { academicContext } from "$lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
@@ -40,11 +41,13 @@ let {
   onSuccess,
 }: Props = $props();
 
-const weekdays = getWeekdayOptions();
+const weekdays = getWeekdayOptions(academicContext.weekStartsOn);
 const weekdayOrder = new Map(weekdays.map((day, idx) => [day.value, idx]));
 
 let selectedDays = $state<number[]>(
-  untrack(() => getDefaultStudyDays(timeSlots, weekdayOrder)),
+  untrack(() =>
+    getDefaultStudyDays(timeSlots, weekdayOrder, academicContext.workingDays),
+  ),
 );
 let startTime = $state("08:00");
 let periodsCount = $state(5);
@@ -120,7 +123,9 @@ async function handleSubmit(event: SubmitEvent) {
   isSubmitting = true;
   try {
     if (replaceExisting && timeSlots.length > 0) {
-      await Promise.all(timeSlots.map((slot) => api.deleteTimeSlot(slot.id)));
+      for (const slot of timeSlots) {
+        await api.deleteTimeSlot(slot.id);
+      }
     }
     const slots = selectedDays.flatMap((day) =>
       preview.map((row) => ({

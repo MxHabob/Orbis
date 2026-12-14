@@ -3,6 +3,7 @@ import { studentImportProfile } from "./student-profile";
 import { employeeImportProfile } from "./employee-profile";
 import { gradeImportProfile } from "./grade-profile";
 import { teacherSubjectImportProfile } from "./teacher-subject-profile";
+import { subjectImportProfile } from "./subject-profile";
 
 export {
   studentImportProfile,
@@ -24,6 +25,11 @@ export {
   teacherSubjectColumnMetadata,
   teacherSubjectGridColumns,
 } from "./teacher-subject-profile";
+export {
+  subjectImportProfile,
+  subjectColumnMetadata,
+  subjectGridColumns,
+} from "./subject-profile";
 
 export const BULK_PROFILES: Record<
   BulkProfileId,
@@ -32,6 +38,7 @@ export const BULK_PROFILES: Record<
   students: studentImportProfile,
   employees: employeeImportProfile,
   grades: gradeImportProfile,
+  subjects: subjectImportProfile,
   "teacher-subjects": teacherSubjectImportProfile,
 };
 

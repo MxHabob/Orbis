@@ -1383,27 +1383,55 @@ impl AcademicPolicy {
             .unwrap_or(true)
     }
 
-    /// Evaluates a percentage mark and returns full evaluation details (letter, Arabic appreciation, grade points, pass/honors).
-    /// Uses the configurable `grade_bands` instead of hardcoded thresholds.
-    pub fn evaluate_percentage(&self, percentage: Decimal) -> GradeEvaluationDetail {
-        let is_honors = percentage >= self.honors_threshold_percentage;
-        let is_passed = percentage >= self.passing_threshold_percentage;
+    /// Evaluates a percentage mark against an explicit passing threshold and optional gate failure,
+    /// returning full evaluation details (letter, Arabic appreciation, grade points, pass/honors).
+    ///
+    /// Invariant: when `is_passed` is `false` (either `percentage < passing_threshold` or `force_fail`),
+    /// this method NEVER returns a passing grade band (such as "D" / "مقبول"); it always selects
+    /// the failing band (or falls back to `"F"` / `"راسب"` with 0 grade points).
+    pub fn evaluate_percentage_with_threshold(
+        &self,
+        percentage: Decimal,
+        passing_threshold: Decimal,
+        force_fail: bool,
+    ) -> GradeEvaluationDetail {
+        let is_passed = !force_fail && percentage >= passing_threshold;
+        let is_honors = is_passed && percentage >= self.honors_threshold_percentage;
 
-        // Find the matching grade band: the one with the highest minimum_score
-        // that the percentage meets or exceeds.
         let bands = if self.grade_bands.is_empty() {
             default_grade_bands()
         } else {
             self.grade_bands.clone()
         };
 
-        let matched = bands
-            .iter()
-            .filter(|band| percentage >= band.minimum_score)
-            .max_by_key(|band| band.minimum_score);
+        let matched = if is_passed {
+            bands
+                .iter()
+                .filter(|band| {
+                    percentage >= band.minimum_score && band.minimum_score >= passing_threshold
+                })
+                .max_by_key(|band| band.minimum_score)
+        } else {
+            // Select the failing band (below passing_threshold, preferring zero grade_points or lowest minimum_score)
+            bands
+                .iter()
+                .filter(|band| {
+                    band.minimum_score < passing_threshold
+                        && (band.grade_points == Decimal::ZERO
+                            || band.code.eq_ignore_ascii_case("F"))
+                })
+                .max_by_key(|band| band.minimum_score)
+                .or_else(|| {
+                    bands
+                        .iter()
+                        .min_by_key(|band| band.minimum_score)
+                        .filter(|b| b.minimum_score < passing_threshold)
+                })
+        };
 
         let (letter, letter_ar, points) = match matched {
             Some(band) => (band.code.clone(), band.label_ar.clone(), band.grade_points),
+            None if is_passed => ("P".to_string(), "ناجح".to_string(), Decimal::ONE),
             None => ("F".to_string(), "راسب".to_string(), Decimal::ZERO),
         };
 
@@ -1414,6 +1442,28 @@ impl AcademicPolicy {
             is_passed,
             is_honors,
         }
+    }
+
+    /// Evaluates a percentage mark using the organization's default passing threshold.
+    pub fn evaluate_percentage(&self, percentage: Decimal) -> GradeEvaluationDetail {
+        self.evaluate_percentage_with_threshold(
+            percentage,
+            self.passing_threshold_percentage,
+            false,
+        )
+    }
+
+    /// Evaluates a subject's percentage mark using its effective passing threshold
+    /// (respecting per-subject / per-stage overrides and optional exam gate failure).
+    pub fn evaluate_subject_percentage(
+        &self,
+        subject_id: Uuid,
+        subject_code: &str,
+        percentage: Decimal,
+        force_fail: bool,
+    ) -> GradeEvaluationDetail {
+        let threshold = self.effective_passing_threshold(subject_id, subject_code);
+        self.evaluate_percentage_with_threshold(percentage, threshold, force_fail)
     }
 }
 
@@ -1625,5 +1675,30 @@ mod tests {
                 .unknown_fields
                 .contains(&"certificate_type".to_string())
         );
+    }
+
+    #[test]
+    fn evaluate_percentage_never_returns_passing_band_below_policy_threshold() {
+        let mut policy = AcademicPolicy::default();
+        policy.passing_threshold_percentage = Decimal::from(60);
+
+        // Even though default_grade_bands has D at 50, 55% is below 60% -> MUST be Fail (F / راسب)
+        let eval_55 = policy.evaluate_percentage(Decimal::from(55));
+        assert!(!eval_55.is_passed);
+        assert_eq!(eval_55.letter_grade, "F");
+        assert_eq!(eval_55.letter_grade_ar, "راسب");
+        assert_eq!(eval_55.grade_points, Decimal::ZERO);
+
+        // 60% meets threshold -> should pass with D+ or D depending on bands
+        let eval_60 = policy.evaluate_percentage(Decimal::from(60));
+        assert!(eval_60.is_passed);
+        assert_ne!(eval_60.letter_grade, "F");
+
+        // Force fail (e.g. failed minimum final exam gate) -> MUST be F / راسب even at 75%
+        let eval_gate_fail =
+            policy.evaluate_percentage_with_threshold(Decimal::from(75), Decimal::from(50), true);
+        assert!(!eval_gate_fail.is_passed);
+        assert_eq!(eval_gate_fail.letter_grade, "F");
+        assert_eq!(eval_gate_fail.letter_grade_ar, "راسب");
     }
 }

@@ -33,6 +33,14 @@ export const MODULE_PERMISSIONS = {
     "promotion:read",
   ],
   finance: ["finance:read", "finance:write", "finance:payment"],
+  learning: [
+    "lms:course:read",
+    "lms:course:write",
+    "lms:grade:write",
+    "lms:quiz:attempt",
+    "lms:discussion:write",
+    "lms:analytics:read",
+  ],
   templates: [
     "template:read",
     "template:write",

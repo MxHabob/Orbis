@@ -183,11 +183,12 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
   {/if}
 
   <div class="min-h-[420px] flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
-    {#if hasSheet}
+    {#if isLoading || hasSheet}
       {#key `${sectionId}:${periodId}:${subjectId}:${studentId}`}
         <OrbisGrid
           bind:this={gridRef}
           {columns}
+          loading={isLoading}
           source={visibleRows}
           rowIdKey="student_id"
           height="100%"
@@ -205,10 +206,7 @@ const hasSheet = $derived(Boolean(configuredSubjects.length && rows.length));
       {/key}
     {:else}
         <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
-          {#if isLoading}
-            <LoadingIndicator size={20} />
-            <p role="status">{m.common_control_loading()}</p>
-          {:else if loadError}
+          {#if loadError}
             <p role="alert">{m.exams_grade_sheet_load_error()}</p>
             <Button variant="outline" size="sm" onclick={onRefresh}>{m.common_action_retry()}</Button>
           {:else if !sectionId || !periodId}

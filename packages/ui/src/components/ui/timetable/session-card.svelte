@@ -13,7 +13,7 @@ import { formatTimeRange, resolveSubjectColor } from "./utils.js";
 interface Props {
   lesson: any;
   timeSlot?: any;
-  viewMode?: "class" | "teacher" | "room" | "subject" | "matrix";
+  viewMode?: "class" | "teacher" | "room" | "subject" | "matrix" | "exam";
   locale?: string;
   getSubjectName?: (id: string) => string;
   getTeacherName?: (id: string) => string;
@@ -222,7 +222,7 @@ function handleDragStart(e: DragEvent) {
         ? 'mt-1 text-[10px]'
         : 'mt-1.5 text-[11px]'}"
     >
-      {#if viewMode !== "class" && viewMode !== "subject" && className}
+      {#if (viewMode === "exam" || (viewMode !== "class" && viewMode !== "subject")) && className}
         <span
           class="inline-flex max-w-[130px] items-center gap-1 truncate font-medium text-foreground/85"
           title={className}
@@ -240,7 +240,7 @@ function handleDragStart(e: DragEvent) {
           >
             <span class="truncate">{teacherName}</span>
           </span>
-        {:else}
+        {:else if viewMode !== "exam"}
           <span class="truncate italic text-muted-foreground/70">
             {isArabic ? "بدون معلم" : "No teacher"}
           </span>

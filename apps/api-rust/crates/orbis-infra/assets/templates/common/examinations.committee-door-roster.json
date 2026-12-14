@@ -1,0 +1,160 @@
+{
+  "code": "examinations.committee-door-roster",
+  "name": "Committee Door Call Sheet",
+  "nameAr": "كشف المناداة المعلق على باب اللجنة",
+  "entityType": "exam_session",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Committee Door Call Sheet",
+      "nameAr": "كشف المناداة المعلق على باب اللجنة",
+      "documentType": "REPORT",
+      "entityType": "exam_session",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+        "unit": "mm"
+      }
+    },
+    "variables": {},
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "header-box",
+            "props": {
+              "shape": "rectangle",
+              "fill": "#ffffff",
+              "stroke": "#000000",
+              "strokeWidth": 1.6,
+              "cornerRadius": 0
+            },
+            "position": { "x": 8, "y": 8, "width": 194, "height": 26 }
+          },
+          {
+            "type": "Text",
+            "id": "title",
+            "props": {
+              "content": "كشف مناداة اللجنة",
+              "fontSize": 26,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#000000",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 12, "width": 190, "height": 18 }
+          },
+          {
+            "type": "Table",
+            "id": "roster-table",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "columns": [
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "r_seq",
+                  "width": "4%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "fontWeight": "bold"
+                },
+                {
+                  "header": "Name",
+                  "headerAr": "الاســـــم",
+                  "field": "r_name",
+                  "width": "28%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Seat",
+                  "headerAr": "رقم الجلوس",
+                  "field": "r_seat",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "fontWeight": "bold",
+                  "textColor": "#991b1b"
+                },
+                {
+                  "header": "Grade",
+                  "headerAr": "الصف",
+                  "field": "r_grade",
+                  "width": "8%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "l_seq",
+                  "width": "4%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "fontWeight": "bold"
+                },
+                {
+                  "header": "Name",
+                  "headerAr": "الاســـــم",
+                  "field": "l_name",
+                  "width": "28%",
+                  "alignment": "start",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Seat",
+                  "headerAr": "رقم الجلوس",
+                  "field": "l_seat",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "fontWeight": "bold",
+                  "textColor": "#991b1b"
+                },
+                {
+                  "header": "Grade",
+                  "headerAr": "الصف",
+                  "field": "l_grade",
+                  "width": "8%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "showHeader": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "style": {
+                "headerBgColor": "#e2e8f0",
+                "headerTextColor": "#000000",
+                "rowBgColor": "#ffffff",
+                "textColor": "#000000",
+                "fontFamily": "Noto Sans Arabic",
+                "borderColor": "#000000",
+                "borderWidth": 0.9,
+                "headerFontSize": 8.5,
+                "fontSize": 8,
+                "headerHeight": 20,
+                "rowHeight": 18,
+                "padding": 1.5
+              }
+            },
+            "position": { "x": 8, "y": 35, "width": 194, "height": 252 }
+          }
+        ]
+      }
+    ]
+  }
+}

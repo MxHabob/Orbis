@@ -742,6 +742,37 @@ pub enum DomainEvent {
         report_code: String,
         timestamp: DateTime<Utc>,
     },
+
+    // Learning Management (ORBIS LEARNING)
+    LmsCoursePublished {
+        course_id: Uuid,
+        org_id: Uuid,
+        section_subject_id: Option<Uuid>,
+        timestamp: DateTime<Utc>,
+    },
+    LmsAssignmentSubmitted {
+        submission_id: Uuid,
+        assignment_id: Uuid,
+        student_id: Uuid,
+        org_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
+    LmsQuizAttemptCompleted {
+        attempt_id: Uuid,
+        quiz_id: Uuid,
+        student_id: Uuid,
+        org_id: Uuid,
+        score_pct: i32,
+        timestamp: DateTime<Utc>,
+    },
+    LmsGradeSynced {
+        org_id: Uuid,
+        assessment_instrument_id: Uuid,
+        student_id: Uuid,
+        source_type: String,
+        source_id: Uuid,
+        timestamp: DateTime<Utc>,
+    },
 }
 
 impl DomainEvent {
@@ -1178,6 +1209,22 @@ impl DomainEvent {
             }
             DomainEvent::ReportGenerated { job_id, .. } => {
                 Some(("report.generated", "report_job", *job_id))
+            }
+
+            // Learning Management (ORBIS LEARNING)
+            DomainEvent::LmsCoursePublished { course_id, .. } => {
+                Some(("lms.course_published", "lms_course", *course_id))
+            }
+            DomainEvent::LmsAssignmentSubmitted { submission_id, .. } => {
+                Some(("lms.assignment_submitted", "lms_submission", *submission_id))
+            }
+            DomainEvent::LmsQuizAttemptCompleted { attempt_id, .. } => Some((
+                "lms.quiz_attempt_completed",
+                "lms_quiz_attempt",
+                *attempt_id,
+            )),
+            DomainEvent::LmsGradeSynced { source_id, .. } => {
+                Some(("lms.grade_synced", "lms_grade_sync", *source_id))
             }
         }
     }

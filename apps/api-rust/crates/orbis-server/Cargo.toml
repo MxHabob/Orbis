@@ -1,6 +1,6 @@
 [package]
 name = "orbis-server"
-version = "1.2.32"
+version = "1.2.33"
 edition = "2024"
 default-run = "orbis-server"
 
@@ -8,10 +8,21 @@ default-run = "orbis-server"
 name = "orbis-server"
 path = "src/main.rs"
 
+[features]
+default = ["core"]
+core = []
+autopilot = []
+learning = ["dep:orbis-learning"]
+live = ["dep:orbis-live"]
+full = ["autopilot", "learning", "live"]
+
 [dependencies]
 orbis-domain.workspace = true
 orbis-app.workspace = true
 orbis-infra.workspace = true
+orbis-entitlements.workspace = true
+orbis-learning = { workspace = true, optional = true }
+orbis-live = { workspace = true, optional = true }
 docforge-engine.workspace = true
 axum = { workspace = true, features = ["multipart"] }
 tokio.workspace = true

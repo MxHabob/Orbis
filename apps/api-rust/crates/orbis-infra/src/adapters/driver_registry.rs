@@ -190,14 +190,6 @@ const APP_STORE_MANIFESTS: &[ManifestRow] = &[
         caps: &[IntegrationCapability::AiChat],
     },
     ManifestRow {
-        id: "ollama",
-        name: "Ollama",
-        name_ar: "أولاما",
-        category: "ai-provider",
-        driver: DriverKind::NativeProtocol,
-        caps: &[IntegrationCapability::AiChat],
-    },
-    ManifestRow {
         id: "orbis-ai",
         name: "Orbis AI",
         name_ar: "ذكاء أوربيس",

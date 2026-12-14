@@ -103,6 +103,15 @@ class AcademicContextStore {
       : 7;
   }
 
+  /** Organization's active working days (1=Sun .. 7=Sat) from EntityProfile. */
+  get workingDays(): number[] {
+    const days = this.entityProfile?.calendar?.working_days;
+    if (Array.isArray(days) && days.length > 0) {
+      return days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+    }
+    return [7, 1, 2, 3, 4, 5];
+  }
+
   /** Persist organization's week_starts_on into EntityProfile. */
   async updateWeekStartsOn(day: number): Promise<void> {
     if (!Number.isInteger(day) || day < 1 || day > 7) return;
@@ -115,7 +124,34 @@ class AcademicContextStore {
       },
     };
     this.entityProfile = updated;
-    await api.updateEntityProfile(updated);
+    const latest = await api.getSettings();
+    await api.updateSettings({
+      ...latest,
+      entity_profile: updated as unknown as NonNullable<
+        import("$lib/api").OrganizationSettingsDto["entity_profile"]
+      >,
+    });
+  }
+
+  /** Persist organization's working_days into EntityProfile. */
+  async updateWorkingDays(days: number[]): Promise<void> {
+    const valid = days.filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
+    if (valid.length === 0 || !this.entityProfile) return;
+    const updated: EntityProfile = {
+      ...this.entityProfile,
+      calendar: {
+        ...this.entityProfile.calendar,
+        working_days: valid,
+      },
+    };
+    this.entityProfile = updated;
+    const latest = await api.getSettings();
+    await api.updateSettings({
+      ...latest,
+      entity_profile: updated as unknown as NonNullable<
+        import("$lib/api").OrganizationSettingsDto["entity_profile"]
+      >,
+    });
   }
 
   /** First active period or first period in list */
@@ -174,16 +210,21 @@ class AcademicContextStore {
 
       // Hydrate EntityProfile (single source of truth) and gradeScaleItems
       try {
-        const profile = await api.getEntityProfile();
-        this.entityProfile = profile;
-        if (
-          Array.isArray(profile?.policy?.grade_bands) &&
-          profile.policy.grade_bands.length > 0
-        ) {
-          this.gradeScaleItems = profile.policy.grade_bands;
+        const settings = await api.getSettings();
+        const profile =
+          (settings as { entity_profile?: EntityProfile | null })
+            .entity_profile ?? null;
+        if (profile) {
+          this.entityProfile = profile;
+          if (
+            Array.isArray(profile.policy?.grade_bands) &&
+            profile.policy.grade_bands.length > 0
+          ) {
+            this.gradeScaleItems = profile.policy.grade_bands;
+          }
         }
       } catch {
-        // non-blocking fallback if entity profile endpoint is unavailable
+        // non-blocking fallback if settings endpoint is unavailable
       }
 
       if (

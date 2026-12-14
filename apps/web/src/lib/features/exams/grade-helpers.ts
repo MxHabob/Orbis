@@ -67,7 +67,10 @@ export interface GradeScaleItem {
 
 export type GradeScaleInput = GradeScaleItem | PolicyGradeBand;
 
-function normalizeScaleItems(scaleItems?: GradeScaleInput[]): GradeScaleItem[] {
+function normalizeScaleItems(
+  scaleItems?: GradeScaleInput[],
+  passingThreshold = 50,
+): GradeScaleItem[] {
   if (!scaleItems || scaleItems.length === 0) return [];
   if ("min_score" in scaleItems[0]) {
     return scaleItems as GradeScaleItem[];
@@ -89,7 +92,7 @@ function normalizeScaleItems(scaleItems?: GradeScaleInput[]): GradeScaleItem[] {
       min_score: min,
       max_score: max,
       gpa_points: pts,
-      is_passing: min >= 50,
+      is_passing: min >= passingThreshold && pts > 0,
     };
   });
 }
@@ -104,12 +107,25 @@ export function scoreToGradeLetter(
   percentage: number,
   scaleItems?: GradeScaleInput[],
   fallbackLabel?: string,
+  passingThreshold?: number,
 ): string {
-  const normalized = normalizeScaleItems(scaleItems);
+  const normalized = normalizeScaleItems(scaleItems, passingThreshold);
   if (normalized.length > 0) {
     const sorted = [...normalized].sort((a, b) => b.min_score - a.min_score);
+    const effectivePass = passingThreshold ?? 50;
+    if (passingThreshold != null && percentage < effectivePass) {
+      const failBand = sorted.find(
+        (item) => !item.is_passing || item.min_score < effectivePass,
+      );
+      return (
+        failBand?.grade_label ?? sorted[sorted.length - 1]?.grade_label ?? "F"
+      );
+    }
     for (const item of sorted) {
-      if (percentage >= item.min_score && percentage <= item.max_score) {
+      if (percentage >= item.min_score) {
+        if (passingThreshold != null && item.min_score < effectivePass) {
+          continue;
+        }
         return item.grade_label;
       }
     }
@@ -129,18 +145,20 @@ export function scoreToGradeClass(
   scaleItems?: GradeScaleInput[],
   passingThreshold = 50,
 ): string {
-  const normalized = normalizeScaleItems(scaleItems);
+  if (percentage < passingThreshold) {
+    return "grade-fail";
+  }
+  const normalized = normalizeScaleItems(scaleItems, passingThreshold);
   if (normalized.length > 0) {
     const sorted = [...normalized].sort((a, b) => b.min_score - a.min_score);
-    for (let i = 0; i < sorted.length; i++) {
-      const item = sorted[i];
-      if (percentage >= item.min_score && percentage <= item.max_score) {
+    for (const item of sorted) {
+      if (percentage >= item.min_score) {
         return item.is_passing ? "grade-passing" : "grade-fail";
       }
     }
     return "grade-fail";
   }
-  return percentage >= passingThreshold ? "grade-passing" : "grade-fail";
+  return "grade-passing";
 }
 
 export function buildGradeColumns(

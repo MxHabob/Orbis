@@ -174,16 +174,28 @@ import type {
   ExamSessionDto,
   ExamScheduleDto,
   SeatingDto,
+  SeatingPreviewDto,
   SecretDto,
+  SecretPreviewDto,
   ProctorDto,
+  CommitteeDto,
+  CommitteeDistributionPreviewDto,
+  ExamAttendanceDto,
+  ExamCustodyLogDto,
+  ReconciliationSummaryDto,
+  ControlPolicyDto,
+  ControlPolicyInput,
   GenerateSeatingRequest,
   GenerateSecretsRequest,
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
   ScheduleExamRequest,
   ScheduleExamsBulkRequest,
-  AssignSeatingRequest,
-  AssignSecretRequest,
+  CreateCommitteeRequest,
+  DistributeCommitteesRequest,
+  RecordExamAttendanceRequest,
+  RecordCustodyLogRequest,
+  ApproveGradesRequest,
   AssignProctorRequest,
   AccountDto,
   CreateAccountRequest,
@@ -1254,10 +1266,39 @@ export interface WorkflowApprovalSettingsDto {
   policies: Record<string, WorkflowApprovalPolicyRuleDto>;
 }
 
+export interface ExamSolverPreferencesDto {
+  scope: "unscheduled" | "all";
+  max_exams_per_day: number;
+  min_days_between_exams: number;
+  morning_start: string;
+  morning_end: string;
+  afternoon_enabled: boolean;
+  afternoon_start: string;
+  afternoon_end: string;
+  exclude_weekends: boolean;
+  unify_same_subject: boolean;
+  enforce_capacity: boolean;
+  conflict_same_subject: boolean;
+  prefer_core_in_morning: boolean;
+}
+
+export interface TimetableRulesSettingsDto {
+  employment_type_rules: EmploymentTypeRuleDto[];
+  solver_preferences?: SolverPreferencesDto | null;
+  exam_solver_preferences?: ExamSolverPreferencesDto | null;
+  teacher_constraints: Record<string, TeacherConstraintDto>;
+  unavailable_slots: Array<{
+    teacher_id: string;
+    day_of_week: number;
+    time_slot_id: string;
+  }>;
+}
+
 export type OrganizationSettingsDto = SdkOrganizationSettingsDto & {
   promotion?: PromotionSettingsDto;
   security?: SecuritySettings;
   workflow?: WorkflowApprovalSettingsDto;
+  timetable_rules?: TimetableRulesSettingsDto;
 };
 
 export interface StudentProgressionItemDto {
@@ -2578,6 +2619,10 @@ export interface OrbisApiClient {
   updateSection(id: string, req: UpdateSectionRequest): Promise<SectionDto>;
   listSections(): Promise<SectionDto[]>;
   getSectionsSummary(periodId?: string): Promise<SectionsSummaryDto>;
+  getAcademicIntelligence(params?: {
+    period_id?: string;
+    section_id?: string;
+  }): Promise<AcademicIntelligenceDto>;
   getSection(id: string): Promise<SectionDto>;
   deleteSection(id: string): Promise<void>;
   restoreSection(id: string): Promise<SectionDto>;
@@ -2791,10 +2836,6 @@ export interface OrbisApiClient {
     yearId: string,
     sectionId?: string,
   ): Promise<StudentAnnualReportCard>;
-  getEntityProfile(): Promise<import("./entity-profile.types").EntityProfile>;
-  updateEntityProfile(
-    profile: import("./entity-profile.types").EntityProfile,
-  ): Promise<import("./entity-profile.types").EntityProfile>;
   listEntityProfilePresets(): Promise<
     import("./entity-profile.types").EntityProfile[]
   >;
@@ -2864,27 +2905,46 @@ export interface OrbisApiClient {
     notes?: string;
   }): Promise<BulkApproveResponse>;
 
-  // ── Exam ────────────────────────────────────────────────────
+  // ── Exam & Control ──────────────────────────────────────────
   createExamSession(req: CreateExamSessionRequest): Promise<ExamSessionDto>;
-  listExamSessions(periodId: string): Promise<ExamSessionDto[]>;
+  listExamSessions(periodId?: string): Promise<ExamSessionDto[]>;
   getExamSession(id: string): Promise<ExamSessionDto>;
   updateExamSession(
     id: string,
     req: UpdateExamSessionRequest,
   ): Promise<ExamSessionDto>;
   deleteExamSession(id: string): Promise<void>;
+  lockExamSeating(id: string, locked: boolean): Promise<ExamSessionDto>;
+  lockExamSecrets(id: string, locked: boolean): Promise<ExamSessionDto>;
+  getControlReconciliation(id: string): Promise<ReconciliationSummaryDto>;
+  approveControlGrades(id: string, req: ApproveGradesRequest): Promise<void>;
   scheduleExam(req: ScheduleExamRequest): Promise<ExamScheduleDto>;
   scheduleExamsBulk(req: ScheduleExamsBulkRequest): Promise<ExamScheduleDto[]>;
   listExamSchedules(sessionId: string): Promise<ExamScheduleDto[]>;
   deleteExamSchedule(id: string): Promise<void>;
-  assignSeating(req: AssignSeatingRequest): Promise<SeatingDto>;
+  previewSeating(req: GenerateSeatingRequest): Promise<SeatingPreviewDto>;
   listSeating(sessionId: string): Promise<SeatingDto[]>;
   generateSeating(req: GenerateSeatingRequest): Promise<SeatingDto[]>;
   deleteSeating(id: string): Promise<void>;
-  assignSecret(req: AssignSecretRequest): Promise<SecretDto>;
-  listSecrets(scheduleId: string): Promise<SecretDto[]>;
+  previewSecrets(req: GenerateSecretsRequest): Promise<SecretPreviewDto>;
+  listSecrets(sessionId: string, scheduleId?: string): Promise<SecretDto[]>;
   generateSecrets(req: GenerateSecretsRequest): Promise<SecretDto[]>;
-  deleteSecret(id: string): Promise<void>;
+  markSecretsDelivered(secretIds: string[]): Promise<number>;
+  listCommittees(sessionId: string): Promise<CommitteeDto[]>;
+  createCommittee(req: CreateCommitteeRequest): Promise<CommitteeDto>;
+  deleteCommittee(id: string): Promise<void>;
+  previewCommitteeDistribution(
+    req: DistributeCommitteesRequest,
+  ): Promise<CommitteeDistributionPreviewDto>;
+  distributeCommittees(
+    req: DistributeCommitteesRequest,
+  ): Promise<CommitteeDistributionPreviewDto>;
+  listExamAttendance(scheduleId: string): Promise<ExamAttendanceDto[]>;
+  recordExamAttendance(
+    req: RecordExamAttendanceRequest,
+  ): Promise<ExamAttendanceDto[]>;
+  listExamCustody(sessionId: string): Promise<ExamCustodyLogDto[]>;
+  recordExamCustody(req: RecordCustodyLogRequest): Promise<ExamCustodyLogDto>;
   assignProctor(req: AssignProctorRequest): Promise<ProctorDto>;
   listProctors(scheduleId: string): Promise<ProctorDto[]>;
   deleteProctor(id: string): Promise<void>;
@@ -3265,6 +3325,68 @@ export interface OrbisApiClient {
   licenseCheckFeature(featureKey: string): Promise<boolean>;
   licenseGetInstallationId(): Promise<string>;
 
+  // ── Module Entitlements ─────────────────────────────────
+  getMyEntitlements(): Promise<
+    import("@orbis/sdk").OrganizationEntitlementsDto
+  >;
+  updateMyEntitlement(
+    moduleId: import("@orbis/sdk").OrbisModuleId,
+    enabled: boolean,
+  ): Promise<import("@orbis/sdk").OrganizationEntitlementsDto>;
+
+  // ── ORBIS LEARNING ──────────────────────────────────────
+  listLearningCourses(
+    sectionSubjectId?: string,
+  ): Promise<import("./domains/learning").LmsCourseDto[]>;
+  createLearningCourse(
+    req: import("./domains/learning").CreateLmsCourseRequest,
+  ): Promise<import("./domains/learning").LmsCourseDto>;
+  getLearningCourseTree(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsCourseTreeDto>;
+  getLearningCourseAnalytics(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsCourseAnalyticsDto>;
+  createLearningModule(
+    courseId: string,
+    req: {
+      title: string;
+      title_ar?: string;
+      sort_order?: number;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsModuleDto>;
+  createLearningLesson(
+    moduleId: string,
+    req: {
+      title: string;
+      title_ar?: string;
+      lesson_type?: string;
+      duration_secs?: number;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsLessonDto>;
+  createLearningQuestionBank(req: {
+    title: string;
+    title_ar?: string;
+    subject_id?: string;
+  }): Promise<import("./domains/learning").LmsQuestionBankDto>;
+  importLearningQtiQuestion(
+    bankId: string,
+    req: { xml: string; default_points?: string },
+  ): Promise<import("./domains/learning").LmsQuestionDto>;
+  listLearningDiscussions(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsDiscussionThreadDto[]>;
+  createLearningDiscussion(
+    courseId: string,
+    req: { title: string; body: string },
+  ): Promise<import("./domains/learning").LmsDiscussionThreadDto>;
+  exportLearningCaliperEvents(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsCaliperEnvelopeDto>;
+  getLearningLtiConfig(): Promise<import("./domains/learning").LmsLtiConfigDto>;
+
   // ── Bootstrap & Regional Initialization ─────────────────────
   bootstrapDetectEnvironment(): Promise<EnvironmentDetectionResult>;
   bootstrapGenerateSlug(
@@ -3472,3 +3594,51 @@ export type BulkFeeSection = Pick<
   SectionDto,
   "id" | "name" | "name_ar" | "level"
 >;
+
+export interface GradeDistributionDto {
+  a_plus: number;
+  a: number;
+  b_plus: number;
+  b: number;
+  c_plus: number;
+  c: number;
+  d_plus: number;
+  d: number;
+  f: number;
+}
+
+export interface GenderDistributionDto {
+  male: number;
+  female: number;
+  other: number;
+}
+
+export interface AttendanceTrendPointDto {
+  date: string;
+  rate: number;
+  present: number;
+  total: number;
+}
+
+export interface AcademicIntelligenceDto {
+  period_id?: string | null;
+  section_id?: string | null;
+  passing_threshold: number;
+  excellence_threshold: number;
+  graded_records_count: number;
+  graded_students_count: number;
+  average_score?: number | null;
+  pass_rate?: number | null;
+  excellence_rate?: number | null;
+  at_risk_students_count: number;
+  grade_distribution: GradeDistributionDto;
+  gender_distribution: GenderDistributionDto;
+  attendance_records_count: number;
+  attendance_rate?: number | null;
+  attendance_trend: AttendanceTrendPointDto[];
+  behavior_records_count: number;
+  behavior_positive_count: number;
+  behavior_negative_count: number;
+  behavior_health_rate?: number | null;
+  behavior_net_points: number;
+}

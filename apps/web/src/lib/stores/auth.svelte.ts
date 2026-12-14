@@ -23,6 +23,7 @@ import { preferencesService } from "$lib/core/preferences/preferences.svelte";
 import { academicContext } from "./academic-context.svelte";
 import { orgContext } from "./org-context.svelte";
 import { tabsStore } from "./tabs.svelte";
+import { entitlementsStore } from "./entitlements.svelte";
 
 class AuthStore {
   user = $state<UserDto | null>(null);
@@ -174,6 +175,7 @@ class AuthStore {
     }
     sessionManager.stop();
     tabsStore.clearDrafts();
+    entitlementsStore.reset();
     this.user = null;
     this.token = null;
     this.refreshToken = null;

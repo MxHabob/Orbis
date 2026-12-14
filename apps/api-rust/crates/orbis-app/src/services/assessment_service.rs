@@ -39,6 +39,7 @@ use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
 use orbis_domain::iam::permission::Permission;
 use orbis_domain::queries::filters::{AttendanceFilter, GradeFilter, PaginatedList};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -1176,7 +1177,7 @@ impl AssessmentService {
             .ok_or_else(|| {
                 DomainError::Conflict("Exam session changed or is outside this organization".into())
             })?;
-        if schedule.section_subject_id != job.section_subject_id
+        if schedule.section_subject_id != Some(job.section_subject_id)
             || session.period_id != job.period_id
         {
             return Err(DomainError::Conflict(
@@ -1189,7 +1190,7 @@ impl AssessmentService {
             .map(|row| row.student_number.clone())
             .collect::<Vec<_>>();
         let current_assignments = secret_repo
-            .find_by_schedule_and_secret_numbers(schedule_id, &secret_numbers)
+            .find_by_session_and_secret_numbers(schedule.exam_session_id, &secret_numbers)
             .await?;
         let mut current_students = HashMap::with_capacity(current_assignments.len());
         for assignment in current_assignments {
@@ -1580,6 +1581,9 @@ impl AssessmentService {
                 .or_else(|| ctx.user_id()),
             updated_by: existing.as_ref().and_then(|_| ctx.user_id()),
             notes,
+            exam_session_id: existing.as_ref().and_then(|g| g.exam_session_id),
+            exam_schedule_id: existing.as_ref().and_then(|g| g.exam_schedule_id),
+            secret_number_id: existing.as_ref().and_then(|g| g.secret_number_id),
             created_at: existing
                 .as_ref()
                 .map(|grade| grade.created_at)
@@ -2447,6 +2451,9 @@ impl AssessmentService {
                     .or_else(|| ctx.user_id()),
                 updated_by: ctx.user_id(),
                 notes: item.notes,
+                exam_session_id: existing.as_ref().and_then(|g| g.exam_session_id),
+                exam_schedule_id: existing.as_ref().and_then(|g| g.exam_schedule_id),
+                secret_number_id: existing.as_ref().and_then(|g| g.secret_number_id),
                 created_at,
                 updated_at: now,
             };
@@ -3174,6 +3181,9 @@ impl AssessmentService {
             section_id,
             section_subject_id,
             scheduled_lesson_id: None,
+            exam_session_id: None,
+            exam_schedule_id: None,
+            committee_id: None,
             attendance_date: date,
             status,
             notes,
@@ -3231,6 +3241,9 @@ impl AssessmentService {
                 section_id: Some(section_id),
                 section_subject_id: item.section_subject_id,
                 scheduled_lesson_id: item.scheduled_lesson_id,
+                exam_session_id: None,
+                exam_schedule_id: None,
+                committee_id: None,
                 attendance_date: date,
                 status: item.status,
                 notes: item.notes,
@@ -3982,7 +3995,7 @@ impl AssessmentService {
         };
 
         // 2. Resolve period details and child periods
-        let (period_name, period_state, child_periods) = if let Some(pr) = &self.period_repo {
+        let (period_name, _period_state, child_periods) = if let Some(pr) = &self.period_repo {
             let p = pr.find_by_id(period_id).await?.ok_or_else(|| {
                 DomainError::NotFound(format!("Academic period {} not found", period_id))
             })?;
@@ -4919,11 +4932,19 @@ impl AssessmentService {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .filter(|card| card.status != AcademicStatus::Incomplete)
-                .map(|c| (c.student_id, c.overall_percentage))
+                .map(|c| {
+                    let score = if c.max_possible_score > Decimal::ZERO {
+                        (c.total_score / c.max_possible_score) * Decimal::from(100)
+                    } else {
+                        c.overall_percentage
+                    };
+                    (c.student_id, score)
+                })
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                AcademicCalculationEngine::compute_rankings(&scores, policy.tie_policy)
                     .into_iter()
+                    .filter_map(|(id, r)| r.round().to_u32().map(|v| (id, v)))
                     .collect()
             } else {
                 HashMap::new()
@@ -5344,11 +5365,19 @@ impl AssessmentService {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .filter(|card| card.status != AcademicStatus::Incomplete)
-                .map(|c| (c.student_id, c.overall_percentage))
+                .map(|c| {
+                    let score = if c.max_possible_score > Decimal::ZERO {
+                        (c.total_score / c.max_possible_score) * Decimal::from(100)
+                    } else {
+                        c.overall_percentage
+                    };
+                    (c.student_id, score)
+                })
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                AcademicCalculationEngine::compute_rankings(&scores, policy.tie_policy)
                     .into_iter()
+                    .filter_map(|(id, r)| r.round().to_u32().map(|v| (id, v)))
                     .collect()
             } else {
                 HashMap::new()
@@ -5564,10 +5593,8 @@ impl AssessmentService {
             .iter()
             .map(|scheme| (scheme.id, scheme.clone()))
             .collect::<HashMap<_, _>>();
-        let _monthly_fallback_max =
-            resolve_scheme_for_period(period_opt.as_ref(), None, &org_schemes)
-                .map(|s| s.max_score)
-                .filter(|max| *max > Decimal::ZERO);
+        let default_period_scheme =
+            resolve_scheme_for_period(period_opt.as_ref(), None, &org_schemes).cloned();
 
         struct CachedPeriodSubject {
             subject_id: Uuid,
@@ -5586,16 +5613,14 @@ impl AssessmentService {
                 Some(s) => (s.code.clone(), s.name.clone(), s.name_ar.clone()),
                 None => ("SUBJ".into(), "Subject".into(), None),
             };
-            let scheme = cs
-                .scheme_id
-                .map(|id| {
-                    schemes_by_id.get(&id).cloned().ok_or_else(|| {
-                        DomainError::BusinessRule(
-                            "Section subject references an unavailable assessment scheme".into(),
-                        )
-                    })
-                })
-                .transpose()?;
+            let scheme = match cs.scheme_id {
+                Some(id) => Some(schemes_by_id.get(&id).cloned().ok_or_else(|| {
+                    DomainError::BusinessRule(
+                        "Section subject references an unavailable assessment scheme".into(),
+                    )
+                })?),
+                None => default_period_scheme.clone(),
+            };
             let all_grades = self
                 .grade_repo
                 .find_by_org_section_subject_and_students(org_id, cs.id, &student_ids, &[period_id])
@@ -5684,8 +5709,12 @@ impl AssessmentService {
                     Decimal::ZERO
                 };
                 let pct = apply_rounding(raw_pct, policy.rounding_mode, policy.decimal_places);
-                let pass_threshold =
-                    policy.effective_passing_threshold(subj.subject_id, &subj.subject_code);
+                let eval = policy.evaluate_subject_percentage(
+                    subj.subject_id,
+                    &subj.subject_code,
+                    pct,
+                    any_deprived,
+                );
                 let counts_in_total =
                     policy.subject_counts_in_total(subj.subject_id, &subj.subject_code);
                 let status = if any_deprived {
@@ -5696,9 +5725,9 @@ impl AssessmentService {
                     })
                 {
                     AcademicStatus::Incomplete
-                } else if pct >= policy.honors_threshold_percentage {
+                } else if eval.is_honors {
                     AcademicStatus::PassedWithHonors
-                } else if pct >= pass_threshold {
+                } else if eval.is_passed {
                     AcademicStatus::Passed
                 } else {
                     AcademicStatus::Failed
@@ -5712,7 +5741,7 @@ impl AssessmentService {
                     breakdown,
                     percentage: pct,
                     letter_grade: (status != AcademicStatus::Incomplete)
-                        .then(|| AcademicCalculationEngine::resolve_letter_grade(pct, &policy)),
+                        .then_some(eval.letter_grade),
                     status,
                     counts_in_total,
                 });
@@ -5774,11 +5803,19 @@ impl AssessmentService {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .filter(|card| card.status != AcademicStatus::Incomplete)
-                .map(|c| (c.student_id, c.overall_percentage))
+                .map(|c| {
+                    let score = if c.max_possible_score > Decimal::ZERO {
+                        (c.total_score / c.max_possible_score) * Decimal::from(100)
+                    } else {
+                        c.overall_percentage
+                    };
+                    (c.student_id, score)
+                })
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                AcademicCalculationEngine::compute_rankings(&scores, policy.tie_policy)
                     .into_iter()
+                    .filter_map(|(id, r)| r.round().to_u32().map(|v| (id, v)))
                     .collect()
             } else {
                 HashMap::new()
@@ -6612,6 +6649,9 @@ mod assessment_service_tests {
             recorded_by: None,
             updated_by: None,
             notes: None,
+            exam_session_id: None,
+            exam_schedule_id: None,
+            secret_number_id: None,
             created_at: now,
             updated_at: now,
         };
@@ -6984,6 +7024,9 @@ mod assessment_service_tests {
                 recorded_by: None,
                 updated_by: None,
                 notes: None,
+                exam_session_id: None,
+                exam_schedule_id: None,
+                secret_number_id: None,
                 created_at: now,
                 updated_at: now,
             };

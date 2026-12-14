@@ -674,7 +674,7 @@ async function handleSubmit(e: SubmitEvent) {
       </div>
 
       {#if duplicateCount > 0}
-        <div class="rounded-md bg-warning/10 border border-warning/30 px-3 py-2 text-xs text-warning-foreground">
+        <div class="rounded-md bg-warning/10 border border-warning/30 px-3 py-2 text-xs font-medium text-warning">
           {m.common_rooms_bulk_duplicates_warning({ count: duplicateCount })}
         </div>
       {/if}

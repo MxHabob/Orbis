@@ -119,7 +119,11 @@ function startAdd() {
   }
 
   if (selectedDays.length === 0) {
-    selectedDays = getDefaultStudyDays(timeSlots, weekdayOrder);
+    selectedDays = getDefaultStudyDays(
+      timeSlots,
+      weekdayOrder,
+      academicContext.workingDays,
+    );
   }
   isBreak = false;
   breakType = "recess";
@@ -226,7 +230,9 @@ async function handleDeleteGroup(slots: TimeSlotDto[]) {
   if (slots.length === 0) return;
   isSubmitting = true;
   try {
-    await Promise.all(slots.map((slot) => api.deleteTimeSlot(slot.id)));
+    for (const slot of slots) {
+      await api.deleteTimeSlot(slot.id);
+    }
     toast.success(m.academics_schedule_time_slot_deleted());
     if (editingSlot && slots.some((slot) => slot.id === editingSlot?.id)) {
       resetForm();

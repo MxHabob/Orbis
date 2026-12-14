@@ -187,6 +187,8 @@ pub struct ReportDefinitionDto {
     pub required_permissions: Vec<String>,
     pub is_system: bool,
     pub is_active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_template_code: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -202,6 +204,9 @@ pub struct ReportParameterDto {
 fn report_definition_to_dto(
     d: orbis_domain::entities::report::ReportDefinition,
 ) -> ReportDefinitionDto {
+    let default_template_code =
+        orbis_infra::repositories::report_catalog::default_template_code_for_report(&d.code)
+            .map(str::to_string);
     ReportDefinitionDto {
         id: d.id,
         code: d.code,
@@ -234,6 +239,7 @@ fn report_definition_to_dto(
         required_permissions: d.required_permissions,
         is_system: d.is_system,
         is_active: d.is_active,
+        default_template_code,
     }
 }
 
@@ -1656,20 +1662,76 @@ pub async fn batch_print(
                 .get_or_try_init(resolve_org)
                 .await
                 .map_err(|error| ApiError::internal(error.to_string()))?;
+            let mut effective_report_code = report_code.to_owned();
+            let mut effective_provider_key = definition.data_provider_key.clone();
+            if let Some(template) = explicit_template.as_ref() {
+                title = Some(template.name.clone());
+                document_json = Some(published_template_document(&state, template).await?);
+
+                use orbis_infra::models::report::{report_definition, report_template_binding};
+                use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+
+                if let Ok(Some(binding)) = report_template_binding::Entity::find()
+                    .filter(report_template_binding::Column::TemplateId.eq(template.id))
+                    .one(&state.db)
+                    .await
+                    && let Ok(Some(bound_def)) =
+                        report_definition::Entity::find_by_id(binding.report_definition_id)
+                            .one(&state.db)
+                            .await
+                    && bound_def.org_id == ctx.tenant_id
+                    && bound_def.is_active
+                    && bound_def.code != effective_report_code
+                {
+                    check_report_permissions(&state, &ctx, &bound_def.code).await?;
+                    effective_report_code = bound_def.code;
+                    effective_provider_key = bound_def.data_provider_key;
+                } else if template.document_type.eq_ignore_ascii_case("EXAM_CARD")
+                    && effective_provider_key != "exam.seating_plan"
+                {
+                    effective_report_code = "rep.exam.student-exam-card".to_owned();
+                    effective_provider_key = "exam.seating_plan".to_owned();
+                }
+            } else {
+                let locale_key = if locale.is_rtl() { "ar" } else { "en" };
+                let binding = state
+                    .report_template_repo
+                    .find_binding(definition.id, locale_key, &OutputFormat::Pdf)
+                    .await
+                    .map_err(|error| ApiError::internal(error.to_string()))?
+                    .ok_or_else(|| {
+                        ApiError::bad_request("No published PDF template is bound to this report")
+                    })?;
+                let template = state
+                    .report_template_repo
+                    .find_by_id(binding.template_id)
+                    .await
+                    .map_err(|error| ApiError::internal(error.to_string()))?
+                    .ok_or_else(|| ApiError::not_found("Bound report template not found"))?;
+                validate_batch_template(&template, ctx.tenant_id)?;
+                title = Some(template.name.clone());
+                document_json = Some(published_template_document(&state, &template).await?);
+            }
             let provider = state
                 .report_provider_registry
-                .get_provider(&definition.data_provider_key)
+                .get_provider(&effective_provider_key)
                 .ok_or_else(|| {
                     ApiError::bad_request(format!(
-                        "No data provider for key: {}",
-                        definition.data_provider_key
+                        "No data provider for key: {effective_provider_key}"
                     ))
                 })?;
-            if !provider.supports_report_code(report_code) {
+            if !provider.supports_report_code(&effective_report_code) {
                 return Err(ApiError::bad_request(
                     "This report is unavailable for tabular printing",
                 ));
             }
+            let is_tabular_template = document_json
+                .as_deref()
+                .and_then(|json| {
+                    serde_json::from_str::<docforge_engine::model::document::TemplateDocument>(json)
+                        .ok()
+                })
+                .is_some_and(|doc| template_has_table(&doc));
             let scope = match req.scope.as_ref() {
                 Some(scope) => {
                     super::manual_sheets::resolve_print_scope(&state, &auth, scope).await?
@@ -1682,22 +1744,52 @@ pub async fn batch_print(
                     student_ids: Vec::new(),
                 },
             };
-            // The source, rather than caller-supplied contexts, owns the rows for catalog reports.
-            let documents = provider
-                .fetch_documents(&ctx, &scope, org_context, &parameters, &locale)
-                .await?;
-            if let Some(document) = documents.first() {
-                title = Some(document.title.clone());
+            if is_tabular_template {
+                let dataset = provider
+                    .fetch_data(scope.org_id, org_context, &parameters, &locale)
+                    .await?;
+                let report_title = if locale.is_rtl() {
+                    dataset.report_name_ar.clone()
+                } else {
+                    dataset.report_name.clone()
+                };
+                if title.is_none() {
+                    title = Some(report_title.clone());
+                }
+                contexts = Some(vec![serde_json::json!({
+                    "title": report_title,
+                    "report_code": dataset.report_code,
+                    "report_name": dataset.report_name,
+                    "report_name_ar": dataset.report_name_ar,
+                    "parameter_summary": dataset.parameter_summary,
+                    "total_count": dataset.total_count,
+                    "aggregations": dataset.aggregations,
+                    "groups": dataset.groups,
+                    "rows": dataset.rows,
+                    "items": dataset.rows,
+                    "records": dataset.rows,
+                })]);
+            } else {
+                // The source, rather than caller-supplied contexts, owns the rows for catalog reports.
+                let mut documents = provider
+                    .fetch_documents(&ctx, &scope, org_context, &parameters, &locale)
+                    .await?;
+                if let Some(limit) = req.preview_limit {
+                    documents.truncate(limit.clamp(1, 100));
+                }
+                if let Some(document) = documents.first() {
+                    title = Some(document.title.clone());
+                }
+                contexts = Some(
+                    documents
+                        .into_iter()
+                        .map(|document| document.context_data)
+                        .collect(),
+                );
             }
-            contexts = Some(
-                documents
-                    .into_iter()
-                    .map(|document| document.context_data)
-                    .collect(),
-            );
         }
 
-        if req.template_id.is_none() {
+        if req.template_id.is_none() && document_json.is_none() {
             let locale_key = if locale.is_rtl() { "ar" } else { "en" };
             let binding = state
                 .report_template_repo
@@ -2018,7 +2110,9 @@ pub async fn batch_print(
             super::manual_sheets::set_preprinted_a4_layout(&mut config);
         }
         title = Some(template.name.clone());
-        document_json = Some(published_template_document(&state, &template).await?);
+        if document_json.is_none() {
+            document_json = Some(published_template_document(&state, &template).await?);
+        }
     }
 
     let document_json = document_json
@@ -2083,6 +2177,22 @@ pub async fn batch_print(
         "Batch print completed"
     );
     Ok(([(header::CONTENT_TYPE, "application/pdf")], pdf.bytes))
+}
+
+pub(super) fn node_has_table(node: &docforge_engine::model::nodes::TemplateNode) -> bool {
+    if matches!(node, docforge_engine::model::nodes::TemplateNode::Table(_)) {
+        return true;
+    }
+    node.children()
+        .is_some_and(|children| children.iter().any(node_has_table))
+}
+
+pub(super) fn template_has_table(doc: &docforge_engine::model::document::TemplateDocument) -> bool {
+    node_has_table(&doc.root)
+        || doc
+            .pages
+            .iter()
+            .any(|page| page.children.iter().any(node_has_table))
 }
 
 pub(super) fn validate_batch_template(

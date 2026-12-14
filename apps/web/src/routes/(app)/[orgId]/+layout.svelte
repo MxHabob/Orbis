@@ -9,6 +9,7 @@ import {
   authStore,
   systemStore,
   licenseStore,
+  entitlementsStore,
   uiStore,
   academicContext,
 } from "$lib/stores";
@@ -70,6 +71,7 @@ onMount(() => {
     await Promise.all([
       systemStore.orgReadiness ?? systemStore.loadReadiness(),
       licenseStore.loadState(),
+      entitlementsStore.load().catch(() => {}),
       academicContext.resolveContext(data.orgId),
     ]);
     licenseReady = true;

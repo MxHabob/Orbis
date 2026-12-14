@@ -966,7 +966,13 @@ impl AcademicCalculationEngine {
             AcademicStatus::Failed
         };
 
-        let letter_grade = Self::resolve_letter_grade(percentage, policy);
+        let eval = policy.evaluate_subject_percentage(
+            subject_id,
+            &subject_code,
+            percentage,
+            failed_min_exam || is_deprived_exam || is_absent_exam,
+        );
+        let letter_grade = eval.letter_grade;
         let mut trace_notes = Vec::new();
         if failed_min_exam {
             trace_notes.push("Failed minimum final examination score requirement".into());
@@ -1203,7 +1209,9 @@ impl AcademicCalculationEngine {
             AcademicStatus::Failed
         };
 
-        let letter_grade = Self::resolve_letter_grade(percentage, policy);
+        let letter_grade = policy
+            .evaluate_subject_percentage(subject_id, &subject_code, percentage, deprived_term)
+            .letter_grade;
         let term_1_result = contributions.first().and_then(|c| c.result.clone());
         let term_2_result = contributions.get(1).and_then(|c| c.result.clone());
 
@@ -1740,7 +1748,11 @@ impl AcademicCalculationEngine {
                     apply_rounding(orig_pct, policy.rounding_mode, policy.decimal_places);
                 continue;
             }
-            r.letter_grade = Some(Self::resolve_letter_grade(r.percentage, policy));
+            r.letter_grade = Some(
+                policy
+                    .evaluate_subject_percentage(r.subject_id, &r.subject_code, r.percentage, false)
+                    .letter_grade,
+            );
             r.status = AcademicStatus::Passed;
             if let Some(trace) = r.trace.as_mut() {
                 trace.steps.push(CalculationTraceStep {
@@ -1825,7 +1837,11 @@ impl AcademicCalculationEngine {
             r.grace_marks_applied = Some(applied);
             r.annual_total = rounded_total;
             r.percentage = rounded_pct;
-            r.letter_grade = Some(Self::resolve_letter_grade(r.percentage, policy));
+            r.letter_grade = Some(
+                policy
+                    .evaluate_subject_percentage(r.subject_id, &r.subject_code, r.percentage, false)
+                    .letter_grade,
+            );
             r.status = AcademicStatus::Passed;
             if let Some(trace) = r.trace.as_mut() {
                 trace.steps.push(CalculationTraceStep {
@@ -1907,10 +1923,11 @@ impl AcademicCalculationEngine {
             policy.rounding_mode,
             policy.decimal_places,
         );
-        let eval = policy.evaluate_percentage(pct);
+        let eval =
+            policy.evaluate_subject_percentage(res.subject_id, &res.subject_code, pct, false);
         res.term_total = final_total;
         res.percentage = pct;
-        res.status = if pct >= threshold {
+        res.status = if eval.is_passed {
             AcademicStatus::Passed
         } else {
             AcademicStatus::Failed

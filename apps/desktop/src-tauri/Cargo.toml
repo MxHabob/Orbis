@@ -1,6 +1,6 @@
 [package]
 name = "orbis-desktop"
-version = "1.2.32"
+version = "1.2.33"
 description = ""
 authors = ["Mulverse", "Mohamed Alhabob"]
 edition = "2024"
@@ -34,7 +34,7 @@ tokio = { version = "1.38", features = ["full"] }
 orbis-domain = { path = "../../api-rust/crates/orbis-domain" }
 orbis-app = { path = "../../api-rust/crates/orbis-app" }
 orbis-infra = { path = "../../api-rust/crates/orbis-infra" }
-orbis-server = { path = "../../api-rust/crates/orbis-server" }
+orbis-server = { path = "../../api-rust/crates/orbis-server", default-features = false, features = ["core"] }
 docforge-engine = { path = "../../api-rust/crates/docforge-engine" }
 axum = "0.7.5"
 tower = "0.5"

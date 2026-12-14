@@ -5,6 +5,7 @@ export type BulkProfileId =
   | "students"
   | "employees"
   | "grades"
+  | "subjects"
   | "teacher-subjects";
 
 export type ValidationSeverity = "BLOCKING_ERROR" | "WARNING" | "INFO";

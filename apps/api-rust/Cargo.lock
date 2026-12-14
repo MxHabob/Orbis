@@ -2383,7 +2383,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-app"
-version = "1.2.32"
+version = "1.2.33"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2403,7 +2403,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-cli"
-version = "1.2.32"
+version = "1.2.33"
 dependencies = [
  "anyhow",
  "bcrypt",
@@ -2415,6 +2415,7 @@ dependencies = [
  "inquire",
  "orbis-app",
  "orbis-domain",
+ "orbis-entitlements",
  "orbis-infra",
  "regex",
  "reqwest",
@@ -2437,6 +2438,16 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "orbis-entitlements"
+version = "1.2.33"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
  "uuid",
 ]
 
@@ -2482,8 +2493,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "orbis-learning"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "orbis-entitlements",
+ "orbis-infra",
+ "roxmltree",
+ "rust_decimal",
+ "sea-orm",
+ "sea-orm-migration",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "uuid",
+]
+
+[[package]]
+name = "orbis-live"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "orbis-entitlements",
+ "serde",
+]
+
+[[package]]
 name = "orbis-server"
-version = "1.2.32"
+version = "1.2.33"
 dependencies = [
  "aes-gcm",
  "axum",
@@ -2494,7 +2533,10 @@ dependencies = [
  "mdns-sd",
  "orbis-app",
  "orbis-domain",
+ "orbis-entitlements",
  "orbis-infra",
+ "orbis-learning",
+ "orbis-live",
  "roxmltree",
  "rust_decimal",
  "sea-orm",
@@ -2520,6 +2562,16 @@ dependencies = [
  "chrono",
  "orbis-domain",
  "tokio",
+]
+
+[[package]]
+name = "orbis-worker"
+version = "0.1.0"
+dependencies = [
+ "sea-orm",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

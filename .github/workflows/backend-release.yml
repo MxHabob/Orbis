@@ -1,4 +1,4 @@
-name: API Release
+name: Backend Release (Server & Worker)
 
 on:
   push:
@@ -92,9 +92,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
 
-      - name: Build API server
+      - name: Build Backend binaries (Server --features full & Worker)
         working-directory: apps/api-rust
-        run: cargo build --locked --release -p orbis-server --bin orbis-server
+        run: |
+          cargo build --locked --release -p orbis-server --features full --bin orbis-server
+          cargo build --locked --release -p orbis-worker --bin orbis-worker
 
       - name: Package release archive (Linux)
         if: runner.os != 'Windows'
@@ -103,7 +105,8 @@ jobs:
         run: |
           mkdir -p release-output
           cp apps/api-rust/target/release/orbis-server release-output/orbis-server
-          chmod +x release-output/orbis-server
+          cp apps/api-rust/target/release/orbis-worker release-output/orbis-worker
+          chmod +x release-output/orbis-server release-output/orbis-worker
           printf '%s\n' "$VERSION" > release-output/VERSION
           tar -czf "Orbis-API-${VERSION}-linux-x86_64.tar.gz" -C release-output .
 
@@ -115,6 +118,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path release-output | Out-Null
           Copy-Item apps/api-rust/target/release/orbis-server.exe release-output/orbis-server.exe
+          Copy-Item apps/api-rust/target/release/orbis-worker.exe release-output/orbis-worker.exe
           Set-Content -Path release-output/VERSION -Value $env:VERSION
           Compress-Archive -Path release-output/* -DestinationPath "Orbis-API-$env:VERSION-windows-x86_64.zip" -Force
 
@@ -177,14 +181,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install --yes --no-install-recommends libdbus-1-dev libssl-dev pkg-config
 
-      - name: Build API binary
+      - name: Build Backend binaries for Docker (Server --features full & Worker)
         working-directory: apps/api-rust
-        run: cargo build --locked --release -p orbis-server --bin orbis-server
+        run: |
+          cargo build --locked --release -p orbis-server --features full --bin orbis-server
+          cargo build --locked --release -p orbis-worker --bin orbis-worker
 
       - name: Prepare runtime image context
         run: |
           mkdir -p docker-context
           cp apps/api-rust/target/release/orbis-server docker-context/orbis-server
+          cp apps/api-rust/target/release/orbis-worker docker-context/orbis-worker
           cp apps/api-rust/deploy/docker/Dockerfile.runtime docker-context/Dockerfile
 
       - name: Set up Docker Buildx

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -18,7 +19,7 @@ pub enum JobStatus {
     Cancelled,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, ToSchema)]
 pub struct TeacherConstraintDto {
     pub teacher_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -41,7 +42,7 @@ pub struct TeacherConstraintDto {
     pub preferred_period: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, ToSchema)]
 pub struct EmploymentTypeRuleDto {
     pub employment_type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,7 +63,7 @@ pub struct EmploymentTypeRuleDto {
     pub preferred_period: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum QuotaUnit {
     #[default]
@@ -70,7 +71,7 @@ pub enum QuotaUnit {
     ClockHours,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SolverPreferencesDto {
     #[serde(default)]
     pub quota_unit: QuotaUnit,
@@ -232,8 +233,18 @@ impl EmploymentTypeRuleDto {
 
 impl Default for SolverPreferencesDto {
     fn default() -> Self {
+        Self::defaults_for_institution("school")
+    }
+}
+
+impl SolverPreferencesDto {
+    pub fn defaults_for_institution(institution_type: &str) -> Self {
+        let quota_unit = match institution_type.trim().to_ascii_lowercase().as_str() {
+            "university" | "college" | "higher_education" => QuotaUnit::ClockHours,
+            _ => QuotaUnit::Periods,
+        };
         Self {
-            quota_unit: QuotaUnit::Periods,
+            quota_unit,
             minimize_teacher_gaps: true,
             minimize_section_gaps: true,
             spread_subject_across_days: true,
@@ -245,6 +256,95 @@ impl Default for SolverPreferencesDto {
             default_max_consecutive_hours: None,
         }
     }
+}
+
+/// Persisted organization-level exam solver preferences, adaptable per institution type.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ExamSolverPreferencesDto {
+    pub scope: String,
+    pub max_exams_per_day: i32,
+    pub min_days_between_exams: i32,
+    pub morning_start: String,
+    pub morning_end: String,
+    pub afternoon_enabled: bool,
+    pub afternoon_start: String,
+    pub afternoon_end: String,
+    pub exclude_weekends: bool,
+    pub unify_same_subject: bool,
+    pub enforce_capacity: bool,
+    pub conflict_same_subject: bool,
+    pub prefer_core_in_morning: bool,
+}
+
+impl Default for ExamSolverPreferencesDto {
+    fn default() -> Self {
+        Self::defaults_for_institution("school")
+    }
+}
+
+impl ExamSolverPreferencesDto {
+    pub fn defaults_for_institution(institution_type: &str) -> Self {
+        match institution_type.trim().to_ascii_lowercase().as_str() {
+            "university" | "college" | "higher_education" => Self {
+                scope: "unscheduled".into(),
+                max_exams_per_day: 1,
+                min_days_between_exams: 1,
+                morning_start: "08:00".into(),
+                morning_end: "10:00".into(),
+                afternoon_enabled: true,
+                afternoon_start: "10:30".into(),
+                afternoon_end: "12:30".into(),
+                exclude_weekends: true,
+                unify_same_subject: false,
+                enforce_capacity: true,
+                conflict_same_subject: true,
+                prefer_core_in_morning: false,
+            },
+            "institute" | "vocational" | "training_center" => Self {
+                scope: "unscheduled".into(),
+                max_exams_per_day: 1,
+                min_days_between_exams: 0,
+                morning_start: "08:00".into(),
+                morning_end: "10:00".into(),
+                afternoon_enabled: true,
+                afternoon_start: "14:00".into(),
+                afternoon_end: "16:00".into(),
+                exclude_weekends: true,
+                unify_same_subject: false,
+                enforce_capacity: true,
+                conflict_same_subject: false,
+                prefer_core_in_morning: false,
+            },
+            _ => Self {
+                scope: "unscheduled".into(),
+                max_exams_per_day: 1,
+                min_days_between_exams: 0,
+                morning_start: "08:00".into(),
+                morning_end: "10:00".into(),
+                afternoon_enabled: false,
+                afternoon_start: "10:30".into(),
+                afternoon_end: "12:30".into(),
+                exclude_weekends: true,
+                unify_same_subject: true,
+                enforce_capacity: true,
+                conflict_same_subject: false,
+                prefer_core_in_morning: true,
+            },
+        }
+    }
+}
+
+/// Persisted organization-level timetable solver rules, quality preferences,
+/// employment-type quotas, and per-teacher constraints.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct TimetableRulesSettings {
+    pub employment_type_rules: Vec<EmploymentTypeRuleDto>,
+    pub solver_preferences: Option<SolverPreferencesDto>,
+    pub exam_solver_preferences: Option<ExamSolverPreferencesDto>,
+    pub teacher_constraints: std::collections::BTreeMap<String, TeacherConstraintDto>,
+    pub unavailable_slots: Vec<TeacherUnavailableDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -268,7 +368,7 @@ pub struct TimetableProblem {
     pub solver_preferences: SolverPreferencesDto,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct TeacherUnavailableDto {
     pub teacher_id: String,
     pub day_of_week: i32,
@@ -339,11 +439,34 @@ pub struct PinnedLessonDto {
     pub room_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TimetableDiagnosticItem {
+    pub code: String,
+    pub severity: String, // "error" | "warning" | "info"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_id: Option<String>,
+    pub message: String,
+    pub message_ar: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct TimetableDiagnostics {
+    pub is_feasible: bool,
+    pub hard_conflicts: i64,
+    pub soft_penalty: i64,
+    pub section_gaps: i64,
+    pub teacher_gaps: i64,
+    #[serde(default)]
+    pub items: Vec<TimetableDiagnosticItem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TimetableSolution {
     pub job_id: String,
     pub assignments: Vec<LessonAssignmentDto>,
     pub score: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<TimetableDiagnostics>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

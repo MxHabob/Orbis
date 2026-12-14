@@ -836,21 +836,13 @@ export function useStudentExamsQuery(studentId?: string) {
       }
       if (sessions.length === 0) return [];
 
-      const schedulesBySession = await Promise.all(
-        sessions.map((session) =>
-          api.listSchedules({
-            query: { session_id: session.id },
-            throwOnError: true,
-          }),
-        ),
-      );
-      const schedules = schedulesBySession.flatMap((response) => {
-        const items = extractData<ExamScheduleDto[]>(response);
-        if (!Array.isArray(items)) {
-          throw new Error("The exam schedule response was not a list.");
-        }
-        return items;
+      const schedulesResponse = await api.listSchedules({
+        throwOnError: true,
       });
+      const schedules = extractData<ExamScheduleDto[]>(schedulesResponse);
+      if (!Array.isArray(schedules)) {
+        throw new Error("The exam schedule response was not a list.");
+      }
       const sessionById = new Map(
         sessions.map((session) => [session.id, session]),
       );
@@ -864,9 +856,9 @@ export function useStudentExamsQuery(studentId?: string) {
       return schedules
         .flatMap((schedule) => {
           const session = sessionById.get(schedule.exam_session_id);
-          const classSubject = classSubjectById.get(
-            schedule.section_subject_id,
-          );
+          const classSubject = schedule.section_subject_id
+            ? classSubjectById.get(schedule.section_subject_id)
+            : undefined;
           if (!session || !classSubject) return [];
           return [
             {

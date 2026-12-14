@@ -27,6 +27,7 @@ const referenceSources = {
   students: ["classes", "userGroups"],
   employees: ["userGroups"],
   "teacher-subjects": ["classes", "academicPeriods", "subjects", "teachers"],
+  subjects: [],
   grades: ["academicPeriods", "assessmentSchemes"],
 } as const satisfies Record<
   BulkProfileId,

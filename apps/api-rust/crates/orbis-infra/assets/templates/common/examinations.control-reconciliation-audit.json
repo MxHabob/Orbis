@@ -1,0 +1,164 @@
+{
+  "code": "examinations.control-reconciliation-audit",
+  "name": "Control Reconciliation & Approval Report",
+  "nameAr": "تقرير المراجعة والتدقيق واعتماد الدرجات",
+  "entityType": "exam_session",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Control Reconciliation & Approval Report",
+      "nameAr": "تقرير المراجعة والتدقيق واعتماد الدرجات",
+      "documentType": "REPORT",
+      "entityType": "exam_session",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "landscape",
+        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "unit": "mm"
+      }
+    },
+    "variables": {},
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "title",
+            "props": {
+              "content": "{{$org.name_ar}} — تقرير المراجعة والتدقيق واعتماد الدرجات",
+              "fontSize": 14,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 10, "width": 277, "height": 12 }
+          },
+          {
+            "type": "Table",
+            "id": "audit-table",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "columns": [
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "seq",
+                  "width": "6%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Stage",
+                  "headerAr": "المرحلة",
+                  "field": "stage",
+                  "width": "12%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Candidates",
+                  "headerAr": "المتقدمون",
+                  "field": "total_candidates",
+                  "width": "11%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Present",
+                  "headerAr": "الحضور",
+                  "field": "present_count",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Absent",
+                  "headerAr": "الغياب",
+                  "field": "absent_count",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Graded",
+                  "headerAr": "المرصود",
+                  "field": "graded_count",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Passed",
+                  "headerAr": "الناجحون",
+                  "field": "passed_count",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Failed",
+                  "headerAr": "الراسبون",
+                  "field": "failed_count",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Approved At",
+                  "headerAr": "تاريخ الاعتماد",
+                  "field": "approved_at",
+                  "width": "21%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "showHeader": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "style": {
+                "headerBgColor": "#e2e8f0",
+                "headerTextColor": "#0f172a",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "fontFamily": "Noto Sans Arabic",
+                "borderColor": "#475569",
+                "borderWidth": 0.5,
+                "headerFontSize": 9,
+                "fontSize": 9,
+                "headerHeight": 24,
+                "rowHeight": 22,
+                "padding": 2
+              }
+            },
+            "position": { "x": 10, "y": 26, "width": 277, "height": 150 }
+          },
+          {
+            "type": "Text",
+            "id": "signatures",
+            "props": {
+              "content": "رئيس الكنترول: ............................          المراجع: ............................          الاعتماد النهائي: ............................",
+              "fontSize": 10.5,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 10, "y": 182, "width": 277, "height": 12 }
+          }
+        ]
+      }
+    ]
+  }
+}

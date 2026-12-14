@@ -105,6 +105,7 @@ pub struct AppState {
     pub organization_service: Arc<orbis_app::services::OrganizationService>,
     pub calendar_service: Arc<orbis_app::services::CalendarService>,
     pub scheduling_service: Arc<orbis_app::services::SchedulingService>,
+    pub control_service: Arc<orbis_app::services::ControlService>,
     pub document_service: Arc<orbis_app::services::DocumentService>,
     pub folder_service: Arc<orbis_app::services::FolderService>,
     pub file_storage_service: Arc<orbis_app::services::FileStorageService>,
@@ -486,6 +487,34 @@ impl AppState {
             .with_substitution_repos(scheduling_repo.clone(), employee_repo.clone()),
         );
 
+        let control_ops_repo = Arc::new(
+            orbis_infra::repositories::control_ops_repos::ControlOpsRepoImpl { db: db.clone() },
+        );
+        let control_service = Arc::new(orbis_app::services::ControlService::new(
+            org_repo.clone(),
+            calendar_repo.clone(),
+            exam_repo.clone(),
+            exam_repo.clone(),
+            exam_repo.clone(),
+            exam_repo.clone(),
+            exam_repo.clone(),
+            control_ops_repo.clone(),
+            control_ops_repo.clone(),
+            assessment_repo.clone(),
+            control_ops_repo.clone(),
+            policy_repo.clone(),
+            student_repo.clone(),
+            student_repo.clone(),
+            person_repo.clone(),
+            academic_repo.clone(),
+            academic_repo.clone(),
+            academic_repo.clone(),
+            scheduling_repo.clone(),
+            employee_repo.clone(),
+            assessment_repo.clone(),
+            permission_checker.clone(),
+        ));
+
         let document_service = Arc::new(orbis_app::services::DocumentService::new(
             document_repo.clone(),
             doc_req_repo.clone(),
@@ -758,6 +787,7 @@ impl AppState {
             organization_service,
             calendar_service,
             scheduling_service,
+            control_service,
             document_service,
             folder_service,
             file_storage_service,

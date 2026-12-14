@@ -2,8 +2,8 @@
   "code": "academic.class-schedule",
   "name": "Weekly Class Schedule",
   "nameAr": "الجدول الدراسي الأسبوعي",
-  "entityType": "section",
-  "documentType": "REPORT",
+  "entityType": "academic.class_schedule",
+  "documentType": "SCHEDULE",
   "pageSize": "A4",
   "orientation": "landscape",
   "document": {
@@ -11,8 +11,8 @@
     "meta": {
       "name": "Weekly Class Schedule",
       "nameAr": "الجدول الدراسي الأسبوعي",
-      "documentType": "REPORT",
-      "entityType": "section",
+      "documentType": "SCHEDULE",
+      "entityType": "academic.class_schedule",
       "locale": "ar",
       "pageSetup": {
         "size": "A4",

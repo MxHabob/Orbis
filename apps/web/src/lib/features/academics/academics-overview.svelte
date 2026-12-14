@@ -22,6 +22,7 @@ import {
   createacademicCalendarsQuery,
   createTeachersQuery,
 } from "$lib/features/academics/queries";
+import AcademicIntelligenceCard from "$lib/features/academics/components/academic-intelligence-card.svelte";
 import { createprogressionJobsQuery } from "$lib/features/academics/promotion-queries";
 import { academicContext, licenseStore } from "$lib/stores";
 import { createExamSessionsQuery } from "$lib/features/exams/queries";
@@ -520,10 +521,10 @@ $effect(() => {
         </div>
       </div>
 
-      <!-- Second Row: System Cards (All Sections Colored + Subjects Catalog) -->
-      <div class="grid grid-cols-1 {subjects.length > 0 || !subjectsQuery.isError ? 'lg:grid-cols-2' : ''} gap-4">
+      <!-- Second Row: System Cards (All Sections Colored + Academic Intelligence Radar) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card class="flex flex-col min-h-[240px]">
-          <CardHeader class="flex flex-row items-center justify-between py-4 px-5 border-b border-border/40">
+          <CardHeader class="flex flex-row items-center justify-between h-13 px-5 py-0 border-b border-border/40">
             <CardTitle class="text-sm font-semibold text-foreground">{m.common_search_group_classes()}</CardTitle>
             <a
               href={localizeHref(`/${orgId}/academics/sections`)}
@@ -579,49 +580,11 @@ $effect(() => {
           </CardContent>
         </Card>
 
-        {#if subjects.length > 0 || !subjectsQuery.isError}
-          <Card class="flex flex-col min-h-[240px]">
-            <CardHeader class="flex flex-row items-center justify-between py-4 px-5 border-b border-border/40">
-              <CardTitle class="text-sm font-semibold text-foreground">{m.common_search_group_subjects()}</CardTitle>
-              <a
-                href={localizeHref(`/${orgId}/settings/subjects`)}
-                class="text-xs font-mono text-muted-foreground hover:text-primary transition-colors"
-              >
-                {subjects.length}
-              </a>
-            </CardHeader>
-
-            <CardContent class="p-5 flex-1 flex flex-col">
-              {#if subjects.length === 0}
-                <div class="flex-1 flex items-center justify-center text-sm text-muted-foreground">
-                  —
-                </div>
-              {:else}
-                <div class="flex flex-wrap content-start gap-2.5 max-h-[240px] overflow-y-auto scrollbar-hide">
-                  {#each subjects as sub (sub.id)}
-                    {@const subName = l(sub.name_ar, sub.name) || sub.name || sub.code || "—"}
-                    {@const subColor = (sub as any).color as string | undefined}
-                    <div
-                      class="inline-flex items-center gap-2 rounded-md border border-border/70 bg-background/50 px-3 py-2 text-sm"
-                      style={subColor ? `border-inline-start: 3px solid ${subColor};` : ""}
-                    >
-                      {#if subColor}
-                        <span
-                          class="h-2 w-2 rounded-full shrink-0"
-                          style:background-color={subColor}
-                        ></span>
-                      {/if}
-                      <span class="font-medium text-foreground">{subName}</span>
-                      {#if sub.code}
-                        <span class="font-mono text-xs text-muted-foreground">{sub.code}</span>
-                      {/if}
-                    </div>
-                  {/each}
-                </div>
-              {/if}
-            </CardContent>
-          </Card>
-        {/if}
+        <AcademicIntelligenceCard
+          {orgId}
+          periodId={activePeriodId || undefined}
+          sections={sectionItems}
+        />
       </div>
     </div>
 

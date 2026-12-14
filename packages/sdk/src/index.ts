@@ -12,3 +12,8 @@ export {
   type OrbisClient,
   type ClientOptions,
 } from "./create-client.js";
+export {
+  type OrbisModuleId,
+  isModuleEnabled,
+  getEnabledModuleIds,
+} from "./entitlements.js";

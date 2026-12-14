@@ -247,8 +247,19 @@ export const queryKeys = {
       [...queryKeys.exam.all, "schedules", sessionId] as const,
     seating: (sessionId: string) =>
       [...queryKeys.exam.all, "seating", sessionId] as const,
-    secrets: (scheduleId: string) =>
-      [...queryKeys.exam.all, "secrets", scheduleId] as const,
+    committees: (sessionId: string) =>
+      [...queryKeys.exam.all, "committees", sessionId] as const,
+    reconciliation: (sessionId: string) =>
+      [...queryKeys.exam.all, "reconciliation", sessionId] as const,
+    custody: (sessionId: string) =>
+      [...queryKeys.exam.all, "custody", sessionId] as const,
+    secrets: (sessionId: string, scheduleId?: string) =>
+      [
+        ...queryKeys.exam.all,
+        "secrets",
+        sessionId,
+        scheduleId ?? "session",
+      ] as const,
     secretGrades: (scheduleId: string, componentCode?: string) =>
       [
         ...queryKeys.exam.all,

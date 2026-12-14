@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use orbis_domain::entities::solver::{
     EmploymentTypeRuleDto, LessonAssignmentDto, QuotaUnit, SolveMode, SolverPreferencesDto,
-    TeacherConstraintDto, TimetableProblem, TimetableSolution,
+    TeacherConstraintDto, TimetableDiagnosticItem, TimetableDiagnostics, TimetableProblem,
+    TimetableSolution,
 };
 
 use crate::score::{FastRng, HardSoftScore};
@@ -54,6 +55,7 @@ struct IndexedAssignment {
     lecture_group_idx: Option<usize>,
     allowed_days: Option<Vec<i32>>,
     valid_day_slots: Vec<(usize, usize)>,
+    has_empty_domain: bool,
     candidate_rooms: Vec<usize>,
 }
 
@@ -87,6 +89,8 @@ struct IndexedProblem {
     num_teachers: usize,
     num_sections: usize,
     num_section_subjects: usize,
+    teacher_ids: Vec<String>,
+    section_ids: Vec<String>,
     lecture_groups: Vec<Vec<usize>>,
     consecutive_groups: Vec<Vec<usize>>,
     teacher_rules: Vec<ResolvedTeacherRule>,
@@ -176,15 +180,22 @@ fn build_indexed_problem(problem: &TimetableProblem) -> (IndexedProblem, Vec<Opt
     let mut teaching_slot_indices = Vec::new();
     let mut min_teaching_slot_number = i32::MAX;
     let mut max_teaching_slot_number = i32::MIN;
-    let mut order = 0usize;
-    for (idx, slot) in slots.iter_mut().enumerate() {
+    let mut unique_slot_numbers = BTreeSet::new();
+    for (idx, slot) in slots.iter().enumerate() {
         if !slot.is_break {
-            slot.teaching_order = order;
-            order += 1;
+            unique_slot_numbers.insert(slot.slot_number);
             teaching_slot_indices.push(idx);
             min_teaching_slot_number = min_teaching_slot_number.min(slot.slot_number);
             max_teaching_slot_number = max_teaching_slot_number.max(slot.slot_number);
         }
+    }
+    let slot_number_to_order: HashMap<i32, usize> = unique_slot_numbers
+        .into_iter()
+        .enumerate()
+        .map(|(order, sn)| (sn, order))
+        .collect();
+    for &idx in &teaching_slot_indices {
+        slots[idx].teaching_order = slot_number_to_order[&slots[idx].slot_number];
     }
     if teaching_slot_indices.is_empty() {
         min_teaching_slot_number = 0;
@@ -363,6 +374,7 @@ fn build_indexed_problem(problem: &TimetableProblem) -> (IndexedProblem, Vec<Opt
             lecture_group_idx,
             allowed_days: a.allowed_days.clone().filter(|d| !d.is_empty()),
             valid_day_slots: Vec::new(),
+            has_empty_domain: false,
             candidate_rooms,
         });
 
@@ -418,6 +430,14 @@ fn build_indexed_problem(problem: &TimetableProblem) -> (IndexedProblem, Vec<Opt
     let num_teachers = teacher_map.len();
     let num_sections = section_map.len();
     let num_section_subjects = ss_map.len();
+    let mut teacher_ids = vec![String::new(); num_teachers];
+    for (id, &idx) in &teacher_map {
+        teacher_ids[idx] = id.clone();
+    }
+    let mut section_ids = vec![String::new(); num_sections];
+    for (id, &idx) in &section_map {
+        section_ids[idx] = id.clone();
+    }
 
     let emp_rules: HashMap<&str, &EmploymentTypeRuleDto> = problem
         .employment_type_rules
@@ -539,6 +559,7 @@ fn build_indexed_problem(problem: &TimetableProblem) -> (IndexedProblem, Vec<Opt
             domain.push((d_idx, s_idx));
         }
         if domain.is_empty() {
+            a.has_empty_domain = true;
             domain = all_valid_slot_days.clone();
         }
         a.valid_day_slots = domain;
@@ -559,6 +580,8 @@ fn build_indexed_problem(problem: &TimetableProblem) -> (IndexedProblem, Vec<Opt
             num_teachers,
             num_sections,
             num_section_subjects,
+            teacher_ids,
+            section_ids,
             lecture_groups,
             consecutive_groups,
             teacher_rules,
@@ -796,6 +819,9 @@ fn evaluate(
             }
         }
 
+        let mut active_teacher_days = 0i32;
+        let mut min_teacher_day_load = i32::MAX;
+        let mut max_teacher_day_load = 0i32;
         for &day in &prob.days {
             let mut day_count = 0i32;
             let mut day_minutes = 0i32;
@@ -813,6 +839,9 @@ fn evaluate(
             if day_count == 0 {
                 continue;
             }
+            active_teacher_days += 1;
+            min_teacher_day_load = min_teacher_day_load.min(day_count);
+            max_teacher_day_load = max_teacher_day_load.max(day_count);
 
             if let Some(max_d) = rule.max_daily_hours {
                 match prob.prefs.quota_unit {
@@ -850,36 +879,63 @@ fn evaluate(
                 }
             }
         }
+        if active_teacher_days >= 2 && entries.len() >= 4 {
+            let spread = (max_teacher_day_load - min_teacher_day_load).saturating_sub(2);
+            if spread > 0 {
+                soft -= 2 * (spread as i64);
+            }
+        }
     }
 
-    for slots_in_day in &scratch.section_day_slots {
-        if slots_in_day.len() < 2 {
-            continue;
-        }
-        for i in 0..slots_in_day.len() {
-            let s1 = slots_in_day[i];
-            for &s2 in &slots_in_day[i + 1..] {
-                if slots_overlap(&prob.slots[s1], &prob.slots[s2]) {
-                    hard -= 1;
+    for sec_idx in 0..prob.num_sections {
+        let mut min_sec_day_load = usize::MAX;
+        let mut max_sec_day_load = 0usize;
+        let mut total_sec_lessons = 0usize;
+        for day_idx in 0..num_days {
+            let slots_in_day = &scratch.section_day_slots[sec_idx * num_days + day_idx];
+            total_sec_lessons += slots_in_day.len();
+            min_sec_day_load = min_sec_day_load.min(slots_in_day.len());
+            max_sec_day_load = max_sec_day_load.max(slots_in_day.len());
+            if slots_in_day.len() >= 2 {
+                for i in 0..slots_in_day.len() {
+                    let s1 = slots_in_day[i];
+                    for &s2 in &slots_in_day[i + 1..] {
+                        if slots_overlap(&prob.slots[s1], &prob.slots[s2]) {
+                            hard -= 1;
+                        }
+                    }
+                }
+            }
+            if prob.prefs.minimize_section_gaps && !slots_in_day.is_empty() {
+                scratch.orders.clear();
+                for &s_idx in slots_in_day {
+                    let s = &prob.slots[s_idx];
+                    if !s.is_break {
+                        scratch.orders.push(s.teaching_order);
+                    }
+                }
+                if !scratch.orders.is_empty() {
+                    scratch.orders.sort_unstable();
+                    scratch.orders.dedup();
+                    let first_order = *scratch.orders.first().unwrap();
+                    if first_order > 0 {
+                        // Prefer packing sections from the first period of the day
+                        soft -= 4 * (first_order as i64);
+                    }
+                    if scratch.orders.len() >= 2 {
+                        let span = scratch.orders.last().unwrap() - first_order + 1;
+                        let gaps = span - scratch.orders.len();
+                        if gaps > 0 {
+                            soft -= 10 * (gaps as i64);
+                        }
+                    }
                 }
             }
         }
-        if prob.prefs.minimize_section_gaps {
-            scratch.orders.clear();
-            for &s_idx in slots_in_day {
-                let s = &prob.slots[s_idx];
-                if !s.is_break {
-                    scratch.orders.push(s.teaching_order);
-                }
-            }
-            if scratch.orders.len() >= 2 {
-                scratch.orders.sort_unstable();
-                scratch.orders.dedup();
-                let span = scratch.orders.last().unwrap() - scratch.orders.first().unwrap() + 1;
-                let gaps = span - scratch.orders.len();
-                if gaps > 0 {
-                    soft -= 10 * (gaps as i64);
-                }
+        if num_days >= 2 && total_sec_lessons >= num_days {
+            let imbalance = (max_sec_day_load - min_sec_day_load).saturating_sub(1);
+            if imbalance > 0 {
+                soft -= 3 * (imbalance as i64);
             }
         }
     }
@@ -974,11 +1030,14 @@ fn greedy_place_unassigned(
         }
 
         placements[idx] = best_p.or_else(|| {
-            Some(Placement {
-                day_idx: 0,
-                slot_idx: prob.teaching_slot_indices[0],
-                room_idx: a.candidate_rooms.first().copied(),
-            })
+            a.valid_day_slots
+                .first()
+                .copied()
+                .map(|(day_idx, slot_idx)| Placement {
+                    day_idx,
+                    slot_idx,
+                    room_idx: a.candidate_rooms.first().copied(),
+                })
         });
     }
 }
@@ -1059,7 +1118,14 @@ fn run_lahc_pass(
                 undo_j = Some(j);
                 old_pi = placements[i];
                 old_pj = placements[j];
-                if let (Some(pi), Some(pj)) = (old_pi, old_pj) {
+                if let (Some(pi), Some(pj)) = (old_pi, old_pj)
+                    && prob.assignments[i]
+                        .valid_day_slots
+                        .contains(&(pj.day_idx, pj.slot_idx))
+                    && prob.assignments[j]
+                        .valid_day_slots
+                        .contains(&(pi.day_idx, pi.slot_idx))
+                {
                     placements[i] = Some(Placement {
                         day_idx: pj.day_idx,
                         slot_idx: pj.slot_idx,
@@ -1069,6 +1135,15 @@ fn run_lahc_pass(
                         day_idx: pi.day_idx,
                         slot_idx: pi.slot_idx,
                         room_idx: pj.room_idx,
+                    });
+                } else {
+                    let a = &prob.assignments[i];
+                    let (day_idx, slot_idx) =
+                        a.valid_day_slots[rng.gen_range(a.valid_day_slots.len())];
+                    placements[i] = Some(Placement {
+                        day_idx,
+                        slot_idx,
+                        room_idx: old_pi.and_then(|p| p.room_idx),
                     });
                 }
             }
@@ -1112,6 +1187,190 @@ fn run_lahc_pass(
     }
 }
 
+fn build_diagnostics(
+    prob: &IndexedProblem,
+    placements: &[Option<Placement>],
+    score: HardSoftScore,
+) -> TimetableDiagnostics {
+    let mut items = Vec::new();
+    let num_days = prob.days.len();
+    let mut section_gaps = 0i64;
+    let mut teacher_gaps = 0i64;
+
+    // 1. Empty domains (conflicting teacher/subject constraints)
+    let mut empty_domain_teachers = BTreeSet::new();
+    for a in &prob.assignments {
+        if a.has_empty_domain {
+            if let Some(t_idx) = a.teacher_idx {
+                empty_domain_teachers.insert(t_idx);
+            }
+        }
+    }
+    for t_idx in empty_domain_teachers {
+        let tid = &prob.teacher_ids[t_idx];
+        items.push(TimetableDiagnosticItem {
+            code: "teacher_no_valid_slots".into(),
+            severity: "error".into(),
+            entity_id: Some(tid.clone()),
+            message: format!(
+                "Teacher {tid} has no valid time slots after applying allowed days, slot range, and unavailability."
+            ),
+            message_ar: format!(
+                "المعلم ({tid}) لا يملك أي حصص متاحة بعد تطبيق قيود الأيام والفترات وعدم التوفر."
+            ),
+        });
+    }
+
+    // 2. Section capacity & double-booking & gaps
+    let mut section_total_needed = vec![0usize; prob.num_sections];
+    let mut section_day_slots = vec![Vec::<usize>::new(); prob.num_sections * num_days];
+    let mut teacher_entries = vec![Vec::<(i32, usize, Option<usize>)>::new(); prob.num_teachers];
+    let mut room_day_slots =
+        vec![Vec::<(usize, Option<usize>)>::new(); prob.rooms.len() * num_days];
+
+    for (i, a) in prob.assignments.iter().enumerate() {
+        section_total_needed[a.section_idx] += 1;
+        let Some(p) = placements[i] else { continue };
+        let day = prob.days[p.day_idx];
+        section_day_slots[a.section_idx * num_days + p.day_idx].push(p.slot_idx);
+        if let Some(t_idx) = a.teacher_idx {
+            teacher_entries[t_idx].push((day, p.slot_idx, a.lecture_group_idx));
+        }
+        if let Some(r_idx) = p.room_idx {
+            room_day_slots[r_idx * num_days + p.day_idx].push((p.slot_idx, a.lecture_group_idx));
+        }
+    }
+    for pin in &prob.pinned {
+        section_total_needed[pin.section_idx] += 1;
+        if let Some(&d_idx) = prob.day_to_idx.get(&pin.day) {
+            section_day_slots[pin.section_idx * num_days + d_idx].push(pin.slot_idx);
+            if let Some(r_idx) = pin.room_idx {
+                room_day_slots[r_idx * num_days + d_idx].push((pin.slot_idx, None));
+            }
+        }
+        if let Some(t_idx) = pin.teacher_idx {
+            teacher_entries[t_idx].push((pin.day, pin.slot_idx, None));
+        }
+    }
+
+    let total_teaching_slots = prob.teaching_slot_indices.len();
+    for (sec_idx, &needed) in section_total_needed.iter().enumerate() {
+        if needed > total_teaching_slots {
+            let sid = &prob.section_ids[sec_idx];
+            items.push(TimetableDiagnosticItem {
+                code: "section_capacity_exceeded".into(),
+                severity: "error".into(),
+                entity_id: Some(sid.clone()),
+                message: format!(
+                    "Section {sid} requires {needed} periods but only {total_teaching_slots} teaching slots exist."
+                ),
+                message_ar: format!(
+                    "الشعبة ({sid}) تتطلب {needed} حصة بينما المتاح {total_teaching_slots} حصة فقط."
+                ),
+            });
+        }
+        let mut sec_conflicts = 0i64;
+        for d_idx in 0..num_days {
+            let slots_in_day = &section_day_slots[sec_idx * num_days + d_idx];
+            if slots_in_day.len() >= 2 {
+                for i in 0..slots_in_day.len() {
+                    for &s2 in &slots_in_day[i + 1..] {
+                        if slots_overlap(&prob.slots[slots_in_day[i]], &prob.slots[s2]) {
+                            sec_conflicts += 1;
+                        }
+                    }
+                }
+                let mut orders: Vec<usize> = slots_in_day
+                    .iter()
+                    .filter(|&&s| !prob.slots[s].is_break)
+                    .map(|&s| prob.slots[s].teaching_order)
+                    .collect();
+                if orders.len() >= 2 {
+                    orders.sort_unstable();
+                    orders.dedup();
+                    let span = orders.last().unwrap() - orders.first().unwrap() + 1;
+                    section_gaps += (span - orders.len()) as i64;
+                }
+            }
+        }
+        if sec_conflicts > 0 {
+            let sid = &prob.section_ids[sec_idx];
+            items.push(TimetableDiagnosticItem {
+                code: "section_double_booked".into(),
+                severity: "error".into(),
+                entity_id: Some(sid.clone()),
+                message: format!("Section {sid} has {sec_conflicts} overlapping lesson(s)."),
+                message_ar: format!("يوجد تعارض ({sec_conflicts}) في حصص الشعبة ({sid})."),
+            });
+        }
+    }
+
+    // 3. Teacher conflicts, quotas, and gaps
+    for (t_idx, entries) in teacher_entries.iter().enumerate() {
+        let tid = &prob.teacher_ids[t_idx];
+        let rule = &prob.teacher_rules[t_idx];
+        let mut t_conflicts = 0i64;
+        for i in 0..entries.len() {
+            let (d1, s1, lg1) = entries[i];
+            for &(d2, s2, lg2) in &entries[i + 1..] {
+                if lg1.is_some() && lg1 == lg2 {
+                    continue;
+                }
+                if d1 == d2 && slots_overlap(&prob.slots[s1], &prob.slots[s2]) {
+                    t_conflicts += 1;
+                }
+            }
+        }
+        if t_conflicts > 0 {
+            items.push(TimetableDiagnosticItem {
+                code: "teacher_double_booked".into(),
+                severity: "error".into(),
+                entity_id: Some(tid.clone()),
+                message: format!("Teacher {tid} has {t_conflicts} overlapping lesson(s)."),
+                message_ar: format!("يوجد تعارض ({t_conflicts}) في جدول المعلم ({tid})."),
+            });
+        }
+        if let Some(max_w) = rule.max_weekly_hours {
+            let total_count = entries.len() as i32;
+            if prob.prefs.quota_unit == QuotaUnit::Periods && total_count > max_w {
+                items.push(TimetableDiagnosticItem {
+                    code: "teacher_weekly_quota_exceeded".into(),
+                    severity: "error".into(),
+                    entity_id: Some(tid.clone()),
+                    message: format!(
+                        "Teacher {tid} is assigned {total_count} periods, exceeding max_weekly_hours ({max_w})."
+                    ),
+                    message_ar: format!(
+                        "نصاب المعلم ({tid}) هو {total_count} حصة، ويتجاوز الحد الأسبوعي ({max_w})."
+                    ),
+                });
+            }
+        }
+        for &day in &prob.days {
+            let mut orders: Vec<usize> = entries
+                .iter()
+                .filter(|&&(d, s, _)| d == day && !prob.slots[s].is_break)
+                .map(|&(_, s, _)| prob.slots[s].teaching_order)
+                .collect();
+            if orders.len() >= 2 {
+                orders.sort_unstable();
+                orders.dedup();
+                let span = orders.last().unwrap() - orders.first().unwrap() + 1;
+                teacher_gaps += (span - orders.len()) as i64;
+            }
+        }
+    }
+
+    TimetableDiagnostics {
+        is_feasible: score.is_feasible(),
+        hard_conflicts: (-score.hard).max(0),
+        soft_penalty: (-score.soft).max(0),
+        section_gaps,
+        teacher_gaps,
+        items,
+    }
+}
+
 pub fn solve_timetable(
     problem: &TimetableProblem,
     cancelled: &Arc<AtomicBool>,
@@ -1125,6 +1384,10 @@ pub fn solve_timetable(
             job_id: problem.job_id.clone(),
             assignments: problem.assignments.clone(),
             score: Some(HardSoftScore::ZERO.to_string()),
+            diagnostics: Some(TimetableDiagnostics {
+                is_feasible: true,
+                ..Default::default()
+            }),
         };
     }
 
@@ -1220,10 +1483,13 @@ pub fn solve_timetable(
         }
     }
 
+    let diagnostics = build_diagnostics(&prob, &best_placements, best_score);
+
     TimetableSolution {
         job_id: problem.job_id.clone(),
         assignments: out_assignments,
         score: Some(best_score.to_string()),
+        diagnostics: Some(diagnostics),
     }
 }
 
@@ -1481,5 +1747,124 @@ mod tests {
         assert!(day == 2 || day == 4, "expected day 2 or 4, got {day}");
         assert_eq!(sol.assignments[0].room_id.as_deref(), Some("r-main"));
         assert_eq!(sol.assignments[1].room_id.as_deref(), Some("r-main"));
+    }
+
+    #[test]
+    fn day_specific_slots_have_zero_section_gaps_and_compact_schedule() {
+        // Simulate real DB/frontend structure: 5 days x 6 periods = 30 distinct TimeSlot rows
+        let mut time_slots = Vec::new();
+        for day in [7, 1, 2, 3, 4] {
+            for p in 1..=6 {
+                time_slots.push(TimeSlotDto {
+                    id: format!("d{day}-p{p}"),
+                    slot_number: p,
+                    start_time: format!("{:02}:00", 7 + p),
+                    end_time: format!("{:02}:45", 7 + p),
+                    is_break: false,
+                    applicable_days: Some(vec![day]),
+                });
+            }
+        }
+
+        // 25 periods for sec-1 across 5 subjects (5 periods each) with 5 different teachers
+        let mut assignments = Vec::new();
+        for s_idx in 0..5 {
+            for h in 0..5 {
+                assignments.push(make_assignment(
+                    &format!("a-{s_idx}-{h}"),
+                    "sec-1",
+                    &format!("subj-{s_idx}"),
+                    &format!("t-{s_idx}"),
+                    h,
+                ));
+            }
+        }
+
+        let problem = TimetableProblem {
+            job_id: "day-specific-test".into(),
+            org_id: "org-1".into(),
+            period_id: "period-1".into(),
+            mode: SolveMode::Full,
+            time_slots,
+            rooms: vec![RoomDto {
+                id: "r-1".into(),
+                name: "Room 1".into(),
+                capacity: Some(35),
+                room_type: "classroom".into(),
+            }],
+            assignments,
+            pinned_lessons: vec![],
+            unavailable_slots: vec![],
+            teacher_constraints: vec![],
+            employment_type_rules: vec![],
+            solver_preferences: SolverPreferencesDto::default(),
+        };
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let sol = solve_timetable(&problem, &cancelled, Duration::from_secs(3));
+        let diag = sol.diagnostics.expect("diagnostics should be present");
+        assert!(
+            diag.is_feasible,
+            "expected feasible solution, got {:?}",
+            sol.score
+        );
+        assert_eq!(
+            diag.section_gaps, 0,
+            "expected 0 section gaps, got {}",
+            diag.section_gaps
+        );
+    }
+
+    #[test]
+    fn infeasible_teacher_quota_produces_clear_diagnostic() {
+        let mut assignments = Vec::new();
+        for h in 0..5 {
+            assignments.push(make_assignment(
+                &format!("a-{h}"),
+                "sec-1",
+                "math",
+                "t-1",
+                h,
+            ));
+        }
+
+        let problem = TimetableProblem {
+            job_id: "diag-test".into(),
+            org_id: "org-1".into(),
+            period_id: "period-1".into(),
+            mode: SolveMode::Full,
+            time_slots: vec![
+                make_slot("s1", 1, "08:00", "08:45", false),
+                make_slot("s2", 2, "08:45", "09:30", false),
+            ],
+            rooms: vec![RoomDto {
+                id: "r-1".into(),
+                name: "Room 1".into(),
+                capacity: Some(30),
+                room_type: "classroom".into(),
+            }],
+            assignments,
+            pinned_lessons: vec![],
+            unavailable_slots: vec![],
+            teacher_constraints: vec![TeacherConstraintDto {
+                teacher_id: "t-1".into(),
+                max_weekly_hours: Some(3),
+                ..Default::default()
+            }],
+            employment_type_rules: vec![],
+            solver_preferences: SolverPreferencesDto::default(),
+        };
+
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let sol = solve_timetable(&problem, &cancelled, Duration::from_secs(1));
+        let diag = sol.diagnostics.expect("diagnostics should be present");
+        assert!(!diag.is_feasible);
+        assert!(
+            diag.items
+                .iter()
+                .any(|item| item.code == "teacher_weekly_quota_exceeded"),
+            "expected teacher_weekly_quota_exceeded diagnostic, got {:?}",
+            diag.items
+        );
     }
 }

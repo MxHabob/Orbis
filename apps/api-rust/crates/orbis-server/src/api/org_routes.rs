@@ -428,6 +428,8 @@ pub struct OrganizationSettingsDto {
     pub security: SecuritySettings,
     #[serde(default)]
     pub workflow: orbis_domain::entities::settings::WorkflowApprovalSettings,
+    #[serde(default)]
+    pub timetable_rules: orbis_domain::entities::solver::TimetableRulesSettings,
 }
 
 #[derive(Serialize, Deserialize, ToSchema, Default)]
@@ -776,6 +778,7 @@ impl From<OrganizationSettings> for OrganizationSettingsDto {
             },
             security: s.security,
             workflow: s.workflow,
+            timetable_rules: s.timetable_rules,
         }
     }
 }
@@ -914,6 +917,7 @@ impl From<OrganizationSettingsDto> for OrganizationSettings {
             },
             security: s.security,
             workflow: s.workflow,
+            timetable_rules: s.timetable_rules,
         }
     }
 }
@@ -927,10 +931,24 @@ async fn get_settings(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<OrganizationSettingsDto>>, ApiError> {
-    let settings = state
+    let mut settings = state
         .organization_service
         .get_settings(ctx.tenant_id)
         .await?;
+    if settings.entity_profile.is_none() {
+        let org = state
+            .organization_service
+            .get_organization(ctx.tenant_id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("Organization not found"))?;
+        let institution_type = org
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get("institution_type"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(&org.institution_type);
+        settings.entity_profile = Some(settings.resolved_entity_profile(institution_type));
+    }
     Ok(ApiResponse::ok(settings.into()))
 }
 
@@ -943,7 +961,9 @@ async fn update_settings(
     State(state): State<AppState>,
     Json(payload): Json<OrganizationSettingsDto>,
 ) -> Result<Json<ApiResponse<OrganizationSettingsDto>>, ApiError> {
-    let settings = update_organization_settings(&state, &ctx, payload.into()).await?;
+    let mut next_settings: orbis_domain::entities::settings::OrganizationSettings = payload.into();
+    next_settings.sync_entity_profile_from_academic();
+    let settings = update_organization_settings(&state, &ctx, next_settings).await?;
     state
         .auth_service
         .invalidate_security_cache(ctx.tenant_id)
@@ -971,74 +991,6 @@ async fn update_organization_settings(
         .organization_service
         .update_settings(ctx, ctx.tenant_id, settings, has_external_provider)
         .await?)
-}
-
-#[utoipa::path(get, path = "/api/v1/entity-profile",
-    responses((status = 200, description = "Resolved Entity Profile (single source of truth)", body = EntityProfile)),
-    security(("bearer" = [])), tag = "Organization")]
-async fn get_entity_profile(
-    ctx: AuthContext,
-    State(state): State<AppState>,
-) -> Result<Json<ApiResponse<EntityProfile>>, ApiError> {
-    let org = state
-        .organization_service
-        .get_organization(ctx.tenant_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Organization not found"))?;
-    let institution_type = org
-        .metadata
-        .as_ref()
-        .and_then(|m| m.get("institution_type"))
-        .and_then(|v| v.as_str())
-        .unwrap_or(&org.institution_type);
-    let settings = state
-        .organization_service
-        .get_settings(ctx.tenant_id)
-        .await?;
-    Ok(ApiResponse::ok(
-        settings.resolved_entity_profile(institution_type),
-    ))
-}
-
-#[utoipa::path(put, path = "/api/v1/entity-profile",
-    request_body = EntityProfile,
-    responses((status = 200, description = "Entity Profile updated and synced", body = EntityProfile)),
-    security(("bearer" = [])), tag = "Organization")]
-async fn update_entity_profile(
-    ctx: AuthContext,
-    State(state): State<AppState>,
-    Json(mut payload): Json<EntityProfile>,
-) -> Result<Json<ApiResponse<EntityProfile>>, ApiError> {
-    if payload.grading.term_max_score <= Decimal::ZERO
-        || payload.grading.annual_max_score <= Decimal::ZERO
-    {
-        return Err(ApiError::bad_request(
-            "Term and annual maximum scores must be positive",
-        ));
-    }
-    if payload.policy.passing_threshold_percentage < Decimal::ZERO
-        || payload.policy.passing_threshold_percentage > Decimal::from(100)
-    {
-        return Err(ApiError::bad_request(
-            "Passing threshold percentage must be between 0 and 100",
-        ));
-    }
-
-    let mut settings = state
-        .organization_service
-        .get_settings(ctx.tenant_id)
-        .await?;
-    let current_version = settings
-        .entity_profile
-        .as_ref()
-        .map(|p| p.version)
-        .unwrap_or(0);
-    payload.version = current_version.saturating_add(1).max(1);
-    settings.apply_entity_profile(payload.clone());
-
-    update_organization_settings(&state, &ctx, settings).await?;
-
-    Ok(ApiResponse::ok(payload))
 }
 
 #[utoipa::path(get, path = "/api/v1/entity-profile/presets",
@@ -1421,10 +1373,6 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/organizations/current/settings",
             get(get_settings).put(update_settings),
-        )
-        .route(
-            "/api/v1/entity-profile",
-            get(get_entity_profile).put(update_entity_profile),
         )
         .route(
             "/api/v1/entity-profile/presets",

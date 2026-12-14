@@ -9,6 +9,7 @@ pub mod calculation_engine;
 pub mod calendar_service;
 pub mod calendar_templates;
 pub mod coa_loader;
+pub mod control_service;
 pub mod document_service;
 pub mod employee_service;
 pub mod file_storage_service;
@@ -46,6 +47,7 @@ pub use calendar_service::{
     TimeSlotSummaryDto,
 };
 pub use coa_loader::{CoaBlueprintLoader, CoaFile, CoaMetadata, CoaNode};
+pub use control_service::ControlService;
 pub use document_service::{
     CreateDocumentInput, CreateDocumentRequirementInput, DocumentService,
     StudentDocumentFulfillment, UpdateDocumentInput, UpdateDocumentRequirementInput,

@@ -1,5 +1,6 @@
 pub mod authen;
 pub mod camera;
+pub mod control_report_provider;
 pub mod dahua;
 pub mod driver_registry;
 pub mod email;

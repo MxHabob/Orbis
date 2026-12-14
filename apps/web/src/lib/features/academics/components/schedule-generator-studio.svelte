@@ -255,28 +255,78 @@ function createDefaultSolverPreferences(
 const institutionType = $derived(
   academicContext.entityProfile?.institution_type ?? null,
 );
-let syncedInstitutionType = $state<string | null>(null);
 let employmentTypeRules = $state<EmploymentTypeRuleDto[]>(
   createDefaultEmploymentRules(academicContext.entityProfile?.institution_type),
 );
 let teacherConstraints = $state<Record<string, TeacherConstraintDto>>({});
 let unavailableSlots = $state<TimetableProblem["unavailable_slots"]>([]);
 let solverPreferences = $state<SolverPreferencesDto>(
-  createDefaultSolverPreferences(),
+  createDefaultSolverPreferences(
+    academicContext.entityProfile?.institution_type,
+  ),
 );
+let rulesHydratedFromServer = $state(false);
+let isSavingRules = $state(false);
 
-$effect(() => {
-  if (institutionType && institutionType !== syncedInstitutionType) {
-    syncedInstitutionType = institutionType;
-    employmentTypeRules = createDefaultEmploymentRules(institutionType);
+const orgSettingsQuery = createQuery(() => ({
+  queryKey: ["org", "settings", orgId],
+  enabled: Boolean(orgId),
+  queryFn: async () => {
+    const settings = await api.getSettings();
+    const resolvedType =
+      settings.entity_profile?.institution_type ?? institutionType;
+    if (!rulesHydratedFromServer) {
+      const saved = settings.timetable_rules;
+      employmentTypeRules =
+        saved?.employment_type_rules && saved.employment_type_rules.length > 0
+          ? saved.employment_type_rules
+          : createDefaultEmploymentRules(resolvedType);
+      solverPreferences =
+        saved?.solver_preferences ??
+        createDefaultSolverPreferences(resolvedType);
+      teacherConstraints = saved?.teacher_constraints ?? {};
+      unavailableSlots = saved?.unavailable_slots ?? [];
+      rulesHydratedFromServer = true;
+    }
+    return settings;
+  },
+}));
+
+async function saveTimetableRules(silent = false) {
+  if (!orgId) return;
+  isSavingRules = true;
+  try {
+    const currentSettings = orgSettingsQuery.data ?? (await api.getSettings());
+    const updated = await api.updateSettings({
+      ...currentSettings,
+      timetable_rules: {
+        employment_type_rules: employmentTypeRules,
+        solver_preferences: solverPreferences,
+        teacher_constraints: teacherConstraints,
+        unavailable_slots: unavailableSlots,
+      },
+    });
+    queryClient.setQueryData(["org", "settings", orgId], updated);
+    if (!silent) {
+      toast.success(m.studio_rules_saved());
+    }
+  } catch (error) {
+    if (!silent) {
+      toast.error(extractErrorMessage(error));
+    }
+  } finally {
+    isSavingRules = false;
   }
-});
+}
 
 function resetSolverRules() {
-  employmentTypeRules = createDefaultEmploymentRules(institutionType);
+  const resolvedType =
+    orgSettingsQuery.data?.entity_profile?.institution_type ?? institutionType;
+  employmentTypeRules = createDefaultEmploymentRules(resolvedType);
   teacherConstraints = {};
   unavailableSlots = [];
-  solverPreferences = createDefaultSolverPreferences();
+  solverPreferences = createDefaultSolverPreferences(resolvedType);
+  void saveTimetableRules(true);
 }
 
 const yearsQuery = createacademicCalendarsQuery(() => orgId);
@@ -359,7 +409,19 @@ const sectionSubjectsQuery = createQuery(() => ({
 }));
 
 const timeSlots = $derived(timeSlotsQuery.data ?? []);
-const regularSlots = $derived(timeSlots.filter((slot) => !slot.is_break));
+const regularSlots = $derived.by(() => {
+  const seen = new Set<string>();
+  const unique: typeof timeSlots = [];
+  for (const slot of timeSlots) {
+    if (slot.is_break) continue;
+    const key = `${slot.day_of_week}:${slot.slot_index}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(slot);
+    }
+  }
+  return unique;
+});
 const availableSolverDays = $derived.by(() => {
   const order = new Map(
     getWeekdayOptions(academicContext.weekStartsOn).map((weekday, index) => [
@@ -387,12 +449,23 @@ const maxSolverSlotNumber = $derived(
     : 7,
 );
 const teacherAssignedHours = $derived.by(() => {
+  const activeTeacherIds = new Set(teachers.map((t) => String(t.id)));
   const map = new Map<string, number>();
   for (const item of sectionSubjects) {
-    if (!item.instructor_id) continue;
+    const primaryId = item.instructor_id ?? "";
+    const primaryInactiveOrExcluded =
+      Boolean(primaryId) &&
+      (!activeTeacherIds.has(primaryId) ||
+        teacherConstraints[primaryId]?.allowed_days?.length === 0);
+    const subId = item.substitute_instructor_id ?? "";
+    const effectiveTeacherId =
+      primaryInactiveOrExcluded && subId && activeTeacherIds.has(subId)
+        ? subId
+        : primaryId;
+    if (!effectiveTeacherId) continue;
     map.set(
-      item.instructor_id,
-      (map.get(item.instructor_id) ?? 0) + (Number(item.weekly_hours) || 0),
+      effectiveTeacherId,
+      (map.get(effectiveTeacherId) ?? 0) + (Number(item.weekly_hours) || 0),
     );
   }
   return map;
@@ -482,7 +555,7 @@ const capacityIssues = $derived.by(() => {
   }
   return [...quotaByClass.entries()]
     .filter(([, weeklyQuota]) => weeklyQuota > regularSlots.length)
-    .map(([sectionId]) => sectionId);
+    .map(([sectionId, weeklyQuota]) => ({ sectionId, weeklyQuota }));
 });
 
 const isPeriodReadOnly = $derived(
@@ -525,11 +598,21 @@ const readinessIssues = $derived.by(() => {
       }),
     );
   }
-  for (const sectionId of capacityIssues) {
+  for (const { sectionId, weeklyQuota } of capacityIssues) {
     issues.push(
-      m.academics_studio_capacity_exceeded({
-        name: getClassName(sectionId),
-      }),
+      `${m.academics_studio_capacity_exceeded({ name: getClassName(sectionId) })} (${weeklyQuota}/${regularSlots.length})`,
+    );
+  }
+  if (isPeriodReadOnly) {
+    issues.push(m.academics_studio_locked_period());
+  }
+  return issues;
+});
+const readinessWarnings = $derived.by(() => {
+  const warnings: string[] = [];
+  if (missingTeachers.length > 0) {
+    warnings.push(
+      m.academics_studio_missing_teachers({ count: missingTeachers.length }),
     );
   }
   for (const teacher of teachers) {
@@ -542,7 +625,7 @@ const readinessIssues = $derived.by(() => {
       : undefined;
     const maxWeekly = override?.max_weekly_hours ?? empRule?.max_weekly_hours;
     if (maxWeekly != null && maxWeekly > 0 && assigned > maxWeekly) {
-      issues.push(
+      warnings.push(
         m.exams_studio_teacher_quota_exceeded({
           name: getTeacherDisplayName(teacher),
           assigned,
@@ -552,17 +635,14 @@ const readinessIssues = $derived.by(() => {
     }
   }
   if (rooms.length > 0 && classesWithCurriculum.length > rooms.length) {
-    issues.push(
+    warnings.push(
       m.exams_studio_rooms_shortage({
         rooms: rooms.length,
         sections: classesWithCurriculum.length,
       }),
     );
   }
-  if (isPeriodReadOnly) {
-    issues.push(m.academics_studio_locked_period());
-  }
-  return issues;
+  return warnings;
 });
 const solveStatusQuery = createQuery(() => ({
   queryKey: ["timetable-solve-status", orgId, activeJobId],
@@ -976,6 +1056,7 @@ async function handleGenerate() {
   activeJobApplied = false;
 
   try {
+    await saveTimetableRules(true);
     const problem = buildTimetableProblem();
     await api.submitTimetable(problem);
     activeJobId = problem.job_id;
@@ -1269,16 +1350,16 @@ const pageError = $derived(
     sectionSubjectsCount={sectionSubjects.length}
     {pendingLessonCount}
     {readinessIssues}
-    readinessWarnings={missingTeachers.length > 0
-      ? [m.academics_studio_missing_teachers({ count: missingTeachers.length })]
-      : []}
+    {readinessWarnings}
     {canGenerate}
     {canApplySolution}
     {isSolving}
     {isApplying}
+    {isSavingRules}
     hasActivePeriod={Boolean(effectiveActivePeriodId)}
     errorMessage={generatorErrorMessage}
     onResetRules={resetSolverRules}
+    onSaveRules={() => void saveTimetableRules(false)}
     onRecheckSolver={() => {}}
     onOpenIntegrations={openIntegrations}
     onOpenSlots={() => (isTimeSlotSheetOpen = true)}

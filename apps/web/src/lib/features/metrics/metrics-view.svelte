@@ -10,6 +10,7 @@ import DraggableChartCard from "./components/draggable-chart-card.svelte";
 
 // Cards
 import InstitutionOverviewCard from "./cards/institution-overview-card.svelte";
+import AcademicIntelligenceCard from "$lib/features/academics/components/academic-intelligence-card.svelte";
 import AttendanceTrendsCard from "./cards/attendance-trends-card.svelte";
 import TotalStudentsCard from "./cards/total-students-card.svelte";
 import GenderDistributionCard from "./cards/gender-distribution-card.svelte";
@@ -73,7 +74,14 @@ function handleResizeChart(id: ChartId, newColSpan: ColSpan) {
 				onResize={(newSpan) => handleResizeChart(chartId, newSpan)}
 			>
 				{#if chartId === "institution-overview"}
-					<InstitutionOverviewCard {orgId} {isEditing} />
+					<InstitutionOverviewCard {orgId} {selectedTerm} {isEditing} />
+				{:else if chartId === "academic-intelligence"}
+					<AcademicIntelligenceCard
+						{orgId}
+						periodId={selectedTerm !== "all" ? selectedTerm : undefined}
+						sectionId={selectedClass}
+						{isEditing}
+					/>
 				{:else if chartId === "attendance-trends"}
 					<AttendanceTrendsCard
 						{orgId}

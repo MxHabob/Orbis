@@ -19,7 +19,6 @@ export { default as PromotionWizard } from "./promotion-wizard.svelte";
 export { default as PromotionHistory } from "./promotion-history.svelte";
 export { default as ArchivedBanner } from "./archived-banner.svelte";
 
-export { default as ControlSidebar } from "./components/control-sidebar.svelte";
 export { default as ControlGrid } from "./components/control-grid.svelte";
 export { default as SectionSelect } from "./components/section-select.svelte";
 export { default as SubjectSelect } from "./components/subject-select.svelte";

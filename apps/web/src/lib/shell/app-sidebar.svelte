@@ -15,6 +15,7 @@ import {
   TooltipTrigger,
 } from "@orbis/ui";
 import {
+  AcademicCap,
   AiCenter,
   ApprovalInbox,
   BookOpen,
@@ -25,6 +26,7 @@ import {
   StudentAffairs,
   TemplateLibrary,
 } from "@orbis/icons";
+import { entitlementsStore } from "$lib/stores";
 import OrgSidebarSwitcher from "./org-sidebar-switcher.svelte";
 import UserSidebarMenu from "./user-sidebar-menu.svelte";
 import UpgradeButton from "./upgrade-button.svelte";
@@ -96,6 +98,17 @@ const navItems = $derived(
       match: "prefix" as const,
       anyOf: MODULE_PERMISSIONS.academics,
     },
+    ...(entitlementsStore.isEnabled("learning")
+      ? [
+          {
+            href: `/${orgId}/learning`,
+            icon: AcademicCap,
+            label: m.learning_title(),
+            match: "prefix" as const,
+            anyOf: MODULE_PERMISSIONS.learning,
+          },
+        ]
+      : []),
     {
       href: `/${orgId}/finance`,
       icon: FinanceSystem,

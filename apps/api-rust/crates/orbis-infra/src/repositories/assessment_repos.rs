@@ -149,6 +149,9 @@ fn grade_active_model(grade: &DomainGrade) -> grade::ActiveModel {
         recorded_by: Set(grade.recorded_by),
         updated_by: Set(grade.updated_by),
         notes: Set(grade.notes.clone()),
+        exam_session_id: Set(grade.exam_session_id),
+        exam_schedule_id: Set(grade.exam_schedule_id),
+        secret_number_id: Set(grade.secret_number_id),
         created_at: Set(grade.created_at),
         updated_at: Set(grade.updated_at),
     }
@@ -1282,6 +1285,9 @@ fn map_attendance_model_to_domain(m: attendance::Model) -> DomainAttendance {
         section_id: m.section_id,
         section_subject_id: m.section_subject_id,
         scheduled_lesson_id: m.scheduled_lesson_id,
+        exam_session_id: m.exam_session_id,
+        exam_schedule_id: m.exam_schedule_id,
+        committee_id: m.committee_id,
         attendance_date: m.attendance_date,
         status: m.status,
         notes: m.notes,
@@ -1299,6 +1305,9 @@ fn attendance_active_model(value: &DomainAttendance, org_id: Uuid) -> attendance
         section_id: Set(value.section_id),
         section_subject_id: Set(value.section_subject_id),
         scheduled_lesson_id: Set(value.scheduled_lesson_id),
+        exam_session_id: Set(value.exam_session_id),
+        exam_schedule_id: Set(value.exam_schedule_id),
+        committee_id: Set(value.committee_id),
         attendance_date: Set(value.attendance_date),
         status: Set(value.status.clone()),
         notes: Set(value.notes.clone()),
@@ -1607,6 +1616,40 @@ impl AttendanceRepository for AssessmentRepoImpl {
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))
     }
+
+    async fn find_by_exam_schedule(
+        &self,
+        org_id: Uuid,
+        schedule_id: Uuid,
+    ) -> Result<Vec<DomainAttendance>, DomainError> {
+        let models = AttendanceEntity::find()
+            .filter(attendance::Column::OrgId.eq(org_id))
+            .filter(attendance::Column::ExamScheduleId.eq(schedule_id))
+            .all(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(models
+            .into_iter()
+            .map(map_attendance_model_to_domain)
+            .collect())
+    }
+
+    async fn find_by_exam_session(
+        &self,
+        org_id: Uuid,
+        session_id: Uuid,
+    ) -> Result<Vec<DomainAttendance>, DomainError> {
+        let models = AttendanceEntity::find()
+            .filter(attendance::Column::OrgId.eq(org_id))
+            .filter(attendance::Column::ExamSessionId.eq(session_id))
+            .all(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(models
+            .into_iter()
+            .map(map_attendance_model_to_domain)
+            .collect())
+    }
 }
 
 fn map_grade_model_to_domain(m: grade::Model) -> DomainGrade {
@@ -1637,6 +1680,9 @@ fn map_grade_model_to_domain(m: grade::Model) -> DomainGrade {
         recorded_by: m.recorded_by,
         updated_by: m.updated_by,
         notes: m.notes,
+        exam_session_id: m.exam_session_id,
+        exam_schedule_id: m.exam_schedule_id,
+        secret_number_id: m.secret_number_id,
         created_at: m.created_at,
         updated_at: m.updated_at,
     }
@@ -1851,6 +1897,40 @@ impl BehaviorRecordRepository for AssessmentRepoImpl {
             .commit()
             .await
             .map_err(|error| DomainError::Internal(error.to_string()))
+    }
+
+    async fn find_by_exam_schedule(
+        &self,
+        org_id: Uuid,
+        schedule_id: Uuid,
+    ) -> Result<Vec<DomainAttendance>, DomainError> {
+        let models = AttendanceEntity::find()
+            .filter(attendance::Column::OrgId.eq(org_id))
+            .filter(attendance::Column::ExamScheduleId.eq(schedule_id))
+            .all(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(models
+            .into_iter()
+            .map(map_attendance_model_to_domain)
+            .collect())
+    }
+
+    async fn find_by_exam_session(
+        &self,
+        org_id: Uuid,
+        session_id: Uuid,
+    ) -> Result<Vec<DomainAttendance>, DomainError> {
+        let models = AttendanceEntity::find()
+            .filter(attendance::Column::OrgId.eq(org_id))
+            .filter(attendance::Column::ExamSessionId.eq(session_id))
+            .all(&self.db)
+            .await
+            .map_err(|error| DomainError::Internal(error.to_string()))?;
+        Ok(models
+            .into_iter()
+            .map(map_attendance_model_to_domain)
+            .collect())
     }
 }
 

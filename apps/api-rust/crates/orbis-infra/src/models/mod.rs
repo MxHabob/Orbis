@@ -48,6 +48,9 @@ pub mod jobs;
 pub mod result_snapshot;
 
 // === Exams ===
+pub mod exam_committee;
+pub mod exam_committee_assignment;
+pub mod exam_custody_log;
 pub mod exam_proctor;
 pub mod exam_schedule;
 pub mod exam_session;

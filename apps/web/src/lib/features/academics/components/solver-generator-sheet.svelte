@@ -41,9 +41,11 @@ interface Props {
   canApplySolution: boolean;
   isSolving: boolean;
   isApplying: boolean;
+  isSavingRules?: boolean;
   hasActivePeriod: boolean;
   errorMessage?: string | null;
   onResetRules: () => void;
+  onSaveRules?: () => void | Promise<void>;
   onRecheckSolver: () => void;
   onOpenIntegrations: () => void;
   onOpenSlots: () => void;
@@ -77,9 +79,11 @@ let {
   canApplySolution,
   isSolving,
   isApplying,
+  isSavingRules = false,
   hasActivePeriod,
   errorMessage = null,
   onResetRules,
+  onSaveRules,
   onRecheckSolver,
   onOpenIntegrations,
   onOpenSlots,
@@ -119,9 +123,11 @@ let {
       {canApplySolution}
       {isSolving}
       {isApplying}
+      {isSavingRules}
       {hasActivePeriod}
       {errorMessage}
       onResetRules={onResetRules}
+      {onSaveRules}
       onRecheckSolver={onRecheckSolver}
       onOpenIntegrations={onOpenIntegrations}
       onOpenSlots={() => {

@@ -400,6 +400,10 @@ export type ApprovalStepDto = {
   step_order: number;
 };
 
+export type ApproveGradesRequest = {
+  discrepancy_notes?: string | null;
+};
+
 export type ArchiveRequest = {
   reason?: string | null;
 };
@@ -520,19 +524,6 @@ export type AssignProctorRequest = {
   is_chief: boolean;
   room_id: string;
   teacher_id: string;
-};
-
-export type AssignSeatingRequest = {
-  exam_session_id: string;
-  room_id?: string | null;
-  seating_number: string;
-  student_id: string;
-};
-
-export type AssignSecretRequest = {
-  exam_schedule_id: string;
-  secret_number: string;
-  student_id: string;
 };
 
 export type AssignSectionSubjectRequest = {
@@ -1154,6 +1145,61 @@ export type ChangeStudyModeRequest = {
 
 export type ClientPlatform = "web" | "desktop" | "mobile";
 
+export type CommitteeDistributionPreviewDto = {
+  assigned_count: number;
+  committees: Array<CommitteePreviewSummaryDto>;
+  shortfall_count: number;
+  total_candidates: number;
+  unassigned_count: number;
+  warnings: Array<string>;
+};
+
+export type CommitteeDto = {
+  capacity: number;
+  code: string;
+  committee_type: string;
+  exam_session_id: string;
+  id: string;
+  location?: string | null;
+  name: string;
+  name_ar?: string | null;
+  room_id?: string | null;
+  rule_group?: string | null;
+  sort_order: number;
+};
+
+export type CommitteePreviewSummaryDto = {
+  assigned_count: number;
+  capacity: number;
+  committee_code: string;
+  committee_name: string;
+  committee_name_ar?: string | null;
+  committee_type: string;
+  subgroups: Array<CommitteeSubgroupDto>;
+};
+
+export type CommitteeRuleInput = {
+  levels?: Array<string>;
+  max_capacity?: number | null;
+  max_groups_per_committee?: number | null;
+  mode: string;
+  name: string;
+  section_ids?: Array<string>;
+  strategy?: string | null;
+};
+
+export type CommitteeSubgroupDto = {
+  count: number;
+  label: string;
+};
+
+export type CompiledModuleDto = {
+  display_name: string;
+  id: string;
+  mandatory: boolean;
+  route_prefix: string;
+};
+
 export type ConnectAppRequest = {
   category: string;
   env: string;
@@ -1166,6 +1212,30 @@ export type ConnectAppRequest = {
 
 export type ConnectMulverseRequest = {
   api_key: string;
+};
+
+export type ControlPolicyDto = {
+  allow_blind_grading: boolean;
+  excluded_grade_level_ids: Array<string>;
+  excluded_section_ids: Array<string>;
+  require_grade_approval: boolean;
+  seating_ordering: string;
+  secret_scope: string;
+  use_committees: boolean;
+  use_seating_numbers: boolean;
+  use_secret_numbers: boolean;
+};
+
+export type ControlPolicyInput = {
+  allow_blind_grading?: boolean | null;
+  excluded_grade_level_ids?: Array<string> | null;
+  excluded_section_ids?: Array<string> | null;
+  require_grade_approval?: boolean | null;
+  seating_ordering?: string | null;
+  secret_scope?: string | null;
+  use_committees?: boolean | null;
+  use_seating_numbers?: boolean | null;
+  use_secret_numbers?: boolean | null;
 };
 
 export type CopyPeriodSectionSubjectsRequest = {
@@ -1189,6 +1259,17 @@ export type CreateAccountRequest = {
   name_ar?: string | null;
   parent_id?: string | null;
   sub_type?: string | null;
+};
+
+export type CreateCommitteeRequest = {
+  capacity: number;
+  code: string;
+  committee_type?: string | null;
+  exam_session_id: string;
+  location?: string | null;
+  name: string;
+  name_ar?: string | null;
+  room_id?: string | null;
 };
 
 export type CreateCurriculumFolderRequest = {
@@ -1233,11 +1314,12 @@ export type CreateEndpointRequest = {
 };
 
 export type CreateExamSessionRequest = {
+  control_policy?: ControlPolicyInput | null;
   end_date: string;
   name: string;
   name_ar?: string | null;
   period_id: string;
-  session_type?: string;
+  session_type: string;
   start_date: string;
 };
 
@@ -1548,6 +1630,17 @@ export type DiscountTemplateDto = {
   priority: number;
   updated_at: string;
   value: string;
+};
+
+export type DistributeCommitteesRequest = {
+  allow_capacity_override?: boolean | null;
+  auto_create_committees?: boolean | null;
+  exam_schedule_id?: string | null;
+  exam_session_id: string;
+  exclude_levels?: Array<string>;
+  exclude_section_ids?: Array<string>;
+  rules?: Array<CommitteeRuleInput>;
+  start_committee_number?: number | null;
 };
 
 /**
@@ -1874,6 +1967,35 @@ export type EvaluateCohortRequest = {
   target_period_id?: string | null;
 };
 
+export type ExamAttendanceDto = {
+  committee_id?: string | null;
+  exam_schedule_id: string;
+  id: string;
+  notes?: string | null;
+  status: string;
+  student_id: string;
+};
+
+export type ExamAttendanceEntryInput = {
+  committee_id?: string | null;
+  notes?: string | null;
+  status: string;
+  student_id: string;
+};
+
+export type ExamCustodyLogDto = {
+  absent_count: number;
+  committee_id?: string | null;
+  envelope_code?: string | null;
+  event_type: string;
+  exam_schedule_id: string;
+  id: string;
+  notes?: string | null;
+  occurred_at: string;
+  paper_count: number;
+  seal_number?: string | null;
+};
+
 /**
  * Exam and control room configuration inside an Entity Profile.
  */
@@ -1885,28 +2007,39 @@ export type ExamProfileConfig = {
 };
 
 export type ExamScheduleDto = {
-  created_at: string;
+  component_code?: string | null;
   end_time: string;
   exam_date: string;
   exam_session_id: string;
+  exam_type: string;
+  grade_level_id?: string | null;
   id: string;
-  section_subject_id: string;
+  max_score?: number | null;
+  notes?: string | null;
+  passing_score?: number | null;
+  section_id?: string | null;
+  section_subject_id?: string | null;
   start_time: string;
-  updated_at: string;
+  subject_id?: string | null;
 };
 
 export type ExamSessionDto = {
-  created_at: string;
+  control_policy: ControlPolicyDto;
   end_date: string;
+  grades_approved_at?: string | null;
+  grades_approved_by?: string | null;
   id: string;
+  institution_scope: string;
   name: string;
   name_ar?: string | null;
   org_id: string;
   period_id: string;
+  results_published_at?: string | null;
+  seating_locked: boolean;
+  secrets_locked: boolean;
   session_type: string;
   start_date: string;
   status: string;
-  updated_at: string;
 };
 
 export type ExternalIdentityAuthRequest = {
@@ -2065,17 +2198,44 @@ export type GenerateReportResponse = {
 };
 
 export type GenerateSeatingRequest = {
+  conflict_mode?: string | null;
   exam_session_id: string;
-  fill_mode?: string | null;
+  exclude_deprived?: boolean | null;
+  exclude_levels?: Array<string>;
+  exclude_section_ids?: Array<string>;
+  grade_start_numbers?: {
+    [key: string]: number;
+  } | null;
+  grade_step?: number | null;
+  include_levels?: Array<string>;
+  include_section_ids?: Array<string>;
+  numbering_mode?: string | null;
+  ordering?: string | null;
+  pad_length?: number | null;
   prefix?: string | null;
-  room_ids?: Array<string>;
   start_number?: number | null;
-  student_ids: Array<string>;
+  suffix?: string | null;
 };
 
 export type GenerateSecretsRequest = {
-  exam_schedule_id: string;
-  student_ids: Array<string>;
+  conflict_mode?: string | null;
+  exam_schedule_id?: string | null;
+  exam_session_id: string;
+  exclude_ambiguous_chars?: boolean | null;
+  exclude_deprived?: boolean | null;
+  exclude_levels?: Array<string>;
+  exclude_section_ids?: Array<string>;
+  format?: string | null;
+  generation_mode?: string | null;
+  include_levels?: Array<string>;
+  include_section_ids?: Array<string>;
+  length?: number | null;
+  prefix?: string | null;
+  scope?: string | null;
+  shuffle_sequential?: boolean | null;
+  start_number?: number | null;
+  step?: number | null;
+  suffix?: string | null;
 };
 
 export type GoogleAuthRequest = {
@@ -2378,6 +2538,10 @@ export type ListTasksResponse = {
   total_count: number;
 };
 
+export type LockToggleRequest = {
+  locked: boolean;
+};
+
 export type LoginRequest = {
   client_platform?: ClientPlatform | null;
   device_id?: string | null;
@@ -2425,6 +2589,10 @@ export type MarkAttendanceRequest = {
   section_id: string;
   status: string;
   student_id: string;
+};
+
+export type MarkSecretsDeliveredRequest = {
+  secret_ids: Array<string>;
 };
 
 export type MfaChallengeRequest = {
@@ -2623,6 +2791,12 @@ export type OrgUnitDto = {
   updated_by?: string | null;
 };
 
+export type OrganizationEntitlementsDto = {
+  compiled_modules: Array<CompiledModuleDto>;
+  enabled_modules: Array<string>;
+  organization_id: string;
+};
+
 export type OrganizationSettingsDto = {
   academic?: AcademicSettingsDto;
   admission?: AdmissionConfigurationDto;
@@ -2635,6 +2809,7 @@ export type OrganizationSettingsDto = {
   promotion?: PromotionSettings;
   security?: SecuritySettings;
   student_sort?: StudentSortSettingsDto;
+  timetable_rules?: unknown;
   workflow?: unknown;
 };
 
@@ -2940,13 +3115,11 @@ export type ProcessPaymentRequest = {
 };
 
 export type ProctorDto = {
-  created_at: string;
   exam_schedule_id: string;
   id: string;
   is_chief: boolean;
   room_id: string;
   teacher_id: string;
-  updated_at: string;
 };
 
 export type ProgressionDetailDto = {
@@ -3106,11 +3279,53 @@ export type ReceiptAllocationRequest = {
   notes?: string | null;
 };
 
+export type ReconciliationScheduleDto = {
+  absent_count: number;
+  custody_paper_count: number;
+  deprived_count: number;
+  discrepancies: Array<string>;
+  exam_date: string;
+  exam_schedule_id: string;
+  excused_count: number;
+  failed_count: number;
+  graded_count: number;
+  passed_count: number;
+  present_count: number;
+  total_candidates: number;
+};
+
+export type ReconciliationSummaryDto = {
+  discrepancies: Array<string>;
+  exam_session_id: string;
+  is_approved: boolean;
+  schedules: Array<ReconciliationScheduleDto>;
+  status: string;
+  total_schedules: number;
+};
+
 export type RecordBehaviorRequest = {
   description: string;
   points: number;
   record_type: string;
   student_id: string;
+};
+
+export type RecordCustodyLogRequest = {
+  absent_count: number;
+  committee_id?: string | null;
+  envelope_code?: string | null;
+  event_type: string;
+  exam_schedule_id: string;
+  exam_session_id: string;
+  notes?: string | null;
+  paper_count: number;
+  seal_number?: string | null;
+};
+
+export type RecordExamAttendanceRequest = {
+  entries: Array<ExamAttendanceEntryInput>;
+  exam_schedule_id: string;
+  exam_session_id: string;
 };
 
 export type RecordGradeItemRequest = {
@@ -3253,6 +3468,7 @@ export type RegisterUserRequest = {
 export type ReportDefinitionDto = {
   category: string;
   code: string;
+  default_template_code?: string | null;
   description?: string | null;
   description_ar?: string | null;
   domain: string;
@@ -3350,18 +3566,34 @@ export type SaveRoleRequest = {
 };
 
 export type ScheduleExamBulkItem = {
+  component_code?: string | null;
   end_time: string;
   exam_date: string;
-  section_subject_id: string;
+  exam_type?: string | null;
+  grade_level_id?: string | null;
+  max_score?: number | null;
+  notes?: string | null;
+  passing_score?: number | null;
+  section_id?: string | null;
+  section_subject_id?: string | null;
   start_time: string;
+  subject_id?: string | null;
 };
 
 export type ScheduleExamRequest = {
+  component_code?: string | null;
   end_time: string;
   exam_date: string;
   exam_session_id: string;
-  section_subject_id: string;
+  exam_type?: string | null;
+  grade_level_id?: string | null;
+  max_score?: number | null;
+  notes?: string | null;
+  passing_score?: number | null;
+  section_id?: string | null;
+  section_subject_id?: string | null;
   start_time: string;
+  subject_id?: string | null;
 };
 
 export type ScheduleExamsBulkRequest = {
@@ -3392,22 +3624,48 @@ export type ScoreItemRequest = {
 };
 
 export type SeatingDto = {
-  created_at: string;
+  committee_id?: string | null;
   exam_session_id: string;
   id: string;
+  is_locked: boolean;
   room_id?: string | null;
   seating_number: string;
+  section_id?: string | null;
+  sort_order: number;
   student_id: string;
-  updated_at: string;
+};
+
+export type SeatingPreviewDto = {
+  already_assigned: number;
+  excluded_count: number;
+  items: Array<SeatingPreviewItemDto>;
+  to_assign: number;
+  total_candidates: number;
+  warnings: Array<string>;
+};
+
+export type SeatingPreviewItemDto = {
+  level?: string | null;
+  seating_number: string;
+  section_id?: string | null;
+  section_name?: string | null;
+  sort_order: number;
+  status: string;
+  student_id: string;
+  student_name: string;
+  student_name_ar?: string | null;
+  student_number: string;
 };
 
 export type SecretDto = {
-  created_at: string;
-  exam_schedule_id: string;
+  delivered_at?: string | null;
+  exam_schedule_id?: string | null;
+  exam_session_id?: string | null;
+  format: string;
   id: string;
+  is_delivered: boolean;
   secret_number: string;
   student_id: string;
-  updated_at: string;
 };
 
 export type SecretGradeBatchItemRequest = {
@@ -3458,6 +3716,27 @@ export type SecretGradeRequest = {
   max_score?: string | null;
   score: string;
   secret_number: string;
+};
+
+export type SecretPreviewDto = {
+  already_assigned: number;
+  excluded_count: number;
+  items: Array<SecretPreviewItemDto>;
+  scope: string;
+  to_assign: number;
+  total_candidates: number;
+  warnings: Array<string>;
+};
+
+export type SecretPreviewItemDto = {
+  level?: string | null;
+  secret_number: string;
+  section_name?: string | null;
+  status: string;
+  student_id: string;
+  student_name: string;
+  student_name_ar?: string | null;
+  student_number: string;
 };
 
 export type SectionDto = {
@@ -4107,6 +4386,7 @@ export type UpdateEndpointRequest = {
 };
 
 export type UpdateExamSessionRequest = {
+  control_policy?: ControlPolicyInput | null;
   end_date?: string | null;
   name?: string | null;
   name_ar?: string | null;
@@ -4146,6 +4426,10 @@ export type UpdateGroupRequest = {
   name_ar?: string | null;
   permissions?: Array<string> | null;
   status?: string | null;
+};
+
+export type UpdateModuleEntitlementRequest = {
+  enabled: boolean;
 };
 
 export type UpdateOrgRequest = {
@@ -4910,6 +5194,20 @@ export type CloseYearHandlerResponses = {
 
 export type CloseYearHandlerResponse =
   CloseYearHandlerResponses[keyof CloseYearHandlerResponses];
+
+export type GetAcademicIntelligenceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    period_id?: string | null;
+    section_id?: string | null;
+  };
+  url: "/api/v1/academics/intelligence";
+};
+
+export type GetAcademicIntelligenceResponses = {
+  200: unknown;
+};
 
 export type ListAccountsData = {
   body?: never;
@@ -6525,15 +6823,138 @@ export type TransferClassResponses = {
 export type TransferClassResponse =
   TransferClassResponses[keyof TransferClassResponses];
 
+export type ListAttendance2Data = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-attendance";
+};
+
+export type ListAttendance2Responses = {
+  200: Array<ExamAttendanceDto>;
+};
+
+export type ListAttendance2Response =
+  ListAttendance2Responses[keyof ListAttendance2Responses];
+
+export type RecordAttendanceData = {
+  body: RecordExamAttendanceRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-attendance";
+};
+
+export type RecordAttendanceResponses = {
+  200: Array<ExamAttendanceDto>;
+};
+
+export type RecordAttendanceResponse =
+  RecordAttendanceResponses[keyof RecordAttendanceResponses];
+
+export type ListCommitteesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-committees";
+};
+
+export type ListCommitteesResponses = {
+  200: Array<CommitteeDto>;
+};
+
+export type ListCommitteesResponse =
+  ListCommitteesResponses[keyof ListCommitteesResponses];
+
+export type CreateCommitteeData = {
+  body: CreateCommitteeRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-committees";
+};
+
+export type CreateCommitteeResponses = {
+  200: CommitteeDto;
+};
+
+export type CreateCommitteeResponse =
+  CreateCommitteeResponses[keyof CreateCommitteeResponses];
+
+export type DistributeCommitteesData = {
+  body: DistributeCommitteesRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-committees/actions/distribute";
+};
+
+export type DistributeCommitteesResponses = {
+  200: CommitteeDistributionPreviewDto;
+};
+
+export type DistributeCommitteesResponse =
+  DistributeCommitteesResponses[keyof DistributeCommitteesResponses];
+
+export type PreviewCommitteeDistributionData = {
+  body: DistributeCommitteesRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-committees/actions/preview-distribution";
+};
+
+export type PreviewCommitteeDistributionResponses = {
+  200: CommitteeDistributionPreviewDto;
+};
+
+export type PreviewCommitteeDistributionResponse =
+  PreviewCommitteeDistributionResponses[keyof PreviewCommitteeDistributionResponses];
+
+export type DeleteCommitteeData = {
+  body?: never;
+  path: {
+    /**
+     * Resource ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/exam-committees/{id}";
+};
+
+export type DeleteCommitteeResponses = {
+  200: unknown;
+};
+
+export type ListCustodyData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-custody";
+};
+
+export type ListCustodyResponses = {
+  200: Array<ExamCustodyLogDto>;
+};
+
+export type ListCustodyResponse =
+  ListCustodyResponses[keyof ListCustodyResponses];
+
+export type RecordCustodyData = {
+  body: RecordCustodyLogRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-custody";
+};
+
+export type RecordCustodyResponses = {
+  200: ExamCustodyLogDto;
+};
+
+export type RecordCustodyResponse =
+  RecordCustodyResponses[keyof RecordCustodyResponses];
+
 export type ListProctorsData = {
   body?: never;
   path?: never;
-  query: {
-    /**
-     * Exam Schedule ID
-     */
-    schedule_id: string;
-  };
+  query?: never;
   url: "/api/v1/exam-proctors";
 };
 
@@ -6552,7 +6973,7 @@ export type AssignProctorData = {
 };
 
 export type AssignProctorResponses = {
-  201: ProctorDto;
+  200: ProctorDto;
 };
 
 export type AssignProctorResponse =
@@ -6562,7 +6983,7 @@ export type DeleteProctorData = {
   body?: never;
   path: {
     /**
-     * Proctor Assignment ID
+     * Resource ID
      */
     id: string;
   };
@@ -6577,12 +6998,7 @@ export type DeleteProctorResponses = {
 export type ListSchedulesData = {
   body?: never;
   path?: never;
-  query: {
-    /**
-     * Exam Session ID
-     */
-    session_id: string;
-  };
+  query?: never;
   url: "/api/v1/exam-schedules";
 };
 
@@ -6601,7 +7017,7 @@ export type ScheduleExamData = {
 };
 
 export type ScheduleExamResponses = {
-  201: ExamScheduleDto;
+  200: ExamScheduleDto;
 };
 
 export type ScheduleExamResponse =
@@ -6615,7 +7031,7 @@ export type ScheduleExamsBulkData = {
 };
 
 export type ScheduleExamsBulkResponses = {
-  201: Array<ExamScheduleDto>;
+  200: Array<ExamScheduleDto>;
 };
 
 export type ScheduleExamsBulkResponse =
@@ -6625,7 +7041,7 @@ export type DeleteScheduleData = {
   body?: never;
   path: {
     /**
-     * Exam Schedule ID
+     * Resource ID
      */
     id: string;
   };
@@ -6640,12 +7056,7 @@ export type DeleteScheduleResponses = {
 export type ListSeatingData = {
   body?: never;
   path?: never;
-  query: {
-    /**
-     * Exam Session ID
-     */
-    session_id: string;
-  };
+  query?: never;
   url: "/api/v1/exam-seating";
 };
 
@@ -6655,20 +7066,6 @@ export type ListSeatingResponses = {
 
 export type ListSeatingResponse =
   ListSeatingResponses[keyof ListSeatingResponses];
-
-export type AssignSeatingData = {
-  body: AssignSeatingRequest;
-  path?: never;
-  query?: never;
-  url: "/api/v1/exam-seating";
-};
-
-export type AssignSeatingResponses = {
-  201: SeatingDto;
-};
-
-export type AssignSeatingResponse =
-  AssignSeatingResponses[keyof AssignSeatingResponses];
 
 export type GenerateSeatingData = {
   body: GenerateSeatingRequest;
@@ -6684,11 +7081,25 @@ export type GenerateSeatingResponses = {
 export type GenerateSeatingResponse =
   GenerateSeatingResponses[keyof GenerateSeatingResponses];
 
+export type PreviewSeatingData = {
+  body: GenerateSeatingRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-seating/actions/preview";
+};
+
+export type PreviewSeatingResponses = {
+  200: SeatingPreviewDto;
+};
+
+export type PreviewSeatingResponse =
+  PreviewSeatingResponses[keyof PreviewSeatingResponses];
+
 export type DeleteSeatingData = {
   body?: never;
   path: {
     /**
-     * Seating Number ID
+     * Resource ID
      */
     id: string;
   };
@@ -6703,12 +7114,7 @@ export type DeleteSeatingResponses = {
 export type ListSecretsData = {
   body?: never;
   path?: never;
-  query: {
-    /**
-     * Exam Schedule ID
-     */
-    schedule_id: string;
-  };
+  query?: never;
   url: "/api/v1/exam-secrets";
 };
 
@@ -6718,20 +7124,6 @@ export type ListSecretsResponses = {
 
 export type ListSecretsResponse =
   ListSecretsResponses[keyof ListSecretsResponses];
-
-export type AssignSecretData = {
-  body: AssignSecretRequest;
-  path?: never;
-  query?: never;
-  url: "/api/v1/exam-secrets";
-};
-
-export type AssignSecretResponses = {
-  201: SecretDto;
-};
-
-export type AssignSecretResponse =
-  AssignSecretResponses[keyof AssignSecretResponses];
 
 export type GenerateSecretsData = {
   body: GenerateSecretsRequest;
@@ -6747,21 +7139,33 @@ export type GenerateSecretsResponses = {
 export type GenerateSecretsResponse =
   GenerateSecretsResponses[keyof GenerateSecretsResponses];
 
-export type DeleteSecretData = {
-  body?: never;
-  path: {
-    /**
-     * Secret Number ID
-     */
-    id: string;
-  };
+export type MarkSecretsDeliveredData = {
+  body: MarkSecretsDeliveredRequest;
+  path?: never;
   query?: never;
-  url: "/api/v1/exam-secrets/{id}";
+  url: "/api/v1/exam-secrets/actions/mark-delivered";
 };
 
-export type DeleteSecretResponses = {
-  200: unknown;
+export type MarkSecretsDeliveredResponses = {
+  200: number;
 };
+
+export type MarkSecretsDeliveredResponse =
+  MarkSecretsDeliveredResponses[keyof MarkSecretsDeliveredResponses];
+
+export type PreviewSecretsData = {
+  body: GenerateSecretsRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/exam-secrets/actions/preview";
+};
+
+export type PreviewSecretsResponses = {
+  200: SecretPreviewDto;
+};
+
+export type PreviewSecretsResponse =
+  PreviewSecretsResponses[keyof PreviewSecretsResponses];
 
 export type ListSessions2Data = {
   body?: never;
@@ -6785,7 +7189,7 @@ export type CreateSessionData = {
 };
 
 export type CreateSessionResponses = {
-  201: ExamSessionDto;
+  200: ExamSessionDto;
 };
 
 export type CreateSessionResponse =
@@ -6795,7 +7199,7 @@ export type DeleteSessionData = {
   body?: never;
   path: {
     /**
-     * Exam Session ID
+     * Resource ID
      */
     id: string;
   };
@@ -6811,7 +7215,7 @@ export type GetSession2Data = {
   body?: never;
   path: {
     /**
-     * Exam Session ID
+     * Resource ID
      */
     id: string;
   };
@@ -6830,7 +7234,7 @@ export type UpdateSessionData = {
   body: UpdateExamSessionRequest;
   path: {
     /**
-     * Exam Session ID
+     * Resource ID
      */
     id: string;
   };
@@ -6844,6 +7248,79 @@ export type UpdateSessionResponses = {
 
 export type UpdateSessionResponse =
   UpdateSessionResponses[keyof UpdateSessionResponses];
+
+export type ApproveSessionGradesData = {
+  body: ApproveGradesRequest;
+  path: {
+    /**
+     * Resource ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/exam-sessions/{id}/actions/approve-grades";
+};
+
+export type ApproveSessionGradesResponses = {
+  200: unknown;
+};
+
+export type LockSeatingData = {
+  body: LockToggleRequest;
+  path: {
+    /**
+     * Resource ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/exam-sessions/{id}/actions/lock-seating";
+};
+
+export type LockSeatingResponses = {
+  200: ExamSessionDto;
+};
+
+export type LockSeatingResponse =
+  LockSeatingResponses[keyof LockSeatingResponses];
+
+export type LockSecretsData = {
+  body: LockToggleRequest;
+  path: {
+    /**
+     * Resource ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/exam-sessions/{id}/actions/lock-secrets";
+};
+
+export type LockSecretsResponses = {
+  200: ExamSessionDto;
+};
+
+export type LockSecretsResponse =
+  LockSecretsResponses[keyof LockSecretsResponses];
+
+export type GetReconciliationData = {
+  body?: never;
+  path: {
+    /**
+     * Resource ID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/exam-sessions/{id}/reconciliation";
+};
+
+export type GetReconciliationResponses = {
+  200: ReconciliationSummaryDto;
+};
+
+export type GetReconciliationResponse =
+  GetReconciliationResponses[keyof GetReconciliationResponses];
 
 export type RecordSecretGradeData = {
   body: SecretGradeRequest;
@@ -8075,6 +8552,45 @@ export type ReverseJournalEntryResponses = {
 
 export type ReverseJournalEntryResponse =
   ReverseJournalEntryResponses[keyof ReverseJournalEntryResponses];
+
+export type GetMyEntitlementsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/me/entitlements";
+};
+
+export type GetMyEntitlementsResponses = {
+  /**
+   * Organization module entitlements
+   */
+  200: OrganizationEntitlementsDto;
+};
+
+export type GetMyEntitlementsResponse =
+  GetMyEntitlementsResponses[keyof GetMyEntitlementsResponses];
+
+export type UpdateMyEntitlementData = {
+  body: UpdateModuleEntitlementRequest;
+  path: {
+    /**
+     * Module identifier (autopilot, learning, live)
+     */
+    module_id: string;
+  };
+  query?: never;
+  url: "/api/v1/me/entitlements/{module_id}";
+};
+
+export type UpdateMyEntitlementResponses = {
+  /**
+   * Updated organization module entitlements
+   */
+  200: OrganizationEntitlementsDto;
+};
+
+export type UpdateMyEntitlementResponse =
+  UpdateMyEntitlementResponses[keyof UpdateMyEntitlementResponses];
 
 export type ListNotificationsData = {
   body?: never;
@@ -10370,6 +10886,23 @@ export type GetSystemHasOrgEndpointResponses = {
    */
   200: unknown;
 };
+
+export type ListCompiledModulesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/system/modules";
+};
+
+export type ListCompiledModulesResponses = {
+  /**
+   * List compiled Orbis modules
+   */
+  200: Array<CompiledModuleDto>;
+};
+
+export type ListCompiledModulesResponse =
+  ListCompiledModulesResponses[keyof ListCompiledModulesResponses];
 
 export type GetSystemReadinessEndpointData = {
   body?: never;

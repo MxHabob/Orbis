@@ -20,10 +20,17 @@ import {
 import { toast } from "@orbis/ui";
 import { z } from "zod";
 
-import { api, extractErrorMessage } from "$lib/api";
+import {
+  api,
+  extractErrorMessage,
+  type ExamScheduleDto,
+  type SectionDto,
+  type SectionSubjectDto,
+  type SubjectDto,
+} from "$lib/api";
 import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
+import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
 import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import { formatDate } from "$lib/core/i18n";
 import { getLocale } from "$lib/paraglide/runtime";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 
@@ -31,16 +38,17 @@ let {
   open = $bindable(false),
   orgId,
   schedules,
+  sectionSubjects = [],
+  subjects = [],
+  sections = [],
   onSuccess,
 }: {
   open: boolean;
   orgId: string;
-  schedules: Array<{
-    id: string;
-    exam_date: string;
-    start_time: string;
-    end_time: string;
-  }>;
+  schedules: ExamScheduleDto[];
+  sectionSubjects?: SectionSubjectDto[];
+  subjects?: SubjectDto[];
+  sections?: SectionDto[];
   onSuccess: () => void;
 } = $props();
 
@@ -136,26 +144,19 @@ async function handleSubmit() {
             error={form.errors.exam_schedule_id?.[0]}
             required
           >
-            <Select
-              type="single"
+            <ExamScheduleSelect
+              id="proctor-schedule"
+              {schedules}
+              {sectionSubjects}
+              {subjects}
+              {sections}
               value={form.values.exam_schedule_id}
-              onValueChange={(value) => form.setField("exam_schedule_id", value ?? "")}
               disabled={isLoadingOptions || isSaving}
-            >
-              <SelectTrigger id="proctor-schedule" class="h-9 w-full text-xs">
-                {selectedSchedule
-                  ? `${formatDate(selectedSchedule.exam_date, "date") || selectedSchedule.exam_date} · ${selectedSchedule.start_time}–${selectedSchedule.end_time}`
-                  : m.operations_ui_proctor_select_schedule()}
-              </SelectTrigger>
-              <SelectContent>
-                {#each schedules as schedule (schedule.id)}
-                  <SelectItem value={schedule.id}>
-                    {formatDate(schedule.exam_date, "date") || schedule.exam_date}
-                    · {schedule.start_time}–{schedule.end_time}
-                  </SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
+              size="default"
+              class="h-9 w-full text-xs"
+              placeholder={m.operations_ui_proctor_select_schedule()}
+              onchange={(val) => form.setField("exam_schedule_id", val)}
+            />
           </FormField>
 
           <FormField

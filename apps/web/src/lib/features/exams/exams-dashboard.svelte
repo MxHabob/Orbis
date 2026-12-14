@@ -180,9 +180,9 @@ function handleGridAction(event: GridActionEvent) {
 async function handleDeleteSelected() {
   if (selectedIdSet.size === 0) return;
   try {
-    await Promise.all(
-      [...selectedIdSet].map((id) => api.deleteExamSession(id)),
-    );
+    for (const id of selectedIdSet) {
+      await api.deleteExamSession(id);
+    }
     toast.success(m.common_alert_deleted_successfully());
     selectedIdSet = new Set();
     if (activePeriodId) {
@@ -291,13 +291,26 @@ async function handleDeleteSelected() {
         <SelectContent>
           <SelectItem value="all">{m.common_filter_all()}</SelectItem>
           <SelectItem value="draft">{m.common_status_draft()}</SelectItem>
+          <SelectItem value="scheduled">{m.common_exams_status_scheduled()}</SelectItem>
           <SelectItem value="active">{m.common_phase_active()}</SelectItem>
+          <SelectItem value="grading">{m.common_exams_status_grading()}</SelectItem>
           <SelectItem value="completed">{m.common_exams_status_completed()}</SelectItem>
+          <SelectItem value="archived">{m.common_year_status_archived()}</SelectItem>
         </SelectContent>
       </Select>
     </div>
 
     <div class="flex items-center gap-2">
+      {#if selectedIdSet.size === 1}
+        {@const selectedId = [...selectedIdSet][0]}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => goto(localizeHref(`/${orgId}/academics/exams/sessions/${selectedId}`))}
+        >
+          {m.exams_open_control()}
+        </Button>
+      {/if}
       {#if selectedIdSet.size > 0}
         <Button variant="destructive" size="sm" onclick={handleDeleteSelected}>
           {m.common_action_delete()} ({selectedIdSet.size})
@@ -332,6 +345,7 @@ async function handleDeleteSelected() {
     {:else}
       <OrbisGrid
         {columns}
+        loading={sessionsQuery.isPending || sessionsQuery.isFetching}
         source={gridRows}
         rowIdKey="id"
         height="100%"

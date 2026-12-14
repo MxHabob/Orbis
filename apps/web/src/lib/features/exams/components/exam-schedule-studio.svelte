@@ -43,7 +43,6 @@ let {
   subjects,
   canEdit,
   canActivate = canEdit,
-  onAddSubject,
   onBulkAdd,
   onInspectSchedule,
 }: {
@@ -55,7 +54,6 @@ let {
   subjects: SubjectDto[];
   canEdit: boolean;
   canActivate?: boolean;
-  onAddSubject: () => void;
   onBulkAdd: () => void;
   onInspectSchedule?: (scheduleId: string) => void;
 } = $props();
@@ -85,9 +83,9 @@ function displayName(
 }
 
 const filteredSchedules = $derived.by(() => {
-  if (!selectedSectionId) return schedules;
+  if (!selectedSectionId || selectedSectionId === "all") return schedules;
   return schedules.filter((s) => {
-    const ss = sectionSubjectMap.get(s.section_subject_id);
+    const ss = sectionSubjectMap.get(s.section_subject_id ?? "");
     return ss?.section_id === selectedSectionId;
   });
 });
@@ -185,7 +183,7 @@ const gridTimeSlots = $derived.by(() => {
 
 const studioLessons = $derived.by(() =>
   filteredSchedules.map((s) => {
-    const ss = sectionSubjectMap.get(s.section_subject_id);
+    const ss = sectionSubjectMap.get(s.section_subject_id ?? "");
     const dayValue = (dateIndexMap.get(s.exam_date) ?? 0) + 1;
     return {
       id: s.id,
@@ -238,7 +236,7 @@ function getSubjectColor(subjectId: string): string {
 // Table rows
 const tableRows = $derived.by(() =>
   filteredSchedules.map((s) => {
-    const ss = sectionSubjectMap.get(s.section_subject_id);
+    const ss = sectionSubjectMap.get(s.section_subject_id ?? "");
     const sub = ss ? subjectMap.get(ss.subject_id) : undefined;
     const sec = ss ? sectionMap.get(ss.section_id) : undefined;
     return {
@@ -292,9 +290,9 @@ async function handleDeleteSchedule(scheduleId: string) {
 async function handleDeleteSelected() {
   if (selectedScheduleIdSet.size === 0) return;
   try {
-    await Promise.all(
-      [...selectedScheduleIdSet].map((id) => api.deleteExamSchedule(id)),
-    );
+    for (const id of selectedScheduleIdSet) {
+      await api.deleteExamSchedule(id);
+    }
     selectedScheduleIdSet = new Set();
     await queryClient.invalidateQueries({
       queryKey: queryKeys.exam.schedules(session.id),
@@ -343,15 +341,15 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
 });
 </script>
 
-<section class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-  <!-- Studio Header Bar (Flat toolbar matching ControlGrid) -->
-  <div class="flex shrink-0 flex-wrap items-center justify-between gap-2">
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="flex items-center rounded-md border border-border/80 bg-card p-0.5">
+<section class="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
+  <!-- Studio Header Bar -->
+  <div class="flex shrink-0 items-center justify-between gap-2 overflow-x-auto scrollbar-hide">
+    <div class="flex shrink-0 items-center gap-2">
+      <div class="flex shrink-0 items-center rounded-md border border-border/80 bg-card p-0.5">
         <Button
           variant={viewMode === "studio" ? "secondary" : "ghost"}
           size="xs"
-          class="h-7 gap-1 px-2.5 text-xs"
+          class="h-7 shrink-0 gap-1 whitespace-nowrap px-2.5 text-xs"
           onclick={() => (viewMode = "studio")}
         >
           <Calendar class="size-3" />
@@ -360,7 +358,7 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
         <Button
           variant={viewMode === "timeline" ? "secondary" : "ghost"}
           size="xs"
-          class="h-7 px-2.5 text-xs"
+          class="h-7 shrink-0 whitespace-nowrap px-2.5 text-xs"
           onclick={() => (viewMode = "timeline")}
         >
           {m.exams_timeline_title()}
@@ -368,7 +366,7 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
         <Button
           variant={viewMode === "table" ? "secondary" : "ghost"}
           size="xs"
-          class="h-7 gap-1 px-2.5 text-xs"
+          class="h-7 shrink-0 gap-1 whitespace-nowrap px-2.5 text-xs"
           onclick={() => (viewMode = "table")}
         >
           <Clipboard class="size-3" />
@@ -385,18 +383,30 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
           allOptionLabel={m.exams_bulk_subjects_all_sections()}
           size="sm"
           showAllOption
-          class="h-8 w-56 bg-card text-xs"
-          onchange={(val) => (selectedSectionId = val ?? "")}
+          class="h-8 w-40 shrink-0 bg-card text-xs sm:w-48"
+          onchange={(val) =>
+            (selectedSectionId = !val || val === "all" ? "" : val)}
         />
       {/if}
     </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex shrink-0 items-center gap-2">
+      {#if canEdit}
+        <Button
+          variant="lime"
+          size="sm"
+          class="h-8 shrink-0 gap-1.5 whitespace-nowrap text-xs"
+          onclick={onBulkAdd}
+        >
+          <Plus size={13} />
+          <span>{m.exams_bulk_subjects_title()}</span>
+        </Button>
+      {/if}
       {#if canEdit && selectedScheduleIdSet.size > 0}
         <Button
           variant="destructive"
           size="sm"
-          class="h-8 gap-1.5 text-xs"
+          class="h-8 shrink-0 gap-1.5 whitespace-nowrap text-xs"
           onclick={handleDeleteSelected}
         >
           <Trash size={13} />
@@ -413,9 +423,9 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
         {m.exams_schedules_empty()}
       </p>
       {#if canEdit}
-        <Button variant="lime" size="sm" class="h-8 gap-1.5 px-3 text-xs font-semibold" onclick={onAddSubject}>
+        <Button variant="lime" size="sm" class="h-8 gap-1.5 px-3 text-xs font-semibold" onclick={onBulkAdd}>
           <Plus size={13} />
-          {m.common_exams_subjects_add()}
+          {m.exams_bulk_subjects_title()}
         </Button>
       {/if}
     </div>
@@ -453,7 +463,7 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
 
             <div class="flex flex-wrap gap-1.5">
               {#each dayItems as item (item.id)}
-                {@const ss = sectionSubjectMap.get(item.section_subject_id)}
+                {@const ss = sectionSubjectMap.get(item.section_subject_id ?? "")}
                 {@const sub = ss ? subjectMap.get(ss.subject_id) : undefined}
                 {@const sec = ss ? sectionMap.get(ss.section_id) : undefined}
                 <button
@@ -486,14 +496,15 @@ const scheduleSplitActions = $derived.by<SplitActionItem[]>(() => {
         weekdays={gridWeekdays}
         lessons={studioLessons}
         previewDraft={session.status === "draft"}
-        viewMode="class"
+        mode="exam"
+        viewMode="exam"
         locale={getLocale()}
         {getSubjectName}
         {getTeacherName}
         {getClassName}
         {getRoomName}
         {getSubjectColor}
-        onCellClick={canEdit ? () => onAddSubject() : undefined}
+        onCellClick={canEdit ? () => onBulkAdd() : undefined}
         onDeleteLesson={canEdit ? handleDeleteSchedule : undefined}
         onLessonClick={onInspectSchedule
           ? (lesson) => lesson?.id && onInspectSchedule(String(lesson.id))

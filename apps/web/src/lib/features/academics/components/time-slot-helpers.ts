@@ -100,6 +100,7 @@ export function getBreakNames(type: string): { ar: string; en: string } {
 export function getDefaultStudyDays(
   timeSlots: TimeSlotDto[],
   weekdayOrder: Map<number, number>,
+  orgWorkingDays?: number[],
 ): number[] {
   const existing = [
     ...new Set(timeSlots.map((slot) => Number(slot.day_of_week))),
@@ -109,7 +110,14 @@ export function getDefaultStudyDays(
       (a, b) => (weekdayOrder.get(a) ?? 99) - (weekdayOrder.get(b) ?? 99),
     );
   }
-  return isAr() ? [7, 1, 2, 3, 4] : [1, 2, 3, 4, 5];
+  if (Array.isArray(orgWorkingDays) && orgWorkingDays.length > 0) {
+    return [...new Set(orgWorkingDays)]
+      .filter((day) => day >= 1 && day <= 7)
+      .sort(
+        (a, b) => (weekdayOrder.get(a) ?? 99) - (weekdayOrder.get(b) ?? 99),
+      );
+  }
+  return isAr() ? [7, 1, 2, 3, 4, 5] : [1, 2, 3, 4, 5];
 }
 
 export function buildGeneratedSlots(params: {

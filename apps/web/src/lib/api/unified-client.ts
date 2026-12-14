@@ -21,6 +21,7 @@ import { createTemplatesApi } from "./domains/templates";
 import { createSystemApi } from "./domains/system";
 import { createAiApi } from "./domains/ai";
 import { createDocumentsApi } from "./domains/documents";
+import { createLearningApi } from "./domains/learning";
 
 export { ApiRequestError, normalizeIpcBinaryFrame, mapStudentDtoToDetail };
 
@@ -41,6 +42,7 @@ export class UnifiedClient extends ApiTransport {
       createSystemApi(this),
       createAiApi(this),
       createDocumentsApi(this),
+      createLearningApi(this),
     );
   }
 }

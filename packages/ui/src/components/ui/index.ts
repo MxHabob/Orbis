@@ -30,6 +30,22 @@ export {
   CardDescription,
   CardContent,
 } from "./card/index.js";
+export {
+  ChartContainer,
+  ChartTooltip,
+  RadarChart,
+  BarChart,
+  AreaChart,
+  DonutChart,
+  type ChartConfig,
+  type ChartConfigItem,
+  type ChartSeries,
+  type TooltipRow,
+  type RadarDatum,
+  type BarDatum,
+  type AreaDatum,
+  type DonutSlice,
+} from "./chart/index.js";
 export { Checkbox } from "./checkbox/index.js";
 export { FormField, FormMessage } from "./form/index.js";
 export {

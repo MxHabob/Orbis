@@ -1,0 +1,125 @@
+{
+  "code": "examinations.exam-schedule",
+  "name": "Exam Schedule",
+  "nameAr": "جدول الاختبارات",
+  "entityType": "exam_session",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "portrait",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Exam Schedule",
+      "nameAr": "جدول الاختبارات",
+      "documentType": "REPORT",
+      "entityType": "exam_session",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "portrait",
+        "margins": { "top": 12, "bottom": 12, "left": 12, "right": 12 },
+        "unit": "mm"
+      }
+    },
+    "variables": {},
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Text",
+            "id": "title",
+            "props": {
+              "content": "{{$org.name_ar}}\nجدول الاختبارات",
+              "fontSize": 16,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl",
+              "lineHeight": 1.5
+            },
+            "position": { "x": 12, "y": 12, "width": 186, "height": 20 }
+          },
+          {
+            "type": "Table",
+            "id": "schedule-table",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "columns": [
+                {
+                  "header": "Date",
+                  "headerAr": "اليوم والتاريخ",
+                  "field": "exam_date",
+                  "width": "25%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Time",
+                  "headerAr": "الزمن",
+                  "field": "time_range",
+                  "width": "20%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Subject",
+                  "headerAr": "المادة",
+                  "field": "subject_name",
+                  "width": "35%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Class",
+                  "headerAr": "الصف / الشعبة",
+                  "field": "section_name",
+                  "width": "20%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                }
+              ],
+              "showHeader": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "style": {
+                "headerBgColor": "#e2e8f0",
+                "headerTextColor": "#0f172a",
+                "rowBgColor": "#ffffff",
+                "altRowBgColor": "#f8fafc",
+                "fontFamily": "Noto Sans Arabic",
+                "borderColor": "#0f172a",
+                "borderWidth": 0.7,
+                "headerFontSize": 11,
+                "fontSize": 11,
+                "headerHeight": 28,
+                "rowHeight": 28,
+                "padding": 4
+              }
+            },
+            "position": { "x": 12, "y": 38, "width": 186, "height": 215 }
+          },
+          {
+            "type": "Text",
+            "id": "signatures",
+            "props": {
+              "content": "الكنترول / السكرتارية: ............................                    مدير المؤسسة / العميد: ............................",
+              "fontSize": 11,
+              "fontFamily": "Noto Sans Arabic",
+              "fontWeight": "bold",
+              "color": "#0f172a",
+              "textAlign": "center",
+              "direction": "rtl"
+            },
+            "position": { "x": 12, "y": 265, "width": 186, "height": 14 }
+          }
+        ]
+      }
+    ]
+  }
+}

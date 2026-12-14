@@ -6,6 +6,7 @@ const profileNames: Record<BulkProfileId, () => string> = {
   students: m.bulk_entry_profile_students,
   employees: m.bulk_entry_profile_employees,
   grades: m.bulk_entry_profile_grades,
+  subjects: m.bulk_entry_profile_subjects,
   "teacher-subjects": m.bulk_entry_profile_teacher_subjects,
 };
 
@@ -48,6 +49,17 @@ const columnHeaders: Record<BulkProfileId, Record<string, () => string>> = {
     email: m.bulk_entry_header_email,
     provision_user: m.bulk_entry_employee_header_provision_user,
     user_group_name: m.bulk_entry_employee_header_user_group,
+  },
+  subjects: {
+    code: m.bulk_entry_subject_header_code,
+    name_ar: m.bulk_entry_subject_header_name_ar,
+    name: m.bulk_entry_subject_header_name,
+    subject_type: m.bulk_entry_subject_header_type,
+    credit_hours: m.bulk_entry_subject_header_credit_hours,
+    is_core: m.bulk_entry_subject_header_is_core,
+    is_elective: m.bulk_entry_subject_header_is_elective,
+    is_lab_required: m.bulk_entry_subject_header_is_lab_required,
+    description: m.bulk_entry_subject_header_description,
   },
   "teacher-subjects": {
     class_code: m.bulk_entry_localized_class_code,

@@ -30,7 +30,7 @@ fn report_row_limit_summary(returned_rows: usize) -> Vec<ParameterSummaryItem> {
     }]
 }
 
-fn student_sort_clause(
+pub(crate) fn student_sort_clause(
     settings: &orbis_domain::entities::settings::StudentSortSettings,
     student_alias: &str,
 ) -> String {
@@ -1833,18 +1833,22 @@ fn fill_missing_row_grade_labels(
         let Some(pct_dec) = rust_decimal::Decimal::from_f64(pct) else {
             continue;
         };
-        let Some(band) = academic
-            .grade_bands
-            .iter()
-            .filter(|b| pct_dec >= b.minimum_score)
-            .max_by_key(|b| b.minimum_score)
-        else {
-            continue;
-        };
-        let label = if band.label_ar.trim().is_empty() {
-            &band.label
+        let row_failed = map.get("status").and_then(|v| v.as_str()).is_some_and(|s| {
+            matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "failed" | "fail" | "deprived" | "absent" | "repeated" | "راسب" | "محروم"
+            )
+        });
+        let policy = academic.to_academic_policy(Uuid::nil());
+        let eval = policy.evaluate_percentage_with_threshold(
+            pct_dec,
+            policy.passing_threshold_percentage,
+            row_failed,
+        );
+        let label = if eval.letter_grade_ar.trim().is_empty() {
+            eval.letter_grade
         } else {
-            &band.label_ar
+            eval.letter_grade_ar
         };
         for key in ["gradeLetter", "appreciation"] {
             if map
@@ -1939,32 +1943,29 @@ fn enrich_summary_fields(
             .entry("percentage")
             .or_insert_with(|| serde_json::json!(format!("{rounded_pct:.1}%")));
 
-        let matched_band = rust_decimal::Decimal::from_f64(pct).and_then(|pct_dec| {
-            academic
+        let policy = academic.to_academic_policy(Uuid::nil());
+        let (app_ar, app_en) = if let Some(pct_dec) = rust_decimal::Decimal::from_f64(pct) {
+            let eval = policy.evaluate_percentage(pct_dec);
+            let ar = if eval.letter_grade_ar.trim().is_empty() {
+                eval.letter_grade.clone()
+            } else {
+                eval.letter_grade_ar.clone()
+            };
+            let en = policy
                 .grade_bands
                 .iter()
-                .filter(|b| pct_dec >= b.minimum_score)
-                .max_by_key(|b| b.minimum_score)
-        });
-        let (app_ar, app_en) = if let Some(band) = matched_band {
-            (
-                if band.label_ar.trim().is_empty() {
-                    band.label.clone()
-                } else {
-                    band.label_ar.clone()
-                },
-                band.label.clone(),
-            )
-        } else if pct >= 90.0 {
-            ("ممتاز".into(), "Excellent".into())
-        } else if pct >= 80.0 {
-            ("جيد جداً".into(), "Very Good".into())
-        } else if pct >= 70.0 {
-            ("جيد".into(), "Good".into())
-        } else if pct >= 50.0 {
-            ("مقبول".into(), "Pass".into())
+                .find(|b| b.code == eval.letter_grade)
+                .map(|b| b.label.clone())
+                .unwrap_or_else(|| {
+                    if eval.is_passed {
+                        "Pass".into()
+                    } else {
+                        "Fail".into()
+                    }
+                });
+            (ar, en)
         } else {
-            ("ضعيف".into(), "Weak".into())
+            ("راسب".into(), "Fail".into())
         };
         summary
             .entry("appreciation")
@@ -4812,26 +4813,24 @@ pub struct TermResultDataProvider {
     pub db: DatabaseConnection,
 }
 
-async fn resolve_passing_ratio(db: &sea_orm::DatabaseConnection, org_id: Uuid) -> f64 {
+async fn resolve_academic_settings(
+    db: &sea_orm::DatabaseConnection,
+    org_id: Uuid,
+) -> orbis_domain::entities::settings::AcademicSettings {
     use crate::models::organization;
     use sea_orm::EntityTrait;
 
     if let Ok(Some(org)) = organization::Entity::find_by_id(org_id).one(db).await {
-        if let Some(val) = org
-            .settings
-            .as_ref()
-            .and_then(|s| s.get("academic"))
-            .and_then(|a| a.get("passing_threshold_percentage"))
-        {
-            let pct = val
-                .as_f64()
-                .or_else(|| val.as_str().and_then(|s| s.parse::<f64>().ok()));
-            if let Some(pct) = pct.filter(|p| *p > 0.0 && *p <= 100.0) {
-                return pct / 100.0;
+        if let Some(academic_val) = org.settings.as_ref().and_then(|s| s.get("academic")) {
+            if let Ok(parsed) = serde_json::from_value::<
+                orbis_domain::entities::settings::AcademicSettings,
+            >(academic_val.clone())
+            {
+                return parsed;
             }
         }
     }
-    0.5
+    orbis_domain::entities::settings::AcademicSettings::default()
 }
 
 #[async_trait]
@@ -4858,7 +4857,17 @@ impl ReportDataProvider for TermResultDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let pass_ratio = resolve_passing_ratio(&self.db, org_id).await;
+        let academic_settings = resolve_academic_settings(&self.db, org_id).await;
+        let policy = academic_settings.to_academic_policy(org_id);
+        let pass_ratio = {
+            use rust_decimal::prelude::ToPrimitive;
+            let pct = policy.passing_threshold_percentage.to_f64().unwrap_or(50.0);
+            if pct > 0.0 && pct <= 100.0 {
+                pct / 100.0
+            } else {
+                0.5
+            }
+        };
 
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let period_filter = parse_uuid_param(parameters, "period_id")?;
@@ -5088,26 +5097,44 @@ impl ReportDataProvider for ExamEnvelopeFormDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
+        let arabic = locale.is_rtl();
         let schedule_id = parse_uuid_param(parameters, "exam_schedule_id")?
             .ok_or_else(|| DomainError::Validation("exam_schedule_id is required".into()))?;
+        let session_expr = if arabic {
+            "COALESCE(NULLIF(trim(xs.name_ar), ''), xs.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(xs.name), ''), xs.name_ar, '')"
+        };
+        let section_expr = if arabic {
+            "COALESCE(NULLIF(trim(sec.name_ar), ''), sec.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(sec.name), ''), sec.name_ar, '')"
+        };
+        let subject_expr = if arabic {
+            "COALESCE(NULLIF(trim(sub.name_ar), ''), sub.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(sub.name), ''), sub.name_ar, '')"
+        };
+        let sql = format!(
+            "SELECT {session_expr} AS session_name, CAST(sch.exam_date AS TEXT) AS exam_date, \
+                    CAST(sch.start_time AS TEXT) AS start_time, CAST(sch.end_time AS TEXT) AS end_time, \
+                    {section_expr} AS section_name, {subject_expr} AS subject_name \
+             FROM exam_schedules sch \
+             INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id \
+             LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id \
+             LEFT JOIN sections sec ON sec.id = ss.section_id \
+             LEFT JOIN subjects sub ON sub.id = ss.subject_id \
+             WHERE xs.org_id = $1 AND sch.id = $2"
+        );
         let row = self
             .db
             .query_one(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                r#"SELECT xs.name AS session_name, CAST(sch.exam_date AS TEXT) AS exam_date,
-                          CAST(sch.start_time AS TEXT) AS start_time, CAST(sch.end_time AS TEXT) AS end_time,
-                          COALESCE(sec.name_ar, sec.name, '') AS section_name,
-                          COALESCE(sub.name_ar, sub.name, '') AS subject_name
-                   FROM exam_schedules sch
-                   INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
-                   LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
-                   LEFT JOIN sections sec ON sec.id = ss.section_id
-                   LEFT JOIN subjects sub ON sub.id = ss.subject_id
-                   WHERE xs.org_id = $1 AND sch.id = $2"#,
+                &sql,
                 vec![org_id.into(), schedule_id.into()],
             ))
             .await
@@ -5116,13 +5143,38 @@ impl ReportDataProvider for ExamEnvelopeFormDataProvider {
             })?
             .ok_or_else(|| DomainError::NotFound("Exam schedule not found".into()))?;
 
+        let session_name = row
+            .try_get::<String>("", "session_name")
+            .unwrap_or_default();
+        let exam_date = row.try_get::<String>("", "exam_date").unwrap_or_default();
+        let start_time = row.try_get::<String>("", "start_time").unwrap_or_default();
+        let end_time = row.try_get::<String>("", "end_time").unwrap_or_default();
+        let exam_time = format!(
+            "{} - {}",
+            start_time.get(..5).unwrap_or(&start_time),
+            end_time.get(..5).unwrap_or(&end_time)
+        );
+        let section_name = row
+            .try_get::<String>("", "section_name")
+            .unwrap_or_default();
+        let subject_name = row
+            .try_get::<String>("", "subject_name")
+            .unwrap_or_default();
+
         let mut data = serde_json::json!({
             "seq": 1,
-            "session_name": row.try_get::<String>("", "session_name").unwrap_or_default(),
-            "exam_date": row.try_get::<String>("", "exam_date").unwrap_or_default(),
-            "exam_time": format!("{} - {}", row.try_get::<String>("", "start_time").unwrap_or_default(), row.try_get::<String>("", "end_time").unwrap_or_default()),
-            "section_name": row.try_get::<String>("", "section_name").unwrap_or_default(),
-            "subject_name": row.try_get::<String>("", "subject_name").unwrap_or_default(),
+            "session_name": session_name,
+            "exam_date": exam_date,
+            "exam_time": exam_time,
+            "section_name": section_name,
+            "subject_name": subject_name,
+            "schedule": {
+                "date": exam_date,
+                "time": exam_time,
+                "subject": subject_name,
+                "section": section_name,
+                "name": session_name,
+            },
         });
         let extra_fields: &[(&str, &str, &str)] = if self.opening_form {
             &[
@@ -5492,7 +5544,10 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
     fn supports_report_code(&self, report_code: &str) -> bool {
         matches!(
             report_code,
-            "rep.exam.seating-distribution" | "rep.exam.hall-door-roster"
+            "rep.exam.seating-distribution"
+                | "rep.exam.hall-door-roster"
+                | "rep.exam.seating-numbers"
+                | "rep.exam.student-exam-card"
         )
     }
 
@@ -5501,10 +5556,11 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
+        let arabic = matches!(locale, ReportLocale::Ar);
         let exam_session_id =
             parse_uuid_param(parameters, "exam_session_id")?.ok_or_else(|| {
                 DomainError::Validation(
@@ -5512,22 +5568,61 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
                 )
             })?;
 
+        let student_name_expr = if arabic {
+            "COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '')"
+        } else {
+            "COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), p.display_name, st.student_number, '')"
+        };
+        let room_name_expr = if arabic {
+            "COALESCE(NULLIF(trim(r.name_ar), ''), NULLIF(trim(r.name), ''), NULLIF(trim(ec.name_ar), ''), ec.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(r.name), ''), NULLIF(trim(r.name_ar), ''), NULLIF(trim(ec.name), ''), ec.name_ar, '')"
+        };
+        let session_name_expr = if arabic {
+            "COALESCE(NULLIF(trim(es.name_ar), ''), es.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(es.name), ''), es.name_ar, '')"
+        };
+        let section_name_expr = if arabic {
+            "COALESCE(NULLIF(trim(sec.name_ar), ''), sec.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(sec.name), ''), sec.name_ar, '')"
+        };
+        let academic_year_expr = if arabic {
+            "COALESCE(NULLIF(trim(ay.name_ar), ''), NULLIF(trim(ay.name), ''), NULLIF(trim(ap.name_ar), ''), ap.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(ay.name), ''), NULLIF(trim(ay.name_ar), ''), NULLIF(trim(ap.name), ''), ap.name_ar, '')"
+        };
+
+        let sql = format!(
+            "SELECT \
+                sn.id, sn.seating_number, \
+                COALESCE(st.student_number, '') as student_number, \
+                COALESCE(p.avatar_url, '') as avatar_url, \
+                {student_name_expr} as student_name, \
+                {room_name_expr} as room_name, \
+                {session_name_expr} as session_name, \
+                {section_name_expr} as section_name, \
+                {academic_year_expr} as academic_year_name \
+             FROM seating_numbers sn \
+             LEFT JOIN students st ON sn.student_id = st.id \
+             LEFT JOIN persons p ON st.person_id = p.id \
+             LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.student_id = sn.student_id AND eca.exam_schedule_id IS NULL \
+             LEFT JOIN exam_committees ec ON COALESCE(sn.committee_id, eca.committee_id) = ec.id \
+             LEFT JOIN rooms r ON COALESCE(sn.room_id, ec.room_id) = r.id \
+             LEFT JOIN sections sec ON sn.section_id = sec.id \
+             LEFT JOIN exam_sessions es ON sn.exam_session_id = es.id \
+             LEFT JOIN academic_periods ap ON es.period_id = ap.id \
+             LEFT JOIN academic_periods ay ON ap.parent_id = ay.id \
+             WHERE es.org_id = $1 AND es.id = $2 \
+             ORDER BY COALESCE(sn.sort_order, 2147483647), r.name, sn.seating_number LIMIT 5000"
+        );
+
         let rows = self
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                r#"SELECT
-                    sn.id, sn.seating_number,
-                    COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
-                    COALESCE(r.name, '') as room_name,
-                    COALESCE(es.name, '') as session_name
-                FROM seating_numbers sn
-                LEFT JOIN students st ON sn.student_id = st.id
-                LEFT JOIN persons p ON st.person_id = p.id
-                LEFT JOIN rooms r ON sn.room_id = r.id
-                LEFT JOIN exam_sessions es ON sn.exam_session_id = es.id
-                WHERE es.org_id = $1 AND es.id = $2
-                ORDER BY r.name, sn.seating_number LIMIT 5000"#,
+                &sql,
                 vec![org_id.into(), exam_session_id.into()],
             ))
             .await
@@ -5538,12 +5633,78 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
 
         for row in &rows {
             seq += 1;
+            let seating_number = row
+                .try_get::<String>("", "seating_number")
+                .unwrap_or_default();
+            let student_name = row
+                .try_get::<String>("", "student_name")
+                .unwrap_or_default();
+            let student_number = row
+                .try_get::<String>("", "student_number")
+                .unwrap_or_default();
+            let avatar_url = row.try_get::<String>("", "avatar_url").unwrap_or_default();
+            let room_name = row.try_get::<String>("", "room_name").unwrap_or_default();
+            let session_name = row
+                .try_get::<String>("", "session_name")
+                .unwrap_or_default();
+            let section_name = row
+                .try_get::<String>("", "section_name")
+                .unwrap_or_default();
+            let academic_year_name = row
+                .try_get::<String>("", "academic_year_name")
+                .unwrap_or_default();
             data_rows.push(serde_json::json!({
                 "seq": seq,
-                "seating_number": row.try_get::<String>("", "seating_number").unwrap_or_default(),
-                "student_name": row.try_get::<String>("", "student_name").unwrap_or_default(),
-                "room_name": row.try_get::<String>("", "room_name").unwrap_or_default(),
-                "session_name": row.try_get::<String>("", "session_name").unwrap_or_default(),
+                "seating_number": seating_number,
+                "student_name": student_name,
+                "student_number": student_number,
+                "room_name": room_name,
+                "session_name": session_name,
+                "section_name": section_name,
+                "academic_year_name": academic_year_name,
+                "student": {
+                    "name": student_name,
+                    "full_name": student_name,
+                    "studentNumber": student_number,
+                    "student_number": student_number,
+                    "seatNumber": seating_number,
+                    "seat_number": seating_number,
+                    "seatingNumber": seating_number,
+                    "seating_number": seating_number,
+                    "sectionName": section_name,
+                    "section_name": section_name,
+                    "photo_url": avatar_url,
+                    "avatarUrl": avatar_url,
+                    "avatar_url": avatar_url,
+                },
+                "section": {
+                    "name": section_name,
+                    "name_ar": section_name,
+                },
+                "exam": {
+                    "room": room_name,
+                    "room_name": room_name,
+                    "hall": room_name,
+                    "committee": room_name,
+                    "seat": seating_number,
+                    "seat_number": seating_number,
+                    "seatNumber": seating_number,
+                    "seating_number": seating_number,
+                    "seatingNumber": seating_number,
+                    "session": session_name,
+                },
+                "hall": {
+                    "name": room_name,
+                },
+                "committee": {
+                    "name": room_name,
+                },
+                "room": {
+                    "name": room_name,
+                },
+                "AcademicCalendar": {
+                    "name": academic_year_name,
+                },
             }));
         }
 
@@ -6087,7 +6248,17 @@ impl ReportDataProvider for AnnualResultDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let pass_ratio = resolve_passing_ratio(&self.db, org_id).await;
+        let academic_settings = resolve_academic_settings(&self.db, org_id).await;
+        let policy = academic_settings.to_academic_policy(org_id);
+        let pass_ratio = {
+            use rust_decimal::prelude::ToPrimitive;
+            let pct = policy.passing_threshold_percentage.to_f64().unwrap_or(50.0);
+            if pct > 0.0 && pct <= 100.0 {
+                pct / 100.0
+            } else {
+                0.5
+            }
+        };
 
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let class_filter = parse_uuid_param(parameters, "class_id")?;
@@ -6309,7 +6480,17 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let pass_ratio = resolve_passing_ratio(&self.db, org_id).await;
+        let academic_settings = resolve_academic_settings(&self.db, org_id).await;
+        let policy = academic_settings.to_academic_policy(org_id);
+        let pass_ratio = {
+            use rust_decimal::prelude::ToPrimitive;
+            let pct = policy.passing_threshold_percentage.to_f64().unwrap_or(50.0);
+            if pct > 0.0 && pct <= 100.0 {
+                pct / 100.0
+            } else {
+                0.5
+            }
+        };
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let class_filter = parse_uuid_param(parameters, "class_id")?;
         let year_filter = parse_uuid_param(parameters, "year_id")?;
@@ -6530,6 +6711,7 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             }
         }
 
+        let mut any_subject_failed = false;
         for key in agg_order {
             let Some(entry) = agg_map.remove(&key) else {
                 continue;
@@ -6551,33 +6733,44 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
                 0.0
             };
 
-            let appreciation = if locale.is_rtl() {
-                if pct >= 90.0 {
-                    "ممتاز"
-                } else if pct >= 80.0 {
-                    "جيد جداً"
-                } else if pct >= 65.0 {
-                    "جيد"
-                } else if pct >= 50.0 {
-                    "مقبول"
+            let eval = rust_decimal::Decimal::try_from(pct)
+                .ok()
+                .map(|pct_dec| policy.evaluate_percentage(pct_dec));
+            let passed = eval.as_ref().map(|e| e.is_passed).unwrap_or(score >= min);
+            if !passed {
+                any_subject_failed = true;
+            }
+
+            let appreciation = if let Some(ref e) = eval {
+                if locale.is_rtl() {
+                    if e.letter_grade_ar.trim().is_empty() {
+                        e.letter_grade.clone()
+                    } else {
+                        e.letter_grade_ar.clone()
+                    }
                 } else {
-                    "ضعيف"
+                    policy
+                        .grade_bands
+                        .iter()
+                        .find(|b| b.code == e.letter_grade)
+                        .map(|b| b.label.clone())
+                        .unwrap_or_else(|| {
+                            if e.is_passed {
+                                "Pass".into()
+                            } else {
+                                "Fail".into()
+                            }
+                        })
                 }
-            } else if pct >= 90.0 {
-                "Excellent"
-            } else if pct >= 80.0 {
-                "Very Good"
-            } else if pct >= 65.0 {
-                "Good"
-            } else if pct >= 50.0 {
-                "Pass"
+            } else if locale.is_rtl() {
+                "راسب".into()
             } else {
-                "Fail"
+                "Fail".into()
             };
 
             let status = if locale.is_rtl() {
-                if score >= min { "ناجح" } else { "راسب" }
-            } else if score >= min {
+                if passed { "ناجح" } else { "راسب" }
+            } else if passed {
                 "Pass"
             } else {
                 "Fail"
@@ -6611,25 +6804,31 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
         } else {
             0.0
         };
+        let overall_eval = rust_decimal::Decimal::try_from(overall_pct)
+            .ok()
+            .map(|pct_dec| policy.evaluate_percentage(pct_dec));
+        let overall_passed = !any_subject_failed
+            && overall_eval
+                .as_ref()
+                .map(|e| e.is_passed)
+                .unwrap_or(total_score >= min_total);
         let final_status = if total_count == 0 {
             ""
-        } else if total_score >= min_total {
+        } else if overall_passed {
             "ناجح / منتقل للصف التالي"
         } else {
             "راسب / دور ثان"
         };
         let overall_appreciation = if total_count == 0 {
-            ""
-        } else if overall_pct >= 90.0 {
-            "ممتاز"
-        } else if overall_pct >= 80.0 {
-            "جيد جداً"
-        } else if overall_pct >= 65.0 {
-            "جيد"
-        } else if overall_pct >= 50.0 {
-            "مقبول"
+            String::new()
+        } else if let Some(ref e) = overall_eval {
+            if e.letter_grade_ar.trim().is_empty() {
+                e.letter_grade.clone()
+            } else {
+                e.letter_grade_ar.clone()
+            }
         } else {
-            "ضعيف"
+            "راسب".into()
         };
 
         Ok(ReportDataset {
@@ -6788,34 +6987,59 @@ impl ReportDataProvider for SecretNumberReportDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let schedule_id = parse_uuid_param(parameters, "exam_schedule_id")?.ok_or_else(|| {
-            DomainError::Validation("exam_schedule_id is required for secret-number reports".into())
-        })?;
+        let session_id = parse_uuid_param(parameters, "exam_session_id")?;
+        let schedule_id = parse_uuid_param(parameters, "exam_schedule_id")?;
+        if session_id.is_none() && schedule_id.is_none() {
+            return Err(DomainError::Validation(
+                "exam_session_id or exam_schedule_id is required for secret-number reports".into(),
+            ));
+        }
         let identity_expr = if self.reveal_identity {
             "COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '')"
         } else {
             "''"
         };
-        let sql = format!(
-            "SELECT sec.secret_number, sn.seating_number, COALESCE(r.name, '') AS room_name, \
-             COALESCE(sub.name_ar, sub.name, '') AS subject_name, {identity_expr} AS student_name \
-             FROM secret_numbers sec \
-             JOIN exam_schedules sch ON sch.id = sec.exam_schedule_id \
-             JOIN exam_sessions es ON es.id = sch.exam_session_id AND es.org_id = $1 \
-             LEFT JOIN students st ON st.id = sec.student_id AND st.org_id = es.org_id \
-             LEFT JOIN persons p ON p.id = st.person_id \
-             LEFT JOIN seating_numbers sn ON sn.exam_session_id = es.id AND sn.student_id = sec.student_id \
-             LEFT JOIN rooms r ON r.id = sn.room_id \
-             LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id \
-             LEFT JOIN subjects sub ON sub.id = ss.subject_id \
-             WHERE sch.id = $2 ORDER BY r.name, sn.seating_number, sec.secret_number LIMIT 5000"
-        );
+        let (sql, values): (String, Vec<sea_orm::Value>) = if let Some(sch_id) = schedule_id {
+            (
+                format!(
+                    "SELECT sec.secret_number, sn.seating_number, COALESCE(r.name, '') AS room_name, \
+                     COALESCE(sub.name_ar, sub.name, '') AS subject_name, {identity_expr} AS student_name \
+                     FROM exam_schedules sch \
+                     JOIN exam_sessions es ON es.id = sch.exam_session_id AND es.org_id = $1 \
+                     JOIN secret_numbers sec ON sec.exam_session_id = es.id AND sec.exam_schedule_id IS NULL \
+                     LEFT JOIN students st ON st.id = sec.student_id AND st.org_id = es.org_id \
+                     LEFT JOIN persons p ON p.id = st.person_id \
+                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = es.id AND sn.student_id = sec.student_id \
+                     LEFT JOIN rooms r ON r.id = sn.room_id \
+                     LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id \
+                     LEFT JOIN subjects sub ON sub.id = ss.subject_id \
+                     WHERE sch.id = $2 ORDER BY r.name, sn.seating_number, sec.secret_number LIMIT 5000"
+                ),
+                vec![org_id.into(), sch_id.into()],
+            )
+        } else {
+            (
+                format!(
+                    "SELECT sec.secret_number, sn.seating_number, COALESCE(r.name, '') AS room_name, \
+                     '' AS subject_name, {identity_expr} AS student_name \
+                     FROM secret_numbers sec \
+                     JOIN exam_sessions es ON es.id = sec.exam_session_id AND es.org_id = $1 \
+                     LEFT JOIN students st ON st.id = sec.student_id AND st.org_id = es.org_id \
+                     LEFT JOIN persons p ON p.id = st.person_id \
+                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = es.id AND sn.student_id = sec.student_id \
+                     LEFT JOIN rooms r ON r.id = sn.room_id \
+                     WHERE sec.exam_session_id = $2 AND sec.exam_schedule_id IS NULL \
+                     ORDER BY r.name, sn.seating_number, sec.secret_number LIMIT 5000"
+                ),
+                vec![org_id.into(), session_id.unwrap().into()],
+            )
+        };
         let rows = self
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
                 &sql,
-                vec![org_id.into(), schedule_id.into()],
+                values,
             ))
             .await
             .map_err(|error| {
@@ -9391,6 +9615,23 @@ pub fn register_default_providers(
     registry.register_provider(Box::new(TermResultDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(AnnualResultDataProvider { db: db.clone() }));
     registry.register_provider(Box::new(ExamSeatingPlanDataProvider { db: db.clone() }));
+    for key in [
+        "control.committee_distribution",
+        "control.committee_door_roster",
+        "control.committee_door_sign",
+        "control.secret_handover",
+        "control.secret_grade_sheet",
+        "control.detailed_grade_sheet",
+        "control.exam_schedule",
+        "control.reconciliation_audit",
+    ] {
+        registry.register_provider(Box::new(
+            super::control_report_provider::ControlReportDataProvider {
+                db: db.clone(),
+                key,
+            },
+        ));
+    }
     for key in ["exam.proctor_roster", "exam.unattended_log"] {
         registry.register_provider(Box::new(ExamOperationsReportDataProvider {
             db: db.clone(),

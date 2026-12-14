@@ -118,6 +118,7 @@ impl<'a> LayoutEngine<'a> {
             // Guarantee at least one empty page
             pages_nodes.push(Vec::new());
         }
+        pages_nodes = paginate_table_pages(pages_nodes, page_height, bottom_margin);
 
         // Step 3: Run layout computation for each page
         let total_pages = pages_nodes.len();
@@ -428,39 +429,64 @@ impl<'a> LayoutEngine<'a> {
         } else {
             1.0
         };
-        let chunks = paginate_contexts(contexts, multi_up.items_per_sheet);
-        let mut pages = Vec::with_capacity(chunks.len());
+        let mut pages = Vec::new();
+        let cut_lines = generate_cut_lines(&multi_up, multi_up_config);
 
-        for chunk in chunks {
-            let mut sheet_elements = Vec::new();
-
-            for (i, ctx) in chunk.iter().enumerate() {
-                if i >= multi_up.slots.len() {
-                    break; // Safety guard
-                }
-                let slot = &multi_up.slots[i];
-
-                // Layout the template for this single record
-                let single_result = self.layout(doc, ctx)?;
-
-                // Take elements from the first page only (multi-up templates are single-page)
-                if let Some(first_page) = single_result.pages.first() {
-                    for element in &first_page.elements {
-                        sheet_elements
-                            .push(transform_element(element, slot.x_pt, slot.y_pt, slot_scale));
+        if multi_up.items_per_sheet == 1 {
+            if let Some(slot) = multi_up.slots.first() {
+                for ctx in contexts {
+                    let single_result = self.layout(doc, ctx)?;
+                    for single_page in &single_result.pages {
+                        let mut sheet_elements: Vec<_> = single_page
+                            .elements
+                            .iter()
+                            .map(|element| {
+                                transform_element(element, slot.x_pt, slot.y_pt, slot_scale)
+                            })
+                            .collect();
+                        sheet_elements.extend(cut_lines.iter().cloned());
+                        pages.push(PageLayout {
+                            width_pt: multi_up.sheet_width_pt,
+                            height_pt: multi_up.sheet_height_pt,
+                            elements: sheet_elements,
+                        });
                     }
                 }
             }
+        } else {
+            let chunks = paginate_contexts(contexts, multi_up.items_per_sheet);
+            pages.reserve(chunks.len());
 
-            // Add cut guide lines if enabled
-            let cut_lines = generate_cut_lines(&multi_up, multi_up_config);
-            sheet_elements.extend(cut_lines);
+            for chunk in chunks {
+                let mut sheet_elements = Vec::new();
 
-            pages.push(PageLayout {
-                width_pt: multi_up.sheet_width_pt,
-                height_pt: multi_up.sheet_height_pt,
-                elements: sheet_elements,
-            });
+                for (i, ctx) in chunk.iter().enumerate() {
+                    if i >= multi_up.slots.len() {
+                        break; // Safety guard
+                    }
+                    let slot = &multi_up.slots[i];
+
+                    // Layout the template for this single record
+                    let single_result = self.layout(doc, ctx)?;
+
+                    // Take elements from the first page only (multi-up templates are single-page)
+                    if let Some(first_page) = single_result.pages.first() {
+                        for element in &first_page.elements {
+                            sheet_elements
+                                .push(transform_element(element, slot.x_pt, slot.y_pt, slot_scale));
+                        }
+                    }
+                }
+
+                // Add cut guide lines if enabled
+                sheet_elements.extend(cut_lines.iter().cloned());
+
+                pages.push(PageLayout {
+                    width_pt: multi_up.sheet_width_pt,
+                    height_pt: multi_up.sheet_height_pt,
+                    elements: sheet_elements,
+                });
+            }
         }
 
         // Ensure at least one empty page if no contexts provided
@@ -474,6 +500,81 @@ impl<'a> LayoutEngine<'a> {
 
         Ok(LayoutResult { pages })
     }
+}
+
+// ── Table Pagination Helper ────────────────────────────────────
+
+fn paginate_table_pages(
+    pages_nodes: Vec<Vec<EvaluatedNode>>,
+    page_height: f32,
+    bottom_margin: f32,
+) -> Vec<Vec<EvaluatedNode>> {
+    let mut result = Vec::with_capacity(pages_nodes.len());
+    for page in pages_nodes {
+        let split_target = page.iter().enumerate().find_map(|(idx, node)| {
+            let EvaluatedNode::Table(t) = node else {
+                return None;
+            };
+            let rows = t.props.rows.as_ref()?;
+            if rows.len() <= 1 {
+                return None;
+            }
+            let pos = t.position.as_ref()?;
+            let table_y = mm_to_pt(pos.y);
+            let max_bottom = (page_height - bottom_margin).max(table_y + 20.0);
+            let pos_height_mm = pos
+                .height
+                .as_ref()
+                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse::<f64>().ok()));
+            let avail_h = match pos_height_mm {
+                Some(h) if h > 0.0 => mm_to_pt(h).min(max_bottom - table_y),
+                _ => max_bottom - table_y,
+            };
+            let style = t.props.style.as_ref();
+            let header_font_size = style.and_then(|s| s.header_font_size).unwrap_or(9.0) as f32;
+            let padding = style.and_then(|s| s.padding).unwrap_or(3.5) as f32;
+            let header_h = if t.props.show_header {
+                style.and_then(|s| s.header_height).unwrap_or_else(|| {
+                    (header_font_size as f64 * 1.35 + padding as f64 * 2.0).max(22.0)
+                }) as f32
+            } else {
+                0.0
+            };
+            let row_h = style.and_then(|s| s.row_height).unwrap_or(20.0).max(6.0) as f32;
+            let rows_per_page = ((avail_h - header_h) / row_h).floor().max(1.0) as usize;
+            if rows.len() > rows_per_page {
+                Some((idx, rows_per_page))
+            } else {
+                None
+            }
+        });
+
+        let Some((table_idx, rows_per_page)) = split_target else {
+            result.push(page);
+            continue;
+        };
+
+        let total_rows = match &page[table_idx] {
+            EvaluatedNode::Table(t) => t.props.rows.as_ref().map(|r| r.len()).unwrap_or(0),
+            _ => 0,
+        };
+        let chunk_count = total_rows.div_ceil(rows_per_page);
+        for chunk_idx in 0..chunk_count {
+            let start = chunk_idx * rows_per_page;
+            let end = (start + rows_per_page).min(total_rows);
+            let mut new_page = page.clone();
+            if let EvaluatedNode::Table(ref mut t) = new_page[table_idx] {
+                if let Some(ref mut rows) = t.props.rows {
+                    *rows = rows[start..end].to_vec();
+                }
+                if chunk_idx + 1 < chunk_count {
+                    t.props.show_totals = false;
+                }
+            }
+            result.push(new_page);
+        }
+    }
+    result
 }
 
 // ── Absolute Position Layout ──────────────────────────────────

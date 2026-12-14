@@ -356,9 +356,12 @@ impl ReportService {
             )));
         }
         validate_parameters(&input.parameters, &definition.parameters)?;
-        let template = self
+        let mut template = self
             .resolve_report_template(ctx, &definition, &input)
             .await?;
+        if let Some(tpl) = template.as_mut() {
+            apply_paper_overrides(tpl, &input.parameters);
+        }
 
         let job = ReportJob {
             id: job_id,
@@ -767,16 +770,14 @@ impl ReportService {
             output_size_bytes: None,
             error_message: None,
             created_at: Utc::now(),
-            started_at: None,
+            started_at: Some(Utc::now()),
             completed_at: None,
         };
+        // 5. Synchronous jobs start directly in Processing; deferred jobs were already claimed atomically.
+        job.status = JobStatus::Processing;
         if !defer_completion {
             self.job_repo.save(&job).await?;
         }
-
-        // 5. The job was claimed atomically before the worker was spawned.
-        job.status = JobStatus::Processing;
-        job.started_at = Some(Utc::now());
 
         let start_time = Utc::now();
 
@@ -813,9 +814,12 @@ impl ReportService {
         }
 
         // 8. Resolve the explicitly selected or report-bound published template.
-        let template = self
+        let mut template = self
             .resolve_report_template(ctx, &definition, &input)
             .await?;
+        if let Some(tpl) = template.as_mut() {
+            apply_paper_overrides(tpl, &input.parameters);
+        }
         let master_template = if let Some(master_id) = template
             .as_ref()
             .and_then(|template| template.master_template_id)
@@ -1407,6 +1411,71 @@ fn validate_param_type(
         )));
     }
     Ok(())
+}
+
+fn apply_paper_overrides(tpl: &mut ReportTemplate, params: &HashMap<String, ParamValue>) {
+    let orientation = params
+        .get("paper_orientation")
+        .and_then(ParamValue::as_str)
+        .map(str::trim)
+        .filter(|value| matches!(*value, "portrait" | "landscape"));
+    let page_size = params
+        .get("paper_size")
+        .and_then(ParamValue::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let custom_width = params
+        .get("paper_width_mm")
+        .and_then(ParamValue::as_str)
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0);
+    let custom_height = params
+        .get("paper_height_mm")
+        .and_then(ParamValue::as_str)
+        .and_then(|value| value.trim().parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value > 0.0);
+
+    if orientation.is_none()
+        && page_size.is_none()
+        && custom_width.is_none()
+        && custom_height.is_none()
+    {
+        return;
+    }
+    if let Some(value) = orientation {
+        tpl.orientation = value.to_string();
+    }
+    if let Some(value) = page_size {
+        tpl.page_size = value.to_string();
+    }
+    if let Some(width) = custom_width {
+        tpl.page_width_mm = Some(width);
+    }
+    if let Some(height) = custom_height {
+        tpl.page_height_mm = Some(height);
+    }
+    if let Ok(mut doc) = serde_json::from_str::<serde_json::Value>(&tpl.document_json) {
+        if let Some(setup) = doc
+            .pointer_mut("/meta/pageSetup")
+            .and_then(|v| v.as_object_mut())
+        {
+            if let Some(value) = orientation {
+                setup.insert("orientation".into(), serde_json::json!(value));
+            }
+            if let Some(value) = page_size {
+                setup.insert("size".into(), serde_json::json!(value));
+            }
+            if let Some(width) = custom_width {
+                setup.insert("customWidth".into(), serde_json::json!(width));
+            }
+            if let Some(height) = custom_height {
+                setup.insert("customHeight".into(), serde_json::json!(height));
+            }
+            if let Ok(updated) = serde_json::to_string(&doc) {
+                tpl.document_json = updated;
+            }
+        }
+    }
 }
 
 #[cfg(test)]

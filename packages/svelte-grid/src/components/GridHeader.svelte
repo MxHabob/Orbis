@@ -100,7 +100,6 @@ let {
               checked={headerSelection.all}
               indeterminate={headerSelection.mixed}
               onclick={(event) => {
-                event.preventDefault();
                 onSelectDisplayedRows(event, !headerSelection.all);
               }}
             />

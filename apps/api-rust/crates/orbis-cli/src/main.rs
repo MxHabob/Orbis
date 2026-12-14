@@ -50,6 +50,8 @@ pub enum Commands {
     Info,
     /// Run comprehensive diagnostics on API, database, and license
     Doctor,
+    /// List modular Orbis components and entitlement identifiers
+    Modules,
     /// Backup the configured database (PostgreSQL or SQLite)
     Backup,
     /// Restore the configured database from a backup file
@@ -108,6 +110,43 @@ async fn handle_command(command: &Commands) -> Result<()> {
         Commands::License { action } => commands::license::execute(action.clone()).await,
         Commands::Web { action } => commands::start::web(action.clone()).await,
         Commands::Doctor => commands::doctor::execute().await,
+        Commands::Modules => {
+            let mut registry = orbis_entitlements::ModuleRegistry::new();
+            registry.register(orbis_entitlements::ModuleDescriptor {
+                id: orbis_entitlements::ModuleId::Autopilot,
+                display_name: "Orbis Autopilot",
+                route_prefix: "/api/v1/autopilot",
+                mandatory: false,
+            });
+            registry.register(orbis_entitlements::ModuleDescriptor {
+                id: orbis_entitlements::ModuleId::Learning,
+                display_name: "Orbis Learning",
+                route_prefix: "/api/v1/learning",
+                mandatory: false,
+            });
+            registry.register(orbis_entitlements::ModuleDescriptor {
+                id: orbis_entitlements::ModuleId::Live,
+                display_name: "Orbis Live",
+                route_prefix: "/api/v1/live",
+                mandatory: false,
+            });
+            println!("Orbis Modular Architecture Registry:");
+            for m in registry.list() {
+                let kind = if m.mandatory {
+                    "Core (Mandatory)"
+                } else {
+                    "Optional"
+                };
+                println!(
+                    "  - {:<12} {:<18} {} [{}]",
+                    m.id.as_str(),
+                    kind,
+                    m.display_name,
+                    m.route_prefix
+                );
+            }
+            Ok(())
+        }
         Commands::Backup => commands::backup::execute().await,
         Commands::Restore { file } => commands::backup::restore(file).await,
         Commands::SelfUpdate => core::r2::self_update_cli().await,

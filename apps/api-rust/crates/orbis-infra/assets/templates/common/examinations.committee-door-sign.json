@@ -1,0 +1,104 @@
+{
+  "code": "examinations.committee-door-sign",
+  "name": "Committee Door Sign",
+  "nameAr": "بطاقة باب اللجنة",
+  "entityType": "exam_session",
+  "documentType": "REPORT",
+  "pageSize": "A4",
+  "orientation": "landscape",
+  "document": {
+    "version": "2.0",
+    "meta": {
+      "name": "Committee Door Sign",
+      "nameAr": "بطاقة باب اللجنة",
+      "documentType": "REPORT",
+      "entityType": "exam_session",
+      "locale": "ar",
+      "pageSetup": {
+        "size": "A4",
+        "orientation": "landscape",
+        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "unit": "mm"
+      }
+    },
+    "variables": {},
+    "assets": {},
+    "pages": [
+      {
+        "type": "Page",
+        "id": "p1",
+        "children": [
+          {
+            "type": "Shape",
+            "id": "outer-border-1",
+            "props": {
+              "shape": "rectangle",
+              "fill": "#ffffff",
+              "stroke": "#000000",
+              "strokeWidth": 2.5,
+              "cornerRadius": 0
+            },
+            "position": { "x": 10, "y": 10, "width": 277, "height": 190 }
+          },
+          {
+            "type": "Shape",
+            "id": "outer-border-2",
+            "props": {
+              "shape": "rectangle",
+              "fill": "transparent",
+              "stroke": "#000000",
+              "strokeWidth": 0.9,
+              "cornerRadius": 0
+            },
+            "position": { "x": 13, "y": 13, "width": 271, "height": 184 }
+          },
+          {
+            "type": "Shape",
+            "id": "inner-sign-box",
+            "props": {
+              "shape": "rectangle",
+              "fill": "#ffffff",
+              "stroke": "#000000",
+              "strokeWidth": 2.2,
+              "cornerRadius": 0
+            },
+            "position": { "x": 22, "y": 54, "width": 253, "height": 116 }
+          },
+          {
+            "type": "Table",
+            "id": "door-sign-table",
+            "props": {
+              "dataSource": "rows",
+              "columnsSource": "tableColumns",
+              "columns": [
+                {
+                  "header": "Committee",
+                  "headerAr": "اللجنة",
+                  "field": "door_title",
+                  "width": "100%",
+                  "alignment": "center",
+                  "headerAlignment": "center",
+                  "fontWeight": "bold"
+                }
+              ],
+              "showHeader": false,
+              "showGrid": false,
+              "showBorder": false,
+              "direction": "rtl",
+              "style": {
+                "rowBgColor": "transparent",
+                "textColor": "#000000",
+                "fontFamily": "Noto Sans Arabic",
+                "fontWeight": "bold",
+                "fontSize": 54,
+                "rowHeight": 315,
+                "padding": 4
+              }
+            },
+            "position": { "x": 24, "y": 60, "width": 249, "height": 108 }
+          }
+        ]
+      }
+    ]
+  }
+}

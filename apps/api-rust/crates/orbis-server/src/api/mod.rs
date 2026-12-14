@@ -233,6 +233,7 @@ pub mod bootstrap_routes;
 pub mod calendar_routes;
 pub mod document_routes;
 pub mod employee_routes;
+pub mod entitlement_routes;
 pub mod exam_routes;
 pub mod extractors;
 pub mod finance_routes;

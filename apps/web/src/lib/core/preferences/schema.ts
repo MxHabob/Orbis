@@ -79,7 +79,16 @@ export interface PreferenceValueMap {
     | "visiting"
     | "exchange"
     | "special_needs";
-  "exams.sessionType": "final" | "midterm" | "quiz" | "practical";
+  "exams.sessionType":
+    | "final"
+    | "midterm"
+    | "quiz"
+    | "practical"
+    | "re_sit"
+    | "supplementary"
+    | "oral"
+    | "placement"
+    | "certification";
   "exams.ai.preferredPeriod": "both" | "morning" | "afternoon";
   "exams.ai.maxExamsPerDay": 1 | 2;
   "exams.ai.defaultDurationMinutes": number;
@@ -533,7 +542,18 @@ export const PREFERENCE_DEFINITIONS: {
     schemaVersion: 1,
     defaultValue: "final",
     validate: (v): v is PreferenceValueMap["exams.sessionType"] =>
-      v === "final" || v === "midterm" || v === "quiz" || v === "practical",
+      typeof v === "string" &&
+      [
+        "final",
+        "midterm",
+        "quiz",
+        "practical",
+        "re_sit",
+        "supplementary",
+        "oral",
+        "placement",
+        "certification",
+      ].includes(v),
   },
   "exams.ai.preferredPeriod": {
     key: "exams.ai.preferredPeriod",

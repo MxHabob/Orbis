@@ -146,6 +146,34 @@ export function createSectionsSummaryQuery(
   });
 }
 
+export function createAcademicIntelligenceQuery(
+  orgId: () => string,
+  periodId?: () => string | undefined,
+  sectionId?: () => string | undefined,
+) {
+  return createQuery(() => {
+    const resolvedPeriodId = periodId?.() || undefined;
+    const resolvedSectionId =
+      sectionId?.() && sectionId?.() !== "all" ? sectionId?.() : undefined;
+    return {
+      queryKey: [
+        "academics",
+        "intelligence",
+        orgId(),
+        resolvedPeriodId ?? null,
+        resolvedSectionId ?? null,
+      ],
+      queryFn: () =>
+        api.getAcademicIntelligence({
+          period_id: resolvedPeriodId,
+          section_id: resolvedSectionId,
+        }),
+      enabled: !!orgId(),
+      staleTime: 60_000,
+    };
+  });
+}
+
 /** Single class by ID. */
 export function createClassQuery(sectionId: () => string | undefined) {
   return createQuery<SectionDto>(() => ({

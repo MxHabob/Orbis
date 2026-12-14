@@ -305,7 +305,7 @@ function getTotalDisplayText(col: any): string {
               width: {w}px;
               height: {h}px;
               font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
-              font-family: '{resolveSupportedFontFamily(nodeProps.fontFamily)}', sans-serif;
+              font-family: '{resolveSupportedFontFamily(nodeProps.fontFamily)}', 'Noto Sans Arabic', sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};
@@ -337,7 +337,7 @@ function getTotalDisplayText(col: any): string {
               width: {w}px;
               height: {h}px;
               font-size: {mmToPx((nodeProps.fontSize ?? 12) * 0.352778, dpi, 1)}px;
-              font-family: '{resolveSupportedFontFamily(nodeProps.fontFamily)}', sans-serif;
+              font-family: '{resolveSupportedFontFamily(nodeProps.fontFamily)}', 'Noto Sans Arabic', sans-serif;
               font-weight: {nodeProps.fontWeight === 'bold' ? 700 : nodeProps.fontWeight === 'light' ? 300 : nodeProps.fontWeight || 400};
               font-style: {nodeProps.fontStyle || 'normal'};
               text-decoration: {nodeProps.textDecoration || 'none'};
@@ -479,7 +479,7 @@ function getTotalDisplayText(col: any): string {
                 style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
               >
                 <span
-                  style="width:100%;text-align:{align.textAlign};color:{tbl.headerTextColor};font-size:{tbl.headerFontSize}px;font-weight:{tbl.headerFontWeight};font-family:'{tbl.fontFamily}',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
+                  style="width:100%;text-align:{align.textAlign};color:{tbl.headerTextColor};font-size:{tbl.headerFontSize}px;font-weight:{tbl.headerFontWeight};font-family:'{tbl.fontFamily}','Noto Sans Arabic',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
                 >{c.headerAr || c.header || c.key || c.field}</span>
               </div>
             </foreignObject>
@@ -502,7 +502,7 @@ function getTotalDisplayText(col: any): string {
                 style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
               >
                 <span
-                  style="width:100%;text-align:{align.textAlign};color:{c.textColor || tbl.textColor};font-size:{tbl.fontSize}px;font-weight:{c.fontWeight || tbl.fontWeight};font-family:'{tbl.fontFamily}',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
+                  style="width:100%;text-align:{align.textAlign};color:{c.textColor || tbl.textColor};font-size:{tbl.fontSize}px;font-weight:{c.fontWeight || tbl.fontWeight};font-family:'{tbl.fontFamily}','Noto Sans Arabic',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
                 >{getCellDisplayText(c, ri, nodeProps.rows)}</span>
               </div>
             </foreignObject>
@@ -526,7 +526,7 @@ function getTotalDisplayText(col: any): string {
                 style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
               >
                 <span
-                  style="width:100%;text-align:{align.textAlign};color:#0f172a;font-size:{tbl.fontSize}px;font-weight:bold;font-family:'{tbl.fontFamily}',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
+                  style="width:100%;text-align:{align.textAlign};color:#0f172a;font-size:{tbl.fontSize}px;font-weight:bold;font-family:'{tbl.fontFamily}','Noto Sans Arabic',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
                 >{getTotalDisplayText(c)}</span>
               </div>
             </foreignObject>

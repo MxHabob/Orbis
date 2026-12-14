@@ -5,7 +5,7 @@
   "entityType": "exam_session",
   "documentType": "REPORT",
   "pageSize": "A4",
-  "orientation": "landscape",
+  "orientation": "portrait",
   "document": {
     "version": "2.0",
     "meta": {
@@ -16,7 +16,7 @@
       "locale": "ar",
       "pageSetup": {
         "size": "A4",
-        "orientation": "landscape",
+        "orientation": "portrait",
         "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
         "unit": "mm"
       }
@@ -33,15 +33,15 @@
             "id": "hall-register-title",
             "props": {
               "content": "{{$org.name_ar}}\nكشف حضور وتوقيع الطلاب في لجان الاختبارات",
-              "fontSize": 14,
+              "fontSize": 13,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
               "color": "#0f172a",
               "textAlign": "center",
               "direction": "rtl",
-              "lineHeight": 1.5
+              "lineHeight": 1.35
             },
-            "position": { "x": 8, "y": 8, "width": 281, "height": 20 }
+            "position": { "x": 8, "y": 8, "width": 194, "height": 18 }
           },
           {
             "type": "Table",
@@ -62,7 +62,7 @@
                   "header": "Seat No.",
                   "headerAr": "رقم الجلوس",
                   "field": "seating_number",
-                  "width": "14%",
+                  "width": "13%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
@@ -70,7 +70,7 @@
                   "header": "Student Name",
                   "headerAr": "اسم الطالب",
                   "field": "student_name",
-                  "width": "30%",
+                  "width": "35%",
                   "alignment": "start",
                   "headerAlignment": "center"
                 },
@@ -78,7 +78,7 @@
                   "header": "Exam Hall",
                   "headerAr": "القاعة / اللجنة",
                   "field": "room_name",
-                  "width": "18%",
+                  "width": "16%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
@@ -94,7 +94,7 @@
                   "header": "Signature",
                   "headerAr": "التوقيع",
                   "field": "signature",
-                  "width": "16%",
+                  "width": "14%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 }
@@ -111,14 +111,14 @@
                 "fontFamily": "Noto Sans Arabic",
                 "borderColor": "#475569",
                 "borderWidth": 0.5,
-                "headerFontSize": 9,
-                "fontSize": 9,
-                "headerHeight": 24,
-                "rowHeight": 24,
-                "padding": 2
+                "headerFontSize": 8.5,
+                "fontSize": 8.5,
+                "headerHeight": 18,
+                "rowHeight": 16,
+                "padding": 1.5
               }
             },
-            "position": { "x": 8, "y": 34, "width": 281, "height": 160 }
+            "position": { "x": 8, "y": 28, "width": 194, "height": 261 }
           }
         ]
       }

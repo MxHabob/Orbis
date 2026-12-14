@@ -260,14 +260,6 @@ const weekdays = $derived(
     })),
 );
 
-async function handleWeekStartChange(day: number) {
-  try {
-    await academicContext.updateWeekStartsOn(day);
-    toast.success(m.schedule_week_starts_updated());
-  } catch (e: unknown) {
-    toast.error(extractErrorMessage(e));
-  }
-}
 const activeMatrixDay = $derived(
   weekdays.some((day) => day.value === selectedMatrixDay)
     ? selectedMatrixDay
@@ -759,7 +751,6 @@ function handleDirectPrint() {
             {classes}
             selectedDay={activeMatrixDay}
             {weekStartsOn}
-            onWeekStartChange={handleWeekStartChange}
             lessons={scheduledLessons}
             {conflictLessonIds}
             {getSubjectName}

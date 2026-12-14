@@ -27,6 +27,9 @@ pub struct Model {
     pub recorded_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     pub notes: Option<String>,
+    pub exam_session_id: Option<Uuid>,
+    pub exam_schedule_id: Option<Uuid>,
+    pub secret_number_id: Option<Uuid>,
     pub created_at: DateTimeUtc,
     pub updated_at: DateTimeUtc,
 }

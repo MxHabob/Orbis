@@ -869,6 +869,7 @@ function openDocumentPrint() {
             <OrbisGrid
               source={gridSource}
               {columns}
+              loading={isLoadingResults || resultsQuery.isFetching}
               clientQuery
               showRefresh
               onrefresh={() => {

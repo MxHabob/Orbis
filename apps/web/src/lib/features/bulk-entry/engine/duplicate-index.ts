@@ -18,6 +18,9 @@ function getKeys(profileId: BulkProfileId, row: Row): Array<[string, string]> {
   if (profileId === "employees") {
     return [["national_id", value("national_id")]];
   }
+  if (profileId === "subjects") {
+    return [["code", value("code")]];
+  }
   if (profileId === "grades") {
     const keyParts = [
       "student_id",

@@ -26,7 +26,16 @@ import { authStore, uiStore } from "$lib/stores";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 
-type SessionType = "final" | "midterm" | "quiz" | "practical";
+type SessionType =
+  | "final"
+  | "midterm"
+  | "quiz"
+  | "practical"
+  | "re_sit"
+  | "supplementary"
+  | "oral"
+  | "placement"
+  | "certification";
 
 type SessionFormValues = {
   name: string;
@@ -59,11 +68,19 @@ const preferenceScope = () => ({
 });
 
 function parseSessionType(value: unknown): SessionType {
-  return value === "final" ||
-    value === "midterm" ||
-    value === "quiz" ||
-    value === "practical"
-    ? value
+  const valid = [
+    "final",
+    "midterm",
+    "quiz",
+    "practical",
+    "re_sit",
+    "supplementary",
+    "oral",
+    "placement",
+    "certification",
+  ];
+  return typeof value === "string" && valid.includes(value)
+    ? (value as SessionType)
     : "final";
 }
 
@@ -73,10 +90,18 @@ function getInitialValues(currentSession: any): SessionFormValues {
     "exams.sessionType",
     "final",
     (value): value is SessionType =>
-      value === "final" ||
-      value === "midterm" ||
-      value === "quiz" ||
-      value === "practical",
+      typeof value === "string" &&
+      [
+        "final",
+        "midterm",
+        "quiz",
+        "practical",
+        "re_sit",
+        "supplementary",
+        "oral",
+        "placement",
+        "certification",
+      ].includes(value),
   );
   const defaultPeriodId = uiStore.getPreference(
     preferenceScope(),

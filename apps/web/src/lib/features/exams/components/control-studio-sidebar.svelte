@@ -1,9 +1,11 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { formatDate } from "$lib/core/i18n";
 import {
   ArrowRight,
   Calendar,
+  CheckCircle,
   Clipboard,
   Document,
   Home,
@@ -17,10 +19,11 @@ import ExamStatusBadge from "$lib/features/exams/components/status-badge.svelte"
 
 export type ControlStudioTab =
   | "schedules"
-  | "halls"
+  | "committees"
   | "seating"
   | "proctors"
   | "secret_control"
+  | "audit"
   | "reports";
 
 let {
@@ -30,11 +33,13 @@ let {
   schedulesCount,
   hallsCount,
   seatingCount,
+  committeesCount = 0,
   proctorsCount,
   candidatesCount,
   pendingEnrollmentCount = 0,
   readinessPct,
   canWriteSession,
+  onSelectTab,
   onEdit,
   onBack,
 }: {
@@ -44,67 +49,90 @@ let {
   schedulesCount: number;
   hallsCount: number;
   seatingCount: number;
+  committeesCount?: number;
   proctorsCount: number;
   candidatesCount: number;
   pendingEnrollmentCount?: number;
   readinessPct: number;
   canWriteSession: boolean;
+  onSelectTab?: (tab: ControlStudioTab) => void;
   onEdit: () => void;
   onBack: () => void;
 } = $props();
 
-const navItems = $derived([
-  {
-    id: "schedules" as const,
-    step: "١",
-    label: m.common_exams_detail_schedule(),
-    icon: Calendar,
-    badge: schedulesCount > 0 ? schedulesCount : null,
-  },
-  {
-    id: "halls" as const,
-    step: "٢",
-    label: m.common_exams_stat_halls(),
-    icon: Home,
-    badge: hallsCount > 0 ? hallsCount : null,
-  },
-  {
-    id: "seating" as const,
-    step: "٣",
-    label: m.common_exams_detail_seating(),
-    icon: Clipboard,
-    badge:
-      candidatesCount > 0
-        ? `${seatingCount}/${candidatesCount}`
-        : seatingCount > 0
-          ? seatingCount
-          : null,
-  },
-  {
-    id: "proctors" as const,
-    step: "٤",
-    label: m.common_exams_stat_proctors(),
-    icon: Users,
-    badge: proctorsCount > 0 ? proctorsCount : null,
-  },
-  {
-    id: "secret_control" as const,
-    step: "٥",
-    label: m.exams_secret_title(),
-    icon: ShieldCheck,
-    badge: null,
-  },
-  {
-    id: "reports" as const,
-    step: "٦",
-    label: m.common_nav_reports(),
-    icon: Document,
-    badge: null,
-  },
-]);
+const isAr = $derived(getLocale() === "ar");
+const stepNum = (n: number) => (isAr ? n.toLocaleString("ar-EG") : String(n));
+
+const navItems = $derived.by(() => {
+  const policy = session.control_policy;
+  const raw = [
+    {
+      id: "schedules" as const,
+      label: m.common_exams_detail_schedule(),
+      icon: Calendar,
+      badge: schedulesCount > 0 ? schedulesCount : null,
+      visible: true,
+    },
+    {
+      id: "committees" as const,
+      label: m.exams_step_committees(),
+      icon: Home,
+      badge:
+        committeesCount > 0
+          ? committeesCount
+          : hallsCount > 0
+            ? hallsCount
+            : null,
+      visible: policy?.use_committees ?? true,
+    },
+    {
+      id: "seating" as const,
+      label: m.common_exams_detail_seating(),
+      icon: Clipboard,
+      badge:
+        candidatesCount > 0
+          ? `${seatingCount}/${candidatesCount}`
+          : seatingCount > 0
+            ? seatingCount
+            : null,
+      visible: policy?.use_seating_numbers ?? true,
+    },
+    {
+      id: "proctors" as const,
+      label: m.common_exams_stat_proctors(),
+      icon: Users,
+      badge: proctorsCount > 0 ? proctorsCount : null,
+      visible: true,
+    },
+    {
+      id: "secret_control" as const,
+      label: m.exams_secret_title(),
+      icon: ShieldCheck,
+      badge: null,
+      visible: policy?.use_secret_numbers ?? true,
+    },
+    {
+      id: "audit" as const,
+      label: m.exams_step_audit(),
+      icon: CheckCircle,
+      badge: session.grades_approved_at ? "✓" : null,
+      visible: true,
+    },
+    {
+      id: "reports" as const,
+      label: m.common_nav_reports(),
+      icon: Document,
+      badge: null,
+      visible: true,
+    },
+  ];
+  return raw
+    .filter((item) => item.visible)
+    .map((item, idx) => ({ ...item, step: stepNum(idx + 1) }));
+});
 </script>
 
-<aside class="flex h-full w-full shrink-0 flex-col overflow-y-auto scrollbar-hide select-none border-b border-border/60 bg-background @min-[52rem]/workspace:w-64 @min-[52rem]/workspace:border-e @min-[52rem]/workspace:border-b-0">
+<aside class="flex h-auto max-h-64 w-full shrink-0 flex-col overflow-y-auto scrollbar-hide select-none border-b border-border/60 bg-background @min-[52rem]/workspace:h-full @min-[52rem]/workspace:max-h-none @min-[52rem]/workspace:w-64 @min-[52rem]/workspace:border-e @min-[52rem]/workspace:border-b-0">
   <!-- Header matching StudioSidebar / SidebarNav -->
   <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
     <Button
@@ -132,10 +160,13 @@ const navItems = $derived([
             ? 'border-primary/20 bg-primary/5 font-medium text-primary hover:bg-primary/5 hover:text-primary'
             : 'border-transparent text-foreground'}"
           aria-current={active ? "page" : undefined}
-          onclick={() => (activeTab = item.id)}
+          onclick={() => {
+            if (onSelectTab) onSelectTab(item.id);
+            else activeTab = item.id;
+          }}
         >
           <item.icon size={14} class="shrink-0" />
-          <span class="flex-1 truncate text-start">{item.step}. {item.label}</span>
+          <span class="flex-1 truncate text-start">{item.label}</span>
           {#if item.badge != null}
             <span class="ms-auto shrink-0 rounded-md border border-border/40 bg-muted/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-muted-foreground tabular-nums">
               {item.badge}

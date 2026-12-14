@@ -350,7 +350,7 @@ impl AutopilotEngine {
             }
             TaskType::CreateExamSession => {
                 let period_id = target()?;
-                let Some(scheduling) = &self.scheduling_service else {
+                let Some(_scheduling) = &self.scheduling_service else {
                     return Ok(());
                 };
                 if let Some(repo) = &self.exam_session_repo {
@@ -370,18 +370,31 @@ impl AutopilotEngine {
                     .ok_or_else(|| {
                         DomainError::NotFound(format!("Academic period {} not found", period_id))
                     })?;
-                scheduling
-                    .create_exam_session(
-                        ctx,
-                        task.org_id,
-                        period.id,
-                        period.name,
-                        period.name_ar,
-                        "final".to_string(),
-                        period.start_date.date_naive(),
-                        period.end_date.date_naive(),
-                    )
-                    .await?;
+                let Some(exam_repo) = &self.exam_session_repo else {
+                    return Ok(());
+                };
+                let now = chrono::Utc::now();
+                let session = orbis_domain::entities::exam_session::ExamSession {
+                    id: uuid::Uuid::new_v4(),
+                    org_id: task.org_id,
+                    period_id: period.id,
+                    name: period.name,
+                    name_ar: period.name_ar,
+                    session_type: "final".to_string(),
+                    start_date: period.start_date.date_naive(),
+                    end_date: period.end_date.date_naive(),
+                    status: "draft".to_string(),
+                    institution_scope: "school".to_string(),
+                    control_policy: Default::default(),
+                    seating_locked: false,
+                    secrets_locked: false,
+                    grades_approved_at: None,
+                    grades_approved_by: None,
+                    results_published_at: None,
+                    created_at: now,
+                    updated_at: now,
+                };
+                exam_repo.save(ctx, &session).await?;
             }
             TaskType::SendDelayNotification => {
                 let period_id = target()?;

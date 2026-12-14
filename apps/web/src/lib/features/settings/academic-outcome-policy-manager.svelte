@@ -1,7 +1,10 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import * as m from "$lib/paraglide/messages";
+import { getLocale } from "$lib/paraglide/runtime";
 import { toast } from "@orbis/ui";
+
+const isArabic = $derived(getLocale() === "ar");
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -22,6 +25,7 @@ import type {
   EntityProfile,
   TermAggregationStrategy,
 } from "$lib/api/entity-profile.types";
+import { academicContext } from "$lib/stores/academic-context.svelte";
 import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 
@@ -68,6 +72,8 @@ interface PolicyForm {
   resitScoreCapPct: string;
   allowCarryover: boolean;
   maxCarryoverSubjects: string;
+  weekStartsOn: number;
+  workingDays: number[];
 }
 
 const aggregationStrategyOptions: Array<{
@@ -203,6 +209,10 @@ function hydrate(
       rp?.score_cap_percentage == null ? "" : String(rp.score_cap_percentage),
     allowCarryover: rp?.allow_carryover ?? false,
     maxCarryoverSubjects: String(rp?.max_carryover_subjects ?? 0),
+    weekStartsOn: activeProfile?.calendar?.week_starts_on ?? 7,
+    workingDays: [
+      ...(activeProfile?.calendar?.working_days ?? [7, 1, 2, 3, 4, 5]),
+    ],
   };
   form = nextForm;
   initialSnapshot = JSON.stringify(nextForm);
@@ -247,10 +257,10 @@ function tieLabel(value: TiePolicy): string {
 async function loadSettings() {
   isLoading = true;
   try {
-    const [loadedSettings, loadedProfile] = await Promise.all([
-      api.getSettings(),
-      api.getEntityProfile().catch(() => null),
-    ]);
+    const loadedSettings = await api.getSettings();
+    const loadedProfile =
+      (loadedSettings as { entity_profile?: EntityProfile | null })
+        .entity_profile ?? null;
     hydrate(loadedSettings, loadedProfile);
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
@@ -302,8 +312,78 @@ async function savePolicy() {
     if (!latestSettings.academic) {
       throw new Error("Academic settings were not returned by the API.");
     }
+    const nextEntityProfile = entityProfile
+      ? {
+          ...entityProfile,
+          version: (entityProfile.version ?? 0) + 1,
+          calendar: {
+            ...entityProfile.calendar,
+            week_starts_on: form.weekStartsOn,
+            working_days: [...form.workingDays],
+          },
+          policy: {
+            ...entityProfile.policy,
+            term_aggregation_strategy: form.termAggregationStrategy,
+            resit_enabled: form.resitEnabled,
+            max_failed_subjects_for_resit: numericValue(
+              form.maxFailedSubjectsForResit,
+              "Max failed subjects for resit",
+              { integer: true, minimum: 0 },
+            ),
+            max_failed_subjects_for_conditional_pass: numericValue(
+              form.maxFailedSubjectsForConditionalPass,
+              "Max failed subjects for conditional pass",
+              { integer: true, minimum: 0 },
+            ),
+            grace_marks_policy: {
+              enabled: form.graceEnabled,
+              min_eligible_percentage: numericValue(
+                form.graceMinEligiblePct,
+                "Grace min eligible %",
+                { minimum: 0, maximum: 100 },
+              ),
+              max_grace_per_subject: numericValue(
+                form.graceMaxPerSubject,
+                "Grace max per subject",
+                { minimum: 0 },
+              ),
+              max_total_grace_per_student: numericValue(
+                form.graceMaxPerStudent,
+                "Grace max per student",
+                { minimum: 0 },
+              ),
+              max_subjects_eligible: numericValue(
+                form.graceMaxSubjects,
+                "Grace max eligible subjects",
+                { integer: true, minimum: 0 },
+              ),
+            },
+            resit_policy: {
+              score_cap_percentage: optionalNumericValue(
+                form.resitScoreCapPct,
+                "Resit score cap %",
+                { minimum: 0, maximum: 100 },
+              ),
+              allow_carryover: form.allowCarryover,
+              max_carryover_subjects: numericValue(
+                form.maxCarryoverSubjects,
+                "Max carryover subjects",
+                { integer: true, minimum: 0 },
+              ),
+            },
+          },
+        }
+      : undefined;
+
     const updatedSettings = await api.updateSettings({
       ...latestSettings,
+      ...(nextEntityProfile
+        ? {
+            entity_profile: nextEntityProfile as unknown as NonNullable<
+              import("$lib/api").OrganizationSettingsDto["entity_profile"]
+            >,
+          }
+        : {}),
       academic: {
         ...latestSettings.academic,
         passing_threshold_percentage: String(
@@ -382,64 +462,15 @@ async function savePolicy() {
           .filter(Boolean),
       },
     });
-    let savedProfile = entityProfile;
-    if (entityProfile) {
-      savedProfile = await api.updateEntityProfile({
-        ...entityProfile,
-        policy: {
-          ...entityProfile.policy,
-          term_aggregation_strategy: form.termAggregationStrategy,
-          resit_enabled: form.resitEnabled,
-          max_failed_subjects_for_resit: numericValue(
-            form.maxFailedSubjectsForResit,
-            "Max failed subjects for resit",
-            { integer: true, minimum: 0 },
-          ),
-          max_failed_subjects_for_conditional_pass: numericValue(
-            form.maxFailedSubjectsForConditionalPass,
-            "Max failed subjects for conditional pass",
-            { integer: true, minimum: 0 },
-          ),
-          grace_marks_policy: {
-            enabled: form.graceEnabled,
-            min_eligible_percentage: numericValue(
-              form.graceMinEligiblePct,
-              "Grace min eligible %",
-              { minimum: 0, maximum: 100 },
-            ),
-            max_grace_per_subject: numericValue(
-              form.graceMaxPerSubject,
-              "Grace max per subject",
-              { minimum: 0 },
-            ),
-            max_total_grace_per_student: numericValue(
-              form.graceMaxPerStudent,
-              "Grace max per student",
-              { minimum: 0 },
-            ),
-            max_subjects_eligible: numericValue(
-              form.graceMaxSubjects,
-              "Grace max eligible subjects",
-              { integer: true, minimum: 0 },
-            ),
-          },
-          resit_policy: {
-            score_cap_percentage: optionalNumericValue(
-              form.resitScoreCapPct,
-              "Resit score cap %",
-              { minimum: 0, maximum: 100 },
-            ),
-            allow_carryover: form.allowCarryover,
-            max_carryover_subjects: numericValue(
-              form.maxCarryoverSubjects,
-              "Max carryover subjects",
-              { integer: true, minimum: 0 },
-            ),
-          },
-        },
-      });
-    }
+    const savedProfile = ((
+      updatedSettings as { entity_profile?: typeof entityProfile }
+    ).entity_profile ??
+      nextEntityProfile ??
+      entityProfile) as typeof entityProfile;
     hydrate(updatedSettings, savedProfile);
+    if (savedProfile) {
+      academicContext.entityProfile = savedProfile;
+    }
     toast.success(m.settings_academic_policy_saved());
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
@@ -866,6 +897,72 @@ async function savePolicy() {
           {#if entityProfile}
             <Card class="overflow-hidden border-border/70 shadow-xs xl:col-span-2">
               <CardContent class="grid grid-cols-1 gap-5 p-6 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="space-y-1.5 text-start sm:col-span-2">
+                  <Label for="policy-week-starts" class="text-xs font-medium">
+                    {m.exams_settings_week_starts_on()}
+                  </Label>
+                  <Select
+                    type="single"
+                    value={String(form.weekStartsOn)}
+                    onValueChange={(value) => {
+                      const day = Number(value);
+                      if (form && Number.isInteger(day) && day >= 1 && day <= 7) {
+                        form.weekStartsOn = day;
+                      }
+                    }}
+                    disabled={isSaving}
+                  >
+                    <SelectTrigger id="policy-week-starts" class="h-9 w-full text-xs">
+                      {{
+                        "7": m.studio_rules_day_sat(),
+                        "1": m.studio_rules_day_sun(),
+                        "2": m.studio_rules_day_mon(),
+                      }[String(form.weekStartsOn)] ?? m.studio_rules_day_sat()}
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="7">{m.studio_rules_day_sat()}</SelectItem>
+                      <SelectItem value="1">{m.studio_rules_day_sun()}</SelectItem>
+                      <SelectItem value="2">{m.studio_rules_day_mon()}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div class="space-y-1.5 text-start sm:col-span-2">
+                  <Label class="text-xs font-medium">
+                    {m.exams_settings_working_days()}
+                  </Label>
+                  <div class="flex flex-wrap gap-1.5 pt-0.5">
+                    {#each [
+                      { day: 7, label: m.studio_rules_day_sat },
+                      { day: 1, label: m.studio_rules_day_sun },
+                      { day: 2, label: m.studio_rules_day_mon },
+                      { day: 3, label: m.studio_rules_day_tue },
+                      { day: 4, label: m.studio_rules_day_wed },
+                      { day: 5, label: m.studio_rules_day_thu },
+                      { day: 6, label: m.studio_rules_day_fri },
+                    ] as d (d.day)}
+                      {@const active = form.workingDays.includes(d.day)}
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant={active ? "default" : "outline"}
+                        class="h-7 px-2.5 text-[11px]"
+                        disabled={isSaving}
+                        onclick={() => {
+                          if (!form) return;
+                          const next = form.workingDays.includes(d.day)
+                            ? form.workingDays.filter((x) => x !== d.day)
+                            : [...form.workingDays, d.day];
+                          if (next.length === 0) return;
+                          form.workingDays = next;
+                        }}
+                      >
+                        {d.label()}
+                      </Button>
+                    {/each}
+                  </div>
+                </div>
+
                 <div class="space-y-1.5 text-start sm:col-span-2">
                   <Label for="policy-agg-strategy" class="text-xs font-medium">
                     {m.settings_policy_aggregation_strategy()}
