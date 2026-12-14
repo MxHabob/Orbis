@@ -1,7 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import * as m from "$lib/paraglide/messages";
-import { createQuery } from "@tanstack/svelte-query";
+import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Card } from "@orbis/ui/card";
@@ -28,14 +28,21 @@ import { createReportDefinitionsQuery } from "$lib/features/reporting/queries";
 import {
   api,
   extractErrorMessage,
+  queryKeys,
   type ExamSessionDto,
   type ReportDefinitionDto,
 } from "$lib/api";
+import { l } from "$lib/core/i18n";
 import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import { openPrintDialog } from "$lib/stores/print.svelte";
-import type { UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
+import type {
+  PrintScopeOption,
+  UnifiedPrintConfig,
+} from "$lib/shared/components/print-dialog.svelte";
 import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
+import ExamScheduleSelect, {
+  formatExamScheduleLabel,
+} from "$lib/features/exams/components/exam-schedule-select.svelte";
 
 let {
   orgId,
@@ -62,6 +69,7 @@ let selectedDate = $state<string>("");
 let extraParameterValues = $state<Record<string, string>>({});
 
 // ── Queries ───────────────────────────────────────────────────────────
+const queryClient = useQueryClient();
 const periodsQuery = createPeriodsQuery(() => orgId);
 const periods = $derived(periodsQuery.data ?? []);
 
@@ -146,16 +154,19 @@ const rooms = $derived(roomsQuery.data ?? []);
 const sectionsQuery = createSectionsQuery(() => orgId);
 const sections = $derived(sectionsQuery.data ?? []);
 
-function scheduleLabel(schedule: (typeof schedules)[number]): string {
-  const offering = offeringById.get(schedule.section_subject_id ?? "");
-  const subject = offering && subjectById.get(offering.subject_id);
-  const section =
-    offering && sections.find((item) => item.id === offering.section_id);
-  const names = [
-    subject?.name_ar || subject?.name,
-    section?.name_ar || section?.name,
-  ].filter(Boolean);
-  return `${schedule.exam_date} · ${schedule.start_time}–${schedule.end_time}${names.length ? ` · ${names.join(" / ")}` : ""}`;
+const sectionMap = $derived(new Map(sections.map((item) => [item.id, item])));
+const isArabic = $derived(getLocale() === "ar");
+
+function scheduleLabel(
+  schedule: (typeof schedules)[number],
+  maps = {
+    ssMap: offeringById,
+    subjectMap: subjectById,
+    sectionMap,
+    isAr: isArabic,
+  },
+): string {
+  return formatExamScheduleLabel(schedule, maps);
 }
 
 const isLoading = $derived(
@@ -268,7 +279,7 @@ function toUnifiedParameters(
   return out;
 }
 
-function handlePrintTemplate() {
+async function handlePrintTemplate() {
   if (!selectedReport || missingParameters.length) return;
   const defaultTemplateCode = (
     selectedReport as ReportDefinitionDto & {
@@ -276,15 +287,130 @@ function handlePrintTemplate() {
     }
   ).default_template_code;
   const rawParams = buildParameters();
+  const baseScope = selectedSectionId
+    ? ({ kind: "section", section_id: selectedSectionId } as const)
+    : ({ kind: "organization" } as const);
+
+  const labelsData =
+    offeringLabelsQuery.data ??
+    (activePeriodId
+      ? await queryClient.ensureQueryData({
+          queryKey: ["exam-report-offering-labels", orgId, activePeriodId],
+          queryFn: async () => {
+            const [offerings, subjects] = await Promise.all([
+              api.listSectionSubjects(undefined, activePeriodId),
+              api.listSubjects(),
+            ]);
+            return { offerings, subjects };
+          },
+          staleTime: 5 * 60 * 1000,
+        })
+      : undefined) ?? { offerings: [], subjects: [] };
+  const localSsMap = new Map(labelsData.offerings.map((o) => [o.id, o]));
+  const localSubjectMap = new Map(labelsData.subjects.map((s) => [s.id, s]));
+  const localMaps = {
+    ssMap: localSsMap,
+    subjectMap: localSubjectMap,
+    sectionMap,
+    isAr: isArabic,
+  };
+
+  const scopes: PrintScopeOption[] = schedules.map((schedule) => ({
+    id: `schedule:${schedule.id}`,
+    category: "subject",
+    label: scheduleLabel(schedule, localMaps),
+    scope: baseScope,
+    parameters: { ...rawParams, exam_schedule_id: schedule.id },
+    unifiedParameters: {
+      exam_schedule_id: { type: "id", value: schedule.id },
+    },
+    xlsxBundle: "auto",
+  }));
+
+  if (scopes.length === 0) {
+    const seenSubjects = new Set<string>();
+    for (const offering of labelsData.offerings) {
+      if (seenSubjects.has(offering.subject_id)) continue;
+      seenSubjects.add(offering.subject_id);
+      const subject = localSubjectMap.get(offering.subject_id);
+      if (!subject) continue;
+      scopes.push({
+        id: `subject:${subject.id}`,
+        category: "subject",
+        label: l(subject.name_ar, subject.name) || subject.name,
+        scope: baseScope,
+        parameters: { ...rawParams, subject_id: subject.id },
+        unifiedParameters: { subject_id: { type: "id", value: subject.id } },
+        xlsxBundle: "zip",
+      });
+    }
+  }
+
+  const offeringsByTeacher = new Map<
+    string,
+    typeof labelsData.offerings
+  >();
+  for (const offering of labelsData.offerings) {
+    if (!offering.instructor_id) continue;
+    const list = offeringsByTeacher.get(offering.instructor_id) ?? [];
+    list.push(offering);
+    offeringsByTeacher.set(offering.instructor_id, list);
+  }
+
+  if (offeringsByTeacher.size > 0) {
+    const teacherResults = await Promise.allSettled(
+      [...offeringsByTeacher.keys()].map((id) =>
+        queryClient.ensureQueryData({
+          queryKey: queryKeys.employee.detail(id),
+          queryFn: () => api.getEmployee(id),
+          staleTime: 60_000,
+        }),
+      ),
+    );
+    [...offeringsByTeacher].forEach(([teacherId, assignments], index) => {
+      const result = teacherResults[index];
+      const teacher = result?.status === "fulfilled" ? result.value : undefined;
+      const name =
+        l(teacher?.full_name_ar, teacher?.full_name) ||
+        assignments
+          .map((assignment) => {
+            const sub = localSubjectMap.get(assignment.subject_id);
+            return l(sub?.name_ar, sub?.name) || sub?.name || "";
+          })
+          .filter(Boolean)
+          .join(" / ");
+      if (!name) return;
+      scopes.push({
+        id: `teacher:${teacherId}`,
+        category: "teacher",
+        label: m.academics_teacher_sheet_teacher_in_section({ name }),
+        scope: baseScope,
+        parameters: { ...rawParams, teacher_id: teacherId },
+        unifiedParameters: { teacher_id: { type: "id", value: teacherId } },
+        xlsxBundle: assignments.length > 1 ? "zip" : "auto",
+      });
+    });
+  }
+
   openPrintDialog("exam", [], [selectedReport.name_ar || selectedReport.name], {
     defaultTemplateCode: defaultTemplateCode ?? undefined,
     reportCode: selectedReport.code,
     parameters: rawParams,
+    scopes: scopes.length > 0 ? scopes : undefined,
+    sectionSelection: {
+      initialSectionId: selectedSectionId || undefined,
+      xlsxBundle: "zip",
+      options: sections
+        .filter((section) => section.is_active !== false)
+        .map((section) => ({
+          id: String(section.id),
+          label: l(section.name_ar, section.name) || section.name,
+          xlsxBundle: "zip",
+        })),
+    },
     unifiedReport: {
       reportCode: selectedReport.code,
-      scope: selectedSectionId
-        ? { kind: "section", section_id: selectedSectionId }
-        : { kind: "organization" },
+      scope: baseScope,
       parameters: toUnifiedParameters(rawParams),
       filenameBase: selectedReport.code,
       preferBatchPrint: true,

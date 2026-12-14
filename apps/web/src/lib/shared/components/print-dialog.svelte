@@ -997,10 +997,16 @@ function handleSectionModeChange(value: string | undefined) {
     case "teacher":
       if (teacherScopes.length === 0) return;
       sectionMode = "teacher";
+      if (!teacherScopes.some((scope) => scope.id === selectedSectionScopeId)) {
+        selectedSectionScopeId = teacherScopes[0]?.id ?? "";
+      }
       break;
     case "subject":
       if (subjectScopes.length === 0) return;
       sectionMode = "subject";
+      if (!subjectScopes.some((scope) => scope.id === selectedSectionScopeId)) {
+        selectedSectionScopeId = subjectScopes[0]?.id ?? "";
+      }
       break;
     case "sections":
       sectionMode = "sections";
@@ -1490,20 +1496,20 @@ function applySuggestion(suggestion: MultiUpLayout) {
                 <a href={localizeHref("/" + orgId + "/templates")} class="text-xs text-primary underline underline-offset-2">{m.finance_ui_manage_print_templates()}</a>
               {/if}
             {:else}
-              <Select type="single" value={selectedTemplateKey} onValueChange={handleTemplateChange}>
-                <SelectTrigger class="h-8 w-full min-w-0 text-xs" disabled={isBatchProcessing || loadingTemplates}>
-                  <span class="min-w-0 flex-1 truncate text-start">
-                    {selectedTemplate ? (isRtl && selectedTemplate.name_ar ? selectedTemplate.name_ar : selectedTemplate.name) : m.common_print_multi_up_template_placeholder()}
-                  </span>
-                </SelectTrigger>
-                <SelectContent>
-                  {#each templates as t (t.id)}
-                    <SelectItem value={t.id}>
-                      {(isRtl && t.name_ar ? t.name_ar : t.name)}{t.is_default ? ` — ${m.settings_templates_default_badge()}` : ""}
-                    </SelectItem>
-                  {/each}
-                </SelectContent>
-              </Select>
+              <SearchableSelect
+                id="print-template-select"
+                items={templates}
+                value={selectedTemplateKey || null}
+                getItemValue={(t) => t.id}
+                getItemLabel={(t) =>
+                  isRtl && t.name_ar ? t.name_ar : t.name}
+                placeholder={m.common_print_multi_up_template_placeholder()}
+                searchPlaceholder={m.common_print_multi_up_template_placeholder()}
+                size="sm"
+                disabled={isBatchProcessing || loadingTemplates}
+                onchange={(value) => handleTemplateChange(value ?? undefined)}
+                class="w-full min-w-0"
+              />
             {/if}
           </div>
 

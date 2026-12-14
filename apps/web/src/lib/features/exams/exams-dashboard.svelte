@@ -345,6 +345,7 @@ async function handleDeleteSelected() {
     {:else}
       <OrbisGrid
         {columns}
+        loading={sessionsQuery.isPending || sessionsQuery.isFetching}
         source={gridRows}
         rowIdKey="id"
         height="100%"

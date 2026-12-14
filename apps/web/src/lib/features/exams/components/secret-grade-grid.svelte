@@ -689,11 +689,6 @@ async function handleSecretsGenerated() {
         title={m.exams_secret_select_schedule()}
         description={m.exams_seating_empty_no_schedules()}
       />
-    {:else if secretGradesQuery.isPending}
-      <div class="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
-        <LoadingIndicator size={20} />
-        <p>{m.common_control_loading()}</p>
-      </div>
     {:else if secretGradesQuery.isError}
       <div class="flex h-full flex-col items-center justify-center gap-3 p-6 text-sm text-destructive">
         <p>{extractErrorMessage(secretGradesQuery.error)}</p>
@@ -701,7 +696,7 @@ async function handleSecretsGenerated() {
           {m.common_action_retry()}
         </Button>
       </div>
-    {:else if baseRows.length === 0}
+    {:else if !secretGradesQuery.isPending && baseRows.length === 0}
       <EmptyState
         title={m.exams_secret_empty()}
         description={m.exams_secret_generate_btn()}
@@ -712,6 +707,7 @@ async function handleSecretsGenerated() {
       {#key `${activeScheduleId}:${activeComponents.map((c) => c.code).join(",")}`}
         <OrbisGrid
           {columns}
+          loading={secretGradesQuery.isPending || secretGradesQuery.isFetching}
           source={visibleRows}
           rowIdKey="secret_number"
           height="100%"
@@ -790,17 +786,14 @@ async function handleSecretsGenerated() {
       </SheetHeader>
       <div class="flex-1 overflow-hidden py-4">
         <div class="h-full overflow-hidden rounded-md border border-border/80">
-          {#if revealSecretsQuery.isPending}
-            <div class="flex h-full items-center justify-center">
-              <LoadingIndicator size={20} />
-            </div>
-          {:else if revealSecretsQuery.isError}
+          {#if revealSecretsQuery.isError}
             <div class="p-4 text-sm text-destructive">
               {extractErrorMessage(revealSecretsQuery.error)}
             </div>
           {:else}
             <OrbisGrid
               columns={revealColumns}
+              loading={revealSecretsQuery.isPending || revealSecretsQuery.isFetching}
               source={revealRows}
               rowIdKey="id"
               height="100%"

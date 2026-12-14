@@ -285,7 +285,7 @@ function openDocumentPrint() {
               {students}
               enrollments={directory.enrollmentsQuery.data ?? []}
               {classes}
-              loading={directory.studentsQuery.isLoading}
+              loading={directory.studentsQuery.isLoading || (directory.studentsQuery.isFetching && !directory.studentsQuery.isFetchingNextPage)}
               enableSelection={true}
               bind:selectedIds={selectedStudentIds}
               search={directory.search}
