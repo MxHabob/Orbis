@@ -1537,8 +1537,11 @@ mod tests {
             .unwrap();
         let mut tentative = schedule.clone();
         tentative.id = Uuid::new_v4();
+        let mut invalid_second = schedule.clone();
+        invalid_second.id = Uuid::new_v4();
+        invalid_second.section_subject_id = Some(Uuid::new_v4());
         assert!(
-            ExamScheduleRepository::save_bulk(&repo, &ctx, &[tentative.clone(), schedule.clone()],)
+            ExamScheduleRepository::save_bulk(&repo, &ctx, &[tentative.clone(), invalid_second])
                 .await
                 .is_err()
         );

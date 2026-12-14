@@ -327,4 +327,5 @@ jobs:
       - name: Verify OpenAPI and @orbis/sdk are in sync
         run: |
           bun run generate
-          git diff --exit-code packages/sdk
+          bunx biome format --write packages/sdk
+          git diff --stat --exit-code packages/sdk
