@@ -598,7 +598,7 @@ async function handleApplySolution() {
 
 <Sheet bind:open>
   <SheetContent
-    contentClass="data-[side=end]:sm:!max-w-md"
+    contentClass="data-[side=end]:sm:!max-w-lg"
     class="flex h-full flex-col overflow-hidden p-0 text-start select-none"
   >
     <SheetHeader class="shrink-0 border-b border-border px-5 py-4">
@@ -607,8 +607,8 @@ async function handleApplySolution() {
       </SheetTitle>
     </SheetHeader>
 
-    <form onsubmit={handleRunSolver} class="flex flex-1 flex-col overflow-hidden">
-      <div class="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
+    <form onsubmit={handleRunSolver} class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden p-5 scrollbar-hide">
         <p class="text-xs text-muted-foreground tabular-nums">
           {m.exams_solver_ready_summary({
             unscheduled: targetOfferings.length,
@@ -782,8 +782,8 @@ async function handleApplySolution() {
         {/if}
       </div>
 
-      <SheetFooter class="shrink-0 flex-row items-center justify-between gap-2 border-t border-border px-5 py-3.5">
-        <div class="flex items-center gap-1.5">
+      <SheetFooter class="shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3.5">
+        <div class="flex flex-wrap items-center gap-1.5">
           <Button
             type="button"
             variant="ghost"
@@ -803,7 +803,7 @@ async function handleApplySolution() {
           </Button>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 ms-auto">
           <Button
             type="button"
             variant="outline"

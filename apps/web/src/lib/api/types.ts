@@ -2619,6 +2619,10 @@ export interface OrbisApiClient {
   updateSection(id: string, req: UpdateSectionRequest): Promise<SectionDto>;
   listSections(): Promise<SectionDto[]>;
   getSectionsSummary(periodId?: string): Promise<SectionsSummaryDto>;
+  getAcademicIntelligence(params?: {
+    period_id?: string;
+    section_id?: string;
+  }): Promise<AcademicIntelligenceDto>;
   getSection(id: string): Promise<SectionDto>;
   deleteSection(id: string): Promise<void>;
   restoreSection(id: string): Promise<SectionDto>;
@@ -3590,3 +3594,51 @@ export type BulkFeeSection = Pick<
   SectionDto,
   "id" | "name" | "name_ar" | "level"
 >;
+
+export interface GradeDistributionDto {
+  a_plus: number;
+  a: number;
+  b_plus: number;
+  b: number;
+  c_plus: number;
+  c: number;
+  d_plus: number;
+  d: number;
+  f: number;
+}
+
+export interface GenderDistributionDto {
+  male: number;
+  female: number;
+  other: number;
+}
+
+export interface AttendanceTrendPointDto {
+  date: string;
+  rate: number;
+  present: number;
+  total: number;
+}
+
+export interface AcademicIntelligenceDto {
+  period_id?: string | null;
+  section_id?: string | null;
+  passing_threshold: number;
+  excellence_threshold: number;
+  graded_records_count: number;
+  graded_students_count: number;
+  average_score?: number | null;
+  pass_rate?: number | null;
+  excellence_rate?: number | null;
+  at_risk_students_count: number;
+  grade_distribution: GradeDistributionDto;
+  gender_distribution: GenderDistributionDto;
+  attendance_records_count: number;
+  attendance_rate?: number | null;
+  attendance_trend: AttendanceTrendPointDto[];
+  behavior_records_count: number;
+  behavior_positive_count: number;
+  behavior_negative_count: number;
+  behavior_health_rate?: number | null;
+  behavior_net_points: number;
+}

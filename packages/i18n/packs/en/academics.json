@@ -425,5 +425,10 @@
   "academics_results_certificates_zip_by_section": "One certificate PDF per section (ZIP)",
   "export_filename_teacher_grade_sheet": "teacher_grade_sheet",
   "export_filename_teacher_grade_sheets": "teacher_grade_sheets",
-  "export_filename_attendance_register": "attendance_register"
+  "export_filename_attendance_register": "attendance_register",
+  "academics_overview_intelligence_title": "Academic Intelligence & Rates",
+  "academics_overview_intelligence_excellence": "Excellence Rate",
+  "academics_overview_intelligence_at_risk": "At-Risk",
+  "academics_overview_intelligence_behavior_health": "Behavior Index",
+  "academics_overview_intelligence_records_count": "records"
 }

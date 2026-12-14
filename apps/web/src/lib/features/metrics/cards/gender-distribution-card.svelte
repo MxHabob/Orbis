@@ -1,7 +1,22 @@
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui";
-import { api } from "$lib/api";
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardContent,
+  CardFooter,
+} from "@orbis/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
+import { ChartContainer, DonutChart, type DonutSlice } from "@orbis/ui/chart";
+import { formatNumber } from "$lib/core/i18n";
+import { createAcademicIntelligenceQuery } from "$lib/features/academics/queries";
 import DragIndicator from "../components/drag-indicator.svelte";
 
 let {
@@ -18,203 +33,109 @@ let {
   isEditing?: boolean;
 } = $props();
 
-let femaleCount = $state(0);
-let maleCount = $state(0);
-let totalCount = $state(0);
-let isLoading = $state(true);
-
-async function loadData() {
-  isLoading = true;
-  try {
-    const params: { class_id?: string; period_id?: string } = {};
-    if (selectedClass !== "all") params.class_id = selectedClass;
-    if (selectedTerm !== "all") params.period_id = selectedTerm;
-
-    const pageSize = 300;
-    const firstPage = await api.listStudents({
-      ...params,
-      page: 1,
-      page_size: pageSize,
-    });
-    const students = [...firstPage.items];
-    for (let page = 2; page <= firstPage.total_pages; page++) {
-      const result = await api.listStudents({
-        ...params,
-        page,
-        page_size: firstPage.page_size,
-      });
-      students.push(...result.items);
-    }
-
-    let female = 0;
-    let male = 0;
-    const femaleLabel = m.common_form_female().toLowerCase();
-    const maleLabel = m.common_form_male().toLowerCase();
-    for (const student of students) {
-      const gender = String(student.person.gender || "")
-        .trim()
-        .toLowerCase();
-      if (gender.startsWith("f") || gender === femaleLabel) {
-        female++;
-      } else if (gender.startsWith("m") || gender === maleLabel) {
-        male++;
-      }
-    }
-    femaleCount = female;
-    maleCount = male;
-    totalCount = female + male;
-  } catch (e) {
-    console.error("Error loading gender distribution:", e);
-    femaleCount = 0;
-    maleCount = 0;
-    totalCount = 0;
-  } finally {
-    isLoading = false;
-  }
-}
-
-$effect(() => {
-  if (orgId || selectedClass || selectedTerm || period) {
-    loadData();
-  }
-});
-
-const maxVal = $derived(
-  Math.max(10, Math.ceil((Math.max(femaleCount, maleCount) * 1.2) / 10) * 10),
+const intelligenceQuery = createAcademicIntelligenceQuery(
+  () => orgId,
+  () => (selectedTerm !== "all" ? selectedTerm : undefined),
+  () => selectedClass,
 );
-const yTicks = $derived([
-  0,
-  Math.round(maxVal * 0.25),
-  Math.round(maxVal * 0.5),
-  Math.round(maxVal * 0.75),
-  maxVal,
+
+const g = $derived(intelligenceQuery.data?.gender_distribution);
+const totalStudents = $derived((g?.male ?? 0) + (g?.female ?? 0) + (g?.other ?? 0));
+
+let selectedGender = $state<string>("all");
+
+const slices = $derived<DonutSlice[]>([
+  {
+    label: m.common_form_male(),
+    value: g?.male ?? 0,
+    color: "var(--chart-1)",
+  },
+  {
+    label: m.common_form_female(),
+    value: g?.female ?? 0,
+    color: "color-mix(in srgb, var(--chart-1) 52%, var(--background))",
+  },
+  ...(g?.other
+    ? [
+        {
+          label: m.common_rooms_type_other(),
+          value: g.other,
+          color: "color-mix(in srgb, var(--chart-1) 26%, var(--background))",
+        },
+      ]
+    : []),
 ]);
 
-const femalePct = $derived(Math.min(100, (femaleCount / maxVal) * 100));
-const malePct = $derived(Math.min(100, (maleCount / maxVal) * 100));
-
-let hoveredBarIdx = $state<number | null>(null);
-let tooltipPos = $state<{ x: number; y: number } | null>(null);
-
-function handleMouseMove(e: MouseEvent & { currentTarget: HTMLDivElement }) {
-  const rect = e.currentTarget.getBoundingClientRect();
-  const mouseX = e.clientX - rect.left;
-  const mouseY = e.clientY - rect.top;
-
-  const isRtl = document.documentElement.dir === "rtl";
-  const isFemaleHovered = isRtl
-    ? mouseX > rect.width / 2
-    : mouseX < rect.width / 2;
-  hoveredBarIdx = isFemaleHovered ? 0 : 1;
-  tooltipPos = { x: mouseX, y: mouseY };
-}
-
-function handleMouseLeave() {
-  hoveredBarIdx = null;
-  tooltipPos = null;
-}
+const activeSliceIndex = $derived(
+  selectedGender === "male"
+    ? 0
+    : selectedGender === "female"
+      ? 1
+      : selectedGender === "other" && (g?.other ?? 0) > 0
+        ? 2
+        : null,
+);
 </script>
 
-<div class="card-tactile h-full relative group min-h-[265px] p-5 flex flex-col justify-between font-sans border border-border/60 bg-card shadow-sm">
-  {#if isLoading}
-    <div class="grow w-full relative flex items-center justify-center">
-      <Skeleton class="h-full w-full rounded-lg animate-pulse" />
-    </div>
+<Card class="h-full min-h-[265px] font-sans flex flex-col justify-between">
+  {#if intelligenceQuery.isLoading}
+    <CardContent class="p-5 flex items-center justify-center flex-1">
+      <Skeleton class="h-44 w-44 rounded-full" />
+    </CardContent>
   {:else}
-    <!-- Header -->
-    <div class="flex flex-col w-full text-start select-none">
-      <div class="flex items-center justify-between w-full h-5">
-        <span class="text-xs text-muted-foreground">{m.common_gender_dist_title()}</span>
-        {#if isEditing}
-          <DragIndicator />
-        {/if}
+    <CardHeader class="h-13 px-5 py-0 border-b border-border/40 gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <CardTitle class="text-sm font-semibold text-foreground truncate">
+          {m.common_gender_dist_title()}
+        </CardTitle>
+        {#if isEditing}<DragIndicator />{/if}
       </div>
-      <div class="text-4xl font-light tracking-tight mt-1 text-foreground">
-        {m.reports_gender_dist_total_students({ count: String(totalCount) })}
-      </div>
-      
-      <div class="flex items-center gap-4 text-[10px] text-muted-foreground mt-2 font-medium">
+
+      <Select type="single" bind:value={selectedGender}>
+        <SelectTrigger class="h-7 w-32 text-xs bg-background shrink-0">
+          <span class="flex items-center gap-1.5 truncate">
+            {#if selectedGender === "male"}
+              <span class="h-2 w-2 rounded-[2px] shrink-0" style="background-color: var(--chart-1);"></span>
+              <span class="truncate">{m.common_form_male()}</span>
+            {:else if selectedGender === "female"}
+              <span
+                class="h-2 w-2 rounded-[2px] shrink-0"
+                style="background-color: color-mix(in srgb, var(--chart-1) 52%, var(--background));"
+              ></span>
+              <span class="truncate">{m.common_form_female()}</span>
+            {:else}
+              <span class="truncate">{m.common_word_students()}</span>
+            {/if}
+          </span>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">{m.common_word_students()}</SelectItem>
+          <SelectItem value="male">{m.common_form_male()}</SelectItem>
+          <SelectItem value="female">{m.common_form_female()}</SelectItem>
+        </SelectContent>
+      </Select>
+    </CardHeader>
+
+    <CardContent class="py-3 flex-1 flex items-center justify-center">
+      <ChartContainer>
+        <DonutChart
+          data={slices}
+          centerValue={formatNumber(totalStudents)}
+          centerLabel={m.common_word_students()}
+          activeIndex={activeSliceIndex}
+          size={184}
+        />
+      </ChartContainer>
+    </CardContent>
+
+    <CardFooter class="justify-center gap-5 border-t border-border/40 py-2.5 text-xs">
+      {#each slices as slice}
         <div class="flex items-center gap-1.5">
-          <span class="h-2 w-2 rounded-full bg-chart-1 inline-block"></span>
-          <span>{m.common_form_female()}</span>
+          <span class="h-2.5 w-2.5 rounded-[2px]" style="background-color: {slice.color};"></span>
+          <span class="text-muted-foreground">{slice.label}</span>
+          <span class="font-mono font-semibold text-foreground tabular-nums">{formatNumber(slice.value)}</span>
         </div>
-        <div class="flex items-center gap-1.5">
-          <span class="h-2 w-2 rounded-full bg-chart-2 inline-block"></span>
-          <span>{m.common_form_male()}</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Chart -->
-    <div 
-      role="presentation"
-      class="grow relative w-full h-[155px] select-none mt-4 flex flex-col justify-between" 
-      onmouseleave={handleMouseLeave}
-    >
-      <!-- Grid lines -->
-      <div class="absolute inset-0 flex flex-col justify-between pb-6 pt-2 pointer-events-none">
-        {#each yTicks.slice().reverse() as tickVal}
-          <div class="flex items-center w-full h-0">
-            <span class="w-8 text-end text-[8px] font-bold text-muted-foreground/80 font-mono pr-2 select-none">
-              {tickVal}
-            </span>
-            <div class="grow border-t border-dashed border-border/40"></div>
-          </div>
-        {/each}
-      </div>
-
-      <!-- Columns Container -->
-      <div 
-        role="presentation"
-        class="absolute inset-0 flex items-end justify-around pl-8 pr-2 pb-6 pt-2 cursor-crosshair"
-        onmousemove={handleMouseMove}
-      >
-        <!-- Female Column group -->
-        <div class="flex flex-col items-center justify-end h-full w-24 relative">
-          {#if hoveredBarIdx === 0}
-            <div class="absolute inset-x-0 top-0 bottom-0 bg-foreground/5 rounded-md pointer-events-none"></div>
-          {/if}
-          <!-- Bar -->
-          <div 
-            class="w-10 rounded-t-md bg-chart-1 transition-all duration-300 z-10"
-            style="height: {femalePct}%"
-            title="Female"
-          ></div>
-          <!-- Label -->
-          <div class="absolute bottom-[-18px] text-[8px] font-bold text-muted-foreground/80 font-mono select-none">
-            {m.common_form_female()}
-          </div>
-        </div>
-
-        <!-- Male Column group -->
-        <div class="flex flex-col items-center justify-end h-full w-24 relative">
-          {#if hoveredBarIdx === 1}
-            <div class="absolute inset-x-0 top-0 bottom-0 bg-foreground/5 rounded-md pointer-events-none"></div>
-          {/if}
-          <!-- Bar -->
-          <div 
-            class="w-10 rounded-t-md bg-chart-2 transition-all duration-300 z-10"
-            style="height: {malePct}%"
-            title="Male"
-          ></div>
-          <!-- Label -->
-          <div class="absolute bottom-[-18px] text-[8px] font-bold text-muted-foreground/80 font-mono select-none">
-            {m.common_form_male()}
-          </div>
-        </div>
-      </div>
-
-      <!-- Tooltip -->
-      {#if hoveredBarIdx !== null && tooltipPos}
-        {@const isFemale = hoveredBarIdx === 0}
-        <div
-          class="absolute z-30 p-2 text-[10px] font-sans border bg-card border-border text-foreground rounded-lg shadow-xl pointer-events-none flex flex-col gap-0.5 min-w-[95px] text-start"
-          style="left: {tooltipPos.x + 15}px; top: {tooltipPos.y - 45}px;"
-        >
-          <span class="text-foreground font-semibold">{isFemale ? m.common_form_female() : m.common_form_male()}</span>
-          <span class="text-muted-foreground font-mono">count: {isFemale ? femaleCount : maleCount}</span>
-        </div>
-      {/if}
-    </div>
+      {/each}
+    </CardFooter>
   {/if}
-</div>
+</Card>

@@ -11,6 +11,20 @@
 }
 @font-face {
   font-family: "Noto Sans Arabic";
+  src: url("/fonts/docforge/NotoSansArabic-Regular.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Arabic";
+  src: url("/fonts/docforge/NotoSansArabic-Bold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Noto Sans Arabic";
   src: url("/fonts/docforge/NotoSansArabic-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;

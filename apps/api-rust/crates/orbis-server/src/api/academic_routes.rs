@@ -750,6 +750,458 @@ async fn get_sections_summary(
     }))
 }
 
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct AcademicIntelligenceQuery {
+    pub period_id: Option<Uuid>,
+    pub section_id: Option<Uuid>,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Default, Clone)]
+pub struct GradeDistributionDto {
+    pub a_plus: i64,
+    pub a: i64,
+    pub b_plus: i64,
+    pub b: i64,
+    pub c_plus: i64,
+    pub c: i64,
+    pub d_plus: i64,
+    pub d: i64,
+    pub f: i64,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Default, Clone)]
+pub struct GenderDistributionDto {
+    pub male: i64,
+    pub female: i64,
+    pub other: i64,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
+pub struct AttendanceTrendPointDto {
+    pub date: String,
+    pub rate: f64,
+    pub present: i64,
+    pub total: i64,
+}
+
+#[derive(Serialize, Deserialize, ToSchema, Clone)]
+pub struct AcademicIntelligenceDto {
+    pub period_id: Option<Uuid>,
+    pub section_id: Option<Uuid>,
+    pub passing_threshold: f64,
+    pub excellence_threshold: f64,
+    pub graded_records_count: i64,
+    pub graded_students_count: i64,
+    pub average_score: Option<f64>,
+    pub pass_rate: Option<f64>,
+    pub excellence_rate: Option<f64>,
+    pub at_risk_students_count: i64,
+    pub grade_distribution: GradeDistributionDto,
+    pub gender_distribution: GenderDistributionDto,
+    pub attendance_records_count: i64,
+    pub attendance_rate: Option<f64>,
+    pub attendance_trend: Vec<AttendanceTrendPointDto>,
+    pub behavior_records_count: i64,
+    pub behavior_positive_count: i64,
+    pub behavior_negative_count: i64,
+    pub behavior_health_rate: Option<f64>,
+    pub behavior_net_points: i64,
+}
+
+#[utoipa::path(get, path = "/api/v1/academics/intelligence",
+    params(AcademicIntelligenceQuery),
+    responses((status = 200, body = AcademicIntelligenceDto)),
+    security(("bearer" = [])), tag = "Academic")]
+pub async fn get_academic_intelligence(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Query(q): Query<AcademicIntelligenceQuery>,
+) -> Result<Json<ApiResponse<AcademicIntelligenceDto>>, ApiError> {
+    use rust_decimal::prelude::ToPrimitive;
+    use sea_orm::{ConnectionTrait, Statement};
+
+    state
+        .permission_checker
+        .check(&ctx, orbis_domain::iam::permission::Permission::SectionRead)
+        .await?;
+
+    let settings = state.settings_repo.get_settings(ctx.tenant_id).await.ok();
+    let passing_threshold = settings
+        .as_ref()
+        .and_then(|s| s.academic.passing_threshold_percentage.to_f64())
+        .unwrap_or(50.0);
+    let excellence_threshold = settings
+        .as_ref()
+        .and_then(|s| s.academic.honors_threshold_percentage.to_f64())
+        .unwrap_or(85.0);
+
+    let backend = state.db.get_database_backend();
+
+    let grade_sql = r#"
+        WITH RECURSIVE period_tree AS (
+            SELECT id FROM academic_periods
+            WHERE org_id = $1 AND id = $2
+            UNION ALL
+            SELECT ap.id FROM academic_periods ap
+            INNER JOIN period_tree pt ON ap.parent_id = pt.id
+            WHERE ap.org_id = $1
+        ),
+        scoped_grades AS (
+            SELECT
+                g.student_id,
+                g.letter_grade,
+                CASE
+                    WHEN g.max_score IS NOT NULL AND g.max_score > 0
+                    THEN (CAST(g.score AS REAL) * 100.0) / CAST(g.max_score AS REAL)
+                    ELSE NULL
+                END AS pct
+            FROM grades g
+            LEFT JOIN section_subjects ss ON g.section_subject_id = ss.id
+            WHERE g.org_id = $1
+              AND ($2 IS NULL OR g.period_id IN (SELECT id FROM period_tree))
+              AND ($3 IS NULL OR ss.section_id = $3)
+        )
+        SELECT
+            COUNT(*) AS graded_records_count,
+            COUNT(DISTINCT student_id) AS graded_students_count,
+            AVG(pct) AS avg_pct,
+            COALESCE(SUM(CASE WHEN pct IS NOT NULL AND pct >= $4 THEN 1 ELSE 0 END), 0) AS pass_count,
+            COALESCE(SUM(CASE WHEN pct IS NOT NULL AND pct >= $5 THEN 1 ELSE 0 END), 0) AS excellence_count,
+            COUNT(DISTINCT CASE WHEN pct IS NOT NULL AND pct < $4 THEN student_id END) AS at_risk_students_count,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'A+' OR (COALESCE(letter_grade, '') = '' AND pct >= 95) THEN 1 ELSE 0 END), 0) AS a_plus,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'A' OR (COALESCE(letter_grade, '') = '' AND pct >= 90 AND pct < 95) THEN 1 ELSE 0 END), 0) AS a,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'B+' OR (COALESCE(letter_grade, '') = '' AND pct >= 85 AND pct < 90) THEN 1 ELSE 0 END), 0) AS b_plus,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'B' OR (COALESCE(letter_grade, '') = '' AND pct >= 80 AND pct < 85) THEN 1 ELSE 0 END), 0) AS b,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'C+' OR (COALESCE(letter_grade, '') = '' AND pct >= 75 AND pct < 80) THEN 1 ELSE 0 END), 0) AS c_plus,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'C' OR (COALESCE(letter_grade, '') = '' AND pct >= 70 AND pct < 75) THEN 1 ELSE 0 END), 0) AS c,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'D+' OR (COALESCE(letter_grade, '') = '' AND pct >= 60 AND pct < 70) THEN 1 ELSE 0 END), 0) AS d_plus,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'D' OR (COALESCE(letter_grade, '') = '' AND pct >= $4 AND pct < 60) THEN 1 ELSE 0 END), 0) AS d,
+            COALESCE(SUM(CASE WHEN UPPER(COALESCE(letter_grade, '')) = 'F' OR (COALESCE(letter_grade, '') = '' AND pct IS NOT NULL AND pct < $4) THEN 1 ELSE 0 END), 0) AS f
+        FROM scoped_grades
+    "#;
+
+    let grade_row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            grade_sql,
+            vec![
+                ctx.tenant_id.into(),
+                q.period_id.into(),
+                q.section_id.into(),
+                passing_threshold.into(),
+                excellence_threshold.into(),
+            ],
+        ))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let (
+        graded_records_count,
+        graded_students_count,
+        average_score,
+        pass_rate,
+        excellence_rate,
+        at_risk_students_count,
+        grade_distribution,
+    ) = if let Some(row) = grade_row {
+        let records: i64 = row.try_get("", "graded_records_count").unwrap_or(0);
+        let students: i64 = row.try_get("", "graded_students_count").unwrap_or(0);
+        let avg_opt: Option<f64> = row.try_get("", "avg_pct").ok().flatten();
+        let pass_count: i64 = row.try_get("", "pass_count").unwrap_or(0);
+        let excel_count: i64 = row.try_get("", "excellence_count").unwrap_or(0);
+        let at_risk: i64 = row.try_get("", "at_risk_students_count").unwrap_or(0);
+        let dist = GradeDistributionDto {
+            a_plus: row.try_get("", "a_plus").unwrap_or(0),
+            a: row.try_get("", "a").unwrap_or(0),
+            b_plus: row.try_get("", "b_plus").unwrap_or(0),
+            b: row.try_get("", "b").unwrap_or(0),
+            c_plus: row.try_get("", "c_plus").unwrap_or(0),
+            c: row.try_get("", "c").unwrap_or(0),
+            d_plus: row.try_get("", "d_plus").unwrap_or(0),
+            d: row.try_get("", "d").unwrap_or(0),
+            f: row.try_get("", "f").unwrap_or(0),
+        };
+        let avg_rounded = avg_opt.map(|v| (v * 10.0).round() / 10.0);
+        let pass_pct = if records > 0 {
+            Some(((pass_count as f64 / records as f64) * 1000.0).round() / 10.0)
+        } else {
+            None
+        };
+        let excel_pct = if records > 0 {
+            Some(((excel_count as f64 / records as f64) * 1000.0).round() / 10.0)
+        } else {
+            None
+        };
+        (
+            records,
+            students,
+            avg_rounded,
+            pass_pct,
+            excel_pct,
+            at_risk,
+            dist,
+        )
+    } else {
+        (0, 0, None, None, None, 0, GradeDistributionDto::default())
+    };
+
+    let attendance_sql = r#"
+        WITH RECURSIVE period_tree AS (
+            SELECT id FROM academic_periods
+            WHERE org_id = $1 AND id = $2
+            UNION ALL
+            SELECT ap.id FROM academic_periods ap
+            INNER JOIN period_tree pt ON ap.parent_id = pt.id
+            WHERE ap.org_id = $1
+        )
+        SELECT
+            COUNT(*) AS total_count,
+            COALESCE(SUM(CASE WHEN LOWER(a.status) IN ('present', 'late') THEN 1 ELSE 0 END), 0) AS present_count
+        FROM attendances a
+        WHERE a.org_id = $1
+          AND ($3 IS NULL OR a.section_id = $3)
+          AND (
+              $2 IS NULL
+              OR a.student_id IN (
+                  SELECT e.student_id FROM enrollments e
+                  WHERE e.org_id = $1
+                    AND e.period_id IN (SELECT id FROM period_tree)
+                    AND ($3 IS NULL OR e.section_id = $3)
+              )
+          )
+    "#;
+
+    let att_row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            attendance_sql,
+            vec![
+                ctx.tenant_id.into(),
+                q.period_id.into(),
+                q.section_id.into(),
+            ],
+        ))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let (attendance_records_count, attendance_rate) = if let Some(row) = att_row {
+        let total: i64 = row.try_get("", "total_count").unwrap_or(0);
+        let present: i64 = row.try_get("", "present_count").unwrap_or(0);
+        let rate = if total > 0 {
+            Some(((present as f64 / total as f64) * 1000.0).round() / 10.0)
+        } else {
+            None
+        };
+        (total, rate)
+    } else {
+        (0, None)
+    };
+
+    let behavior_sql = r#"
+        WITH RECURSIVE period_tree AS (
+            SELECT id FROM academic_periods
+            WHERE org_id = $1 AND id = $2
+            UNION ALL
+            SELECT ap.id FROM academic_periods ap
+            INNER JOIN period_tree pt ON ap.parent_id = pt.id
+            WHERE ap.org_id = $1
+        )
+        SELECT
+            COUNT(*) AS total_count,
+            COALESCE(SUM(CASE WHEN LOWER(b.record_type) IN ('positive', 'merit') THEN 1 ELSE 0 END), 0) AS positive_count,
+            COALESCE(SUM(CASE WHEN LOWER(b.record_type) NOT IN ('positive', 'merit') THEN 1 ELSE 0 END), 0) AS negative_count,
+            COALESCE(SUM(b.points), 0) AS net_points
+        FROM behavior_records b
+        WHERE b.org_id = $1
+          AND (
+              ($2 IS NULL AND $3 IS NULL)
+              OR b.student_id IN (
+                  SELECT e.student_id FROM enrollments e
+                  WHERE e.org_id = $1
+                    AND ($2 IS NULL OR e.period_id IN (SELECT id FROM period_tree))
+                    AND ($3 IS NULL OR e.section_id = $3)
+              )
+          )
+    "#;
+
+    let beh_row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            behavior_sql,
+            vec![
+                ctx.tenant_id.into(),
+                q.period_id.into(),
+                q.section_id.into(),
+            ],
+        ))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let (
+        behavior_records_count,
+        behavior_positive_count,
+        behavior_negative_count,
+        behavior_health_rate,
+        behavior_net_points,
+    ) = if let Some(row) = beh_row {
+        let total: i64 = row.try_get("", "total_count").unwrap_or(0);
+        let pos: i64 = row.try_get("", "positive_count").unwrap_or(0);
+        let neg: i64 = row.try_get("", "negative_count").unwrap_or(0);
+        let pts: i64 = row.try_get("", "net_points").unwrap_or(0);
+        let health = if total > 0 {
+            Some(((pos as f64 / total as f64) * 1000.0).round() / 10.0)
+        } else {
+            None
+        };
+        (total, pos, neg, health, pts)
+    } else {
+        (0, 0, 0, None, 0)
+    };
+
+    let gender_sql = r#"
+        WITH RECURSIVE period_tree AS (
+            SELECT id FROM academic_periods
+            WHERE org_id = $1 AND id = $2
+            UNION ALL
+            SELECT ap.id FROM academic_periods ap
+            INNER JOIN period_tree pt ON ap.parent_id = pt.id
+            WHERE ap.org_id = $1
+        )
+        SELECT
+            COALESCE(SUM(CASE WHEN LOWER(COALESCE(p.gender, '')) IN ('male', 'm', 'ذكر') THEN 1 ELSE 0 END), 0) AS male_count,
+            COALESCE(SUM(CASE WHEN LOWER(COALESCE(p.gender, '')) IN ('female', 'f', 'أنثى', 'انثى') THEN 1 ELSE 0 END), 0) AS female_count,
+            COALESCE(SUM(CASE WHEN LOWER(COALESCE(p.gender, '')) NOT IN ('male', 'm', 'ذكر', 'female', 'f', 'أنثى', 'انثى') THEN 1 ELSE 0 END), 0) AS other_count
+        FROM students s
+        INNER JOIN persons p ON s.person_id = p.id
+        WHERE s.org_id = $1
+          AND s.is_deleted = FALSE
+          AND (
+              ($2 IS NULL AND $3 IS NULL)
+              OR s.id IN (
+                  SELECT e.student_id FROM enrollments e
+                  WHERE e.org_id = $1
+                    AND ($2 IS NULL OR e.period_id IN (SELECT id FROM period_tree))
+                    AND ($3 IS NULL OR e.section_id = $3)
+              )
+          )
+    "#;
+
+    let gender_row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            gender_sql,
+            vec![
+                ctx.tenant_id.into(),
+                q.period_id.into(),
+                q.section_id.into(),
+            ],
+        ))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let gender_distribution = if let Some(row) = gender_row {
+        GenderDistributionDto {
+            male: row.try_get("", "male_count").unwrap_or(0),
+            female: row.try_get("", "female_count").unwrap_or(0),
+            other: row.try_get("", "other_count").unwrap_or(0),
+        }
+    } else {
+        GenderDistributionDto::default()
+    };
+
+    let att_trend_sql = r#"
+        WITH RECURSIVE period_tree AS (
+            SELECT id FROM academic_periods
+            WHERE org_id = $1 AND id = $2
+            UNION ALL
+            SELECT ap.id FROM academic_periods ap
+            INNER JOIN period_tree pt ON ap.parent_id = pt.id
+            WHERE ap.org_id = $1
+        )
+        SELECT
+            CAST(a.attendance_date AS TEXT) AS day_date,
+            COUNT(*) AS total_count,
+            COALESCE(SUM(CASE WHEN LOWER(a.status) IN ('present', 'late') THEN 1 ELSE 0 END), 0) AS present_count
+        FROM attendances a
+        WHERE a.org_id = $1
+          AND ($3 IS NULL OR a.section_id = $3)
+          AND (
+              $2 IS NULL
+              OR a.student_id IN (
+                  SELECT e.student_id FROM enrollments e
+                  WHERE e.org_id = $1
+                    AND e.period_id IN (SELECT id FROM period_tree)
+                    AND ($3 IS NULL OR e.section_id = $3)
+              )
+          )
+        GROUP BY a.attendance_date
+        ORDER BY a.attendance_date DESC
+        LIMIT 14
+    "#;
+
+    let att_trend_rows = state
+        .db
+        .query_all(Statement::from_sql_and_values(
+            backend,
+            att_trend_sql,
+            vec![
+                ctx.tenant_id.into(),
+                q.period_id.into(),
+                q.section_id.into(),
+            ],
+        ))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+
+    let mut attendance_trend: Vec<AttendanceTrendPointDto> = att_trend_rows
+        .into_iter()
+        .filter_map(|row| {
+            let date: String = row.try_get("", "day_date").ok()?;
+            let total: i64 = row.try_get("", "total_count").unwrap_or(0);
+            let present: i64 = row.try_get("", "present_count").unwrap_or(0);
+            let rate = if total > 0 {
+                ((present as f64 / total as f64) * 1000.0).round() / 10.0
+            } else {
+                0.0
+            };
+            Some(AttendanceTrendPointDto {
+                date,
+                rate,
+                present,
+                total,
+            })
+        })
+        .collect();
+    attendance_trend.reverse();
+
+    Ok(ApiResponse::ok(AcademicIntelligenceDto {
+        period_id: q.period_id,
+        section_id: q.section_id,
+        passing_threshold,
+        excellence_threshold,
+        graded_records_count,
+        graded_students_count,
+        average_score,
+        pass_rate,
+        excellence_rate,
+        at_risk_students_count,
+        grade_distribution,
+        gender_distribution,
+        attendance_records_count,
+        attendance_rate,
+        attendance_trend,
+        behavior_records_count,
+        behavior_positive_count,
+        behavior_negative_count,
+        behavior_health_rate,
+        behavior_net_points,
+    }))
+}
+
 #[utoipa::path(get, path = "/api/v1/sections/{id}",
     params(("id" = Uuid, Path, description = "Section ID")),
     responses((status = 200, body = SectionDto)),
@@ -1018,6 +1470,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/subjects/:id", get(get_subject).put(update_subject))
         .route("/api/v1/sections", post(create_section).get(list_sections))
         .route("/api/v1/sections/summary", get(get_sections_summary))
+        .route(
+            "/api/v1/academics/intelligence",
+            get(get_academic_intelligence),
+        )
         .route("/api/v1/sections/trash", get(list_trash_sections))
         .route(
             "/api/v1/sections/:id",

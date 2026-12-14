@@ -167,6 +167,7 @@ use api::{
         api::academic_routes::update_section,
         api::academic_routes::list_sections,
         api::academic_routes::get_sections_summary,
+        api::academic_routes::get_academic_intelligence,
         api::academic_routes::get_section,
         api::academic_routes::delete_section,
         api::academic_routes::assign_section_subject,

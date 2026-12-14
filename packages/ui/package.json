@@ -142,6 +142,10 @@
       "svelte": "./src/components/ui/timetable/index.ts",
       "default": "./src/components/ui/timetable/index.ts"
     },
+    "./chart": {
+      "svelte": "./src/components/ui/chart/index.ts",
+      "default": "./src/components/ui/chart/index.ts"
+    },
     "./sonner": {
       "svelte": "./src/components/ui/sonner/index.ts",
       "default": "./src/components/ui/sonner/index.ts"

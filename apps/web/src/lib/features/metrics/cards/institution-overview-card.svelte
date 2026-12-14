@@ -4,24 +4,52 @@ import { Skeleton } from "@orbis/ui";
 import { Card, CardContent } from "@orbis/ui/card";
 import { createQuery } from "@tanstack/svelte-query";
 import { api, queryKeys } from "$lib/api";
+import {
+  createDashboardAccessQuery,
+  dashboardBranch,
+} from "$lib/features/dashboard/queries";
 import { formatCurrency, formatNumber } from "$lib/core/i18n";
+import { authStore, effectiveContext } from "$lib/stores";
 import { orgContext } from "$lib/stores/org-context.svelte";
 import DragIndicator from "../components/drag-indicator.svelte";
 
 let {
   orgId,
+  selectedTerm = "all",
   isEditing = false,
 }: {
   orgId: string;
+  selectedTerm?: string;
   isEditing?: boolean;
 } = $props();
 
-const dashboardQuery = createQuery(() => ({
-  queryKey: [...queryKeys.org.dashboard(orgId), "metrics-overview"],
-  queryFn: () => api.getDashboard(),
-  enabled: !!orgId,
-  staleTime: 60_000,
-}));
+const accessQuery = createDashboardAccessQuery(
+  () => orgId,
+  () => authStore.userId,
+);
+
+const dashboardQuery = createQuery(() => {
+  const branch = dashboardBranch(
+    accessQuery.data,
+    effectiveContext.activeOrgUnitId,
+  );
+  const periodId =
+    selectedTerm !== "all"
+      ? selectedTerm
+      : effectiveContext.currentPeriodId || undefined;
+  return {
+    queryKey: [
+      ...queryKeys.org.dashboard(orgId),
+      authStore.userId,
+      branch ?? null,
+      periodId ?? null,
+      "metrics-overview",
+    ],
+    queryFn: () => api.getDashboard(branch, periodId),
+    enabled: !!orgId && !!authStore.userId && accessQuery.isSuccess,
+    staleTime: 30_000,
+  };
+});
 
 const stats = $derived(dashboardQuery.data);
 const currency = $derived(orgContext.baseCurrency);

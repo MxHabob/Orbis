@@ -425,5 +425,10 @@
   "academics_results_certificates_zip_by_section": "ملف شهادات لكل شعبة (ZIP)",
   "export_filename_teacher_grade_sheet": "كشف_المعلم",
   "export_filename_teacher_grade_sheets": "كشوف_المعلمين",
-  "export_filename_attendance_register": "كشف_التحضير"
+  "export_filename_attendance_register": "كشف_التحضير",
+  "academics_overview_intelligence_title": "معدلات الذكاء والأداء الأكاديمي",
+  "academics_overview_intelligence_excellence": "نسبة التفوق",
+  "academics_overview_intelligence_at_risk": "بحاجة لمتابعة",
+  "academics_overview_intelligence_behavior_health": "مؤشر السلوك",
+  "academics_overview_intelligence_records_count": "سجل"
 }

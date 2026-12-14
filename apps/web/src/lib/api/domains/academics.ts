@@ -239,6 +239,7 @@ import type {
   PromoteCohortInput,
   StudentCertificateReportCard,
   SecretGradeEntryDto,
+  AcademicIntelligenceDto,
 } from "../types";
 
 export function createAcademicsApi(transport: ApiTransport) {
@@ -470,6 +471,59 @@ export function createAcademicsApi(transport: ApiTransport) {
         sdk_listSections({ client: transport.client }),
       );
       return res ?? [];
+    },
+
+    async getAcademicIntelligence(params?: {
+      period_id?: string;
+      section_id?: string;
+    }): Promise<AcademicIntelligenceDto> {
+      const res = await transport.call(
+        transport.client.get<{ 200: AcademicIntelligenceDto }>({
+          url: "/api/v1/academics/intelligence",
+          query: params,
+        }) as unknown as Promise<{
+          data?: AcademicIntelligenceDto;
+          error?: unknown;
+        }>,
+      );
+      return (
+        res ?? {
+          period_id: params?.period_id ?? null,
+          section_id: params?.section_id ?? null,
+          passing_threshold: 50,
+          excellence_threshold: 85,
+          graded_records_count: 0,
+          graded_students_count: 0,
+          average_score: null,
+          pass_rate: null,
+          excellence_rate: null,
+          at_risk_students_count: 0,
+          grade_distribution: {
+            a_plus: 0,
+            a: 0,
+            b_plus: 0,
+            b: 0,
+            c_plus: 0,
+            c: 0,
+            d_plus: 0,
+            d: 0,
+            f: 0,
+          },
+          gender_distribution: {
+            male: 0,
+            female: 0,
+            other: 0,
+          },
+          attendance_records_count: 0,
+          attendance_rate: null,
+          attendance_trend: [],
+          behavior_records_count: 0,
+          behavior_positive_count: 0,
+          behavior_negative_count: 0,
+          behavior_health_rate: null,
+          behavior_net_points: 0,
+        }
+      );
     },
 
     async getSectionsSummary(periodId?: string): Promise<SectionsSummaryDto> {
