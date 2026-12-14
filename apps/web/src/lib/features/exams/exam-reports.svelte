@@ -118,15 +118,19 @@ const examSessionsQuery = createExamSessionsQuery(() => activePeriodId);
 const examSessions = $derived<ExamSessionDto[]>(examSessionsQuery.data ?? []);
 const schedulesQuery = createExamSubjectsQuery(() => selectedSessionId);
 const schedules = $derived(schedulesQuery.data ?? []);
+async function loadOfferingLabels(periodId: string) {
+  const [direct, subjects] = await Promise.all([
+    api.listSectionSubjects(undefined, periodId || undefined),
+    api.listSubjects(),
+  ]);
+  const offerings =
+    direct.length > 0 ? direct : await api.listSectionSubjects();
+  return { offerings, subjects };
+}
+
 const offeringLabelsQuery = createQuery(() => ({
   queryKey: ["exam-report-offering-labels", orgId, activePeriodId],
-  queryFn: async () => {
-    const [offerings, subjects] = await Promise.all([
-      api.listSectionSubjects(undefined, activePeriodId),
-      api.listSubjects(),
-    ]);
-    return { offerings, subjects };
-  },
+  queryFn: () => loadOfferingLabels(activePeriodId),
   enabled: Boolean(orgId && activePeriodId && selectedSessionId),
   staleTime: 5 * 60 * 1000,
 }));
@@ -291,18 +295,11 @@ async function handlePrintTemplate() {
     ? ({ kind: "section", section_id: selectedSectionId } as const)
     : ({ kind: "organization" } as const);
 
-  const labelsData =
-    offeringLabelsQuery.data ??
+  const labelsData = offeringLabelsQuery.data ??
     (activePeriodId
       ? await queryClient.ensureQueryData({
           queryKey: ["exam-report-offering-labels", orgId, activePeriodId],
-          queryFn: async () => {
-            const [offerings, subjects] = await Promise.all([
-              api.listSectionSubjects(undefined, activePeriodId),
-              api.listSubjects(),
-            ]);
-            return { offerings, subjects };
-          },
+          queryFn: () => loadOfferingLabels(activePeriodId),
           staleTime: 5 * 60 * 1000,
         })
       : undefined) ?? { offerings: [], subjects: [] };
@@ -346,10 +343,7 @@ async function handlePrintTemplate() {
     }
   }
 
-  const offeringsByTeacher = new Map<
-    string,
-    typeof labelsData.offerings
-  >();
+  const offeringsByTeacher = new Map<string, typeof labelsData.offerings>();
   for (const offering of labelsData.offerings) {
     if (!offering.instructor_id) continue;
     const list = offeringsByTeacher.get(offering.instructor_id) ?? [];

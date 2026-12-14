@@ -275,5 +275,6 @@
   "exams_draft_discard": "تجاهل المسودة",
   "exams_draft_approve": "اعتماد الجدول",
   "exams_settings_week_starts_on": "بداية الأسبوع الدراسي",
-  "exams_settings_working_days": "أيام العمل الأسبوعية (تُستبعد غيرها كإجازة)"
+  "exams_settings_working_days": "أيام العمل الأسبوعية (تُستبعد غيرها كإجازة)",
+  "exams_committees_allow_overflow": "تجاوز سعة القاعة وتوزيع جميع الطلاب بالتساوي على اللجان المفعّلة"
 }

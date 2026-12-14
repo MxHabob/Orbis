@@ -39,6 +39,7 @@ use orbis_domain::errors::{DomainError, PeriodOverrideTarget};
 use orbis_domain::iam::permission::Permission;
 use orbis_domain::queries::filters::{AttendanceFilter, GradeFilter, PaginatedList};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -4931,11 +4932,19 @@ impl AssessmentService {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .filter(|card| card.status != AcademicStatus::Incomplete)
-                .map(|c| (c.student_id, c.overall_percentage))
+                .map(|c| {
+                    let score = if c.max_possible_score > Decimal::ZERO {
+                        (c.total_score / c.max_possible_score) * Decimal::from(100)
+                    } else {
+                        c.overall_percentage
+                    };
+                    (c.student_id, score)
+                })
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                AcademicCalculationEngine::compute_rankings(&scores, policy.tie_policy)
                     .into_iter()
+                    .filter_map(|(id, r)| r.round().to_u32().map(|v| (id, v)))
                     .collect()
             } else {
                 HashMap::new()
@@ -5356,11 +5365,19 @@ impl AssessmentService {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .filter(|card| card.status != AcademicStatus::Incomplete)
-                .map(|c| (c.student_id, c.overall_percentage))
+                .map(|c| {
+                    let score = if c.max_possible_score > Decimal::ZERO {
+                        (c.total_score / c.max_possible_score) * Decimal::from(100)
+                    } else {
+                        c.overall_percentage
+                    };
+                    (c.student_id, score)
+                })
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                AcademicCalculationEngine::compute_rankings(&scores, policy.tie_policy)
                     .into_iter()
+                    .filter_map(|(id, r)| r.round().to_u32().map(|v| (id, v)))
                     .collect()
             } else {
                 HashMap::new()
@@ -5786,11 +5803,19 @@ impl AssessmentService {
             let scores: Vec<(Uuid, Decimal)> = cards
                 .iter()
                 .filter(|card| card.status != AcademicStatus::Incomplete)
-                .map(|c| (c.student_id, c.overall_percentage))
+                .map(|c| {
+                    let score = if c.max_possible_score > Decimal::ZERO {
+                        (c.total_score / c.max_possible_score) * Decimal::from(100)
+                    } else {
+                        c.overall_percentage
+                    };
+                    (c.student_id, score)
+                })
                 .collect();
             let rank_map: HashMap<Uuid, u32> = if policy.ranking_enabled {
-                AcademicCalculationEngine::compute_rankings_legacy(&scores, policy.tie_policy)?
+                AcademicCalculationEngine::compute_rankings(&scores, policy.tie_policy)
                     .into_iter()
+                    .filter_map(|(id, r)| r.round().to_u32().map(|v| (id, v)))
                     .collect()
             } else {
                 HashMap::new()

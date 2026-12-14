@@ -92,7 +92,15 @@ let rules = $state<
 let previewResult = $state<CommitteeDistributionPreviewDto | null>(null);
 
 const committees = $derived<CommitteeDto[]>(committeesQuery.data ?? []);
+const totalCommitteeCapacity = $derived(
+  committees.length > 0
+    ? committees.reduce((sum, c) => sum + (c.capacity || 0), 0)
+    : roomRows
+        .filter((r) => r.is_exam_hall)
+        .reduce((sum, r) => sum + (r.capacity || 0), 0),
+);
 const activeHalls = $derived(roomRows.filter((r) => r.is_exam_hall));
+let allowCapacityOverride = $state(false);
 
 function modeLabel(mode: string): string {
   if (mode === "independent_per_section")
@@ -137,7 +145,8 @@ function buildPayload() {
   }));
   return {
     exam_session_id: session.id,
-    auto_create_committees: true,
+    auto_create_committees: committees.length === 0 && activeHalls.length === 0,
+    allow_capacity_override: allowCapacityOverride,
     start_committee_number: Number(startCommitteeNumber) || 1,
     rules: parsedRules,
   };
@@ -231,7 +240,7 @@ async function handleDistribute() {
         })}
       </Button>
       <Badge variant="secondary">
-        {committees.length} {m.exams_committees_count_unit()}
+        {committees.length || activeHalls.length} {m.exams_committees_count_unit()} ({totalCommitteeCapacity})
       </Badge>
     </div>
   </div>
@@ -314,25 +323,26 @@ async function handleDistribute() {
                 </SelectContent>
               </Select>
             </div>
-            <div class="md:col-span-2">
-              <Input
-                type="number"
-                min={1}
-                class="h-8"
-                placeholder={m.exams_committees_capacity_placeholder()}
-                bind:value={rule.max_capacity}
-              />
-            </div>
-            <div class="md:col-span-1">
-              <Input
-                type="number"
-                min={1}
-                max={6}
-                disabled={rule.mode !== "mixed_groups"}
-                class="h-8"
-                bind:value={rule.max_groups_per_committee}
-              />
-            </div>
+            {#if rule.mode === "mixed_groups"}
+              <div class="md:col-span-2">
+                <Input
+                  type="number"
+                  min={1}
+                  class="h-8"
+                  placeholder={m.exams_committees_capacity_placeholder()}
+                  bind:value={rule.max_capacity}
+                />
+              </div>
+              <div class="md:col-span-1">
+                <Input
+                  type="number"
+                  min={1}
+                  max={6}
+                  class="h-8"
+                  bind:value={rule.max_groups_per_committee}
+                />
+              </div>
+            {/if}
             <div class="md:col-span-1 flex justify-end">
               <Button
                 type="button"
@@ -364,6 +374,11 @@ async function handleDistribute() {
         </div>
       {/each}
     </div>
+
+    <label class="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-xs">
+      <span class="font-medium text-foreground">{m.exams_committees_allow_overflow()}</span>
+      <Switch bind:checked={allowCapacityOverride} disabled={!canEdit} />
+    </label>
 
     <div class="flex flex-wrap items-center gap-2 pt-1">
       <Button

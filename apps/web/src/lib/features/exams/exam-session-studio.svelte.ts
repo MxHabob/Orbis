@@ -410,6 +410,9 @@ export function createExamSessionStudioState(
     seating.map((item, idx) => {
       const st = studentMap.get(item.student_id);
       const room = item.room_id ? roomMap.get(item.room_id) : undefined;
+      const section = item.section_id
+        ? sectionMap.get(item.section_id)
+        : undefined;
       const fullNameAr = st?.full_name_ar || st?.name_ar;
       return {
         id: item.id,
@@ -420,6 +423,7 @@ export function createExamSessionStudioState(
             ? fullNameAr || st.full_name
             : st.full_name
           : item.student_id,
+        section: displayName(section),
         room: displayName(room),
       };
     }),
@@ -490,10 +494,6 @@ export function createExamSessionStudioState(
   async function generateSeating(options: {
     prefix: string;
     startNumber: number;
-    roomIds: string[];
-    distMode: SeatingDistributionMode;
-    batchSize: number;
-    fillMode: SeatingFillMode;
     numberingMode?: "global_sequential" | "per_grade_sequential";
     excludeLevels?: string[];
   }) {

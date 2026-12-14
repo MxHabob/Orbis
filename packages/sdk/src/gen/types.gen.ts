@@ -1626,6 +1626,7 @@ export type DiscountTemplateDto = {
 };
 
 export type DistributeCommitteesRequest = {
+  allow_capacity_override?: boolean | null;
   auto_create_committees?: boolean | null;
   exam_schedule_id?: string | null;
   exam_session_id: string;

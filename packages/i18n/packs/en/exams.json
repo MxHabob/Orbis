@@ -275,5 +275,6 @@
   "exams_draft_discard": "Discard Draft",
   "exams_draft_approve": "Approve Schedule",
   "exams_settings_week_starts_on": "Academic Week Starts On",
-  "exams_settings_working_days": "Working Days (Unselected = Weekend)"
+  "exams_settings_working_days": "Working Days (Unselected = Weekend)",
+  "exams_committees_allow_overflow": "Override hall capacity and distribute all candidates evenly across active committees"
 }

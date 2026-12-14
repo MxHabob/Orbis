@@ -52,6 +52,27 @@ const VALID_TABS: ControlStudioTab[] = [
 const initialTabParam = page.url.searchParams.get(
   "tab",
 ) as ControlStudioTab | null;
+const scheduledSectionIds = $derived.by(() => {
+  const ssMap = new Map(
+    studio.sectionSubjects.map((ss) => [ss.id, ss.section_id]),
+  );
+  const ids = new Set<string>();
+  for (const sch of studio.schedules) {
+    if (sch.section_id) ids.add(sch.section_id);
+    else if (sch.section_subject_id) {
+      const secId = ssMap.get(sch.section_subject_id);
+      if (secId) ids.add(secId);
+    }
+  }
+  return ids;
+});
+
+const committeeSections = $derived(
+  scheduledSectionIds.size > 0
+    ? studio.sections.filter((sec) => scheduledSectionIds.has(sec.id))
+    : studio.sections,
+);
+
 let activeTab = $state<ControlStudioTab>(
   initialTabParam && VALID_TABS.includes(initialTabParam)
     ? initialTabParam
@@ -202,7 +223,7 @@ const statusActions = $derived(
         <div class="min-h-0 flex-1 overflow-y-auto">
           <ExamCommitteesPanel
             {session}
-            sections={studio.sections}
+            sections={committeeSections}
             roomRows={studio.allRoomRows}
             canManageRooms={studio.canManageRooms}
             togglingRoomIds={studio.togglingRoomIds}

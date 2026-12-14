@@ -234,6 +234,8 @@ pub struct CommitteeDistributionConfig {
     pub exclude_section_ids: Vec<Uuid>,
     #[serde(default)]
     pub exclude_levels: Vec<String>,
+    #[serde(default)]
+    pub allow_capacity_override: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -848,6 +850,31 @@ impl ControlService {
     ) -> Result<Vec<CandidateRecord>, DomainError> {
         let periods = self.period_repo.find_by_org(ctx.tenant_id).await?;
         let period_chain = collect_period_chain(&periods, session.period_id);
+        let exam_schedules = self.exam_schedule_repo.find_by_session(session.id).await?;
+        let mut scheduled_section_ids: HashSet<Uuid> = exam_schedules
+            .iter()
+            .filter_map(|sch| sch.section_id)
+            .collect();
+        let missing_ss_ids: Vec<Uuid> = exam_schedules
+            .iter()
+            .filter(|sch| sch.section_id.is_none())
+            .filter_map(|sch| sch.section_subject_id)
+            .collect();
+        if !missing_ss_ids.is_empty() {
+            let mut ss_section_map: HashMap<Uuid, Uuid> = HashMap::new();
+            for pid in &period_chain {
+                for ss in self.section_subject_repo.find_by_period(*pid).await? {
+                    ss_section_map.insert(ss.id, ss.section_id);
+                }
+            }
+            for ssid in missing_ss_ids {
+                if let Some(sec_id) = ss_section_map.get(&ssid).copied() {
+                    scheduled_section_ids.insert(sec_id);
+                } else if let Some(ss) = self.section_subject_repo.find_by_id(ssid).await? {
+                    scheduled_section_ids.insert(ss.section_id);
+                }
+            }
+        }
         let students = self.student_repo.find_by_org(ctx.tenant_id).await?;
         let student_ids: Vec<Uuid> = students.iter().map(|s| s.id).collect();
         let enrollments = self
@@ -870,6 +897,12 @@ impl ControlService {
         let mut best_enrollment: HashMap<Uuid, Enrollment> = HashMap::new();
         for e in enrollments {
             if e.org_id != ctx.tenant_id || !matches!(e.status, EnrollmentStatus::Active) {
+                continue;
+            }
+            if !scheduled_section_ids.is_empty()
+                && e.section_id
+                    .is_none_or(|sid| !scheduled_section_ids.contains(&sid))
+            {
                 continue;
             }
             let Some(&rank) = period_rank.get(&e.period_id) else {
@@ -1031,24 +1064,49 @@ impl ControlService {
                 .await?;
         }
 
+        let assignments = self
+            .committee_assignment_repo
+            .find_by_session(session_id)
+            .await?;
+        let committees = self.committee_repo.find_by_session(session_id).await?;
+        let comm_room_map: HashMap<Uuid, Option<Uuid>> =
+            committees.iter().map(|c| (c.id, c.room_id)).collect();
+        let student_comm_map: HashMap<Uuid, (Uuid, Option<Uuid>)> = assignments
+            .iter()
+            .filter(|a| a.exam_schedule_id.is_none())
+            .chain(assignments.iter().filter(|a| a.exam_schedule_id.is_some()))
+            .fold(HashMap::new(), |mut acc, a| {
+                acc.entry(a.student_id).or_insert((
+                    a.committee_id,
+                    comm_room_map.get(&a.committee_id).copied().flatten(),
+                ));
+                acc
+            });
+
         let to_insert: Vec<SeatingNumber> = plan
             .items
             .into_iter()
             .filter(|item| item.status == "new" || config.conflict_mode == "regenerate_all")
-            .map(|item| SeatingNumber {
-                id: Uuid::new_v4(),
-                exam_session_id: session_id,
-                student_id: item.student_id,
-                seating_number: item.seating_number,
-                room_id: None,
-                org_id: Some(ctx.tenant_id),
-                committee_id: None,
-                grade_level_id: None,
-                section_id: item.section_id,
-                sort_order: item.sort_order,
-                is_locked: false,
-                created_at: now,
-                updated_at: now,
+            .map(|item| {
+                let (committee_id, room_id) = student_comm_map
+                    .get(&item.student_id)
+                    .map(|(cid, rid)| (Some(*cid), *rid))
+                    .unwrap_or((None, None));
+                SeatingNumber {
+                    id: Uuid::new_v4(),
+                    exam_session_id: session_id,
+                    student_id: item.student_id,
+                    seating_number: item.seating_number,
+                    room_id,
+                    org_id: Some(ctx.tenant_id),
+                    committee_id,
+                    grade_level_id: None,
+                    section_id: item.section_id,
+                    sort_order: item.sort_order,
+                    is_locked: false,
+                    created_at: now,
+                    updated_at: now,
+                }
             })
             .collect();
 
@@ -1070,6 +1128,37 @@ impl ControlService {
             .await?;
         self.get_session(ctx, session_id).await?;
         let mut list = self.seating_number_repo.find_by_session(session_id).await?;
+        if list
+            .iter()
+            .any(|s| s.committee_id.is_none() || s.room_id.is_none())
+        {
+            let assignments = self
+                .committee_assignment_repo
+                .find_by_session(session_id)
+                .await?;
+            if !assignments.is_empty() {
+                let committees = self.committee_repo.find_by_session(session_id).await?;
+                let comm_room_map: HashMap<Uuid, Option<Uuid>> =
+                    committees.iter().map(|c| (c.id, c.room_id)).collect();
+                let mut student_comm_map: HashMap<Uuid, (Uuid, Option<Uuid>)> = HashMap::new();
+                for a in assignments {
+                    student_comm_map.entry(a.student_id).or_insert((
+                        a.committee_id,
+                        comm_room_map.get(&a.committee_id).copied().flatten(),
+                    ));
+                }
+                for s in &mut list {
+                    if let Some((cid, rid)) = student_comm_map.get(&s.student_id) {
+                        if s.committee_id.is_none() {
+                            s.committee_id = Some(*cid);
+                        }
+                        if s.room_id.is_none() {
+                            s.room_id = *rid;
+                        }
+                    }
+                }
+            }
+        }
         list.sort_by_key(|s| s.sort_order);
         Ok(list)
     }
@@ -1367,6 +1456,54 @@ impl ControlService {
         self.committee_repo.delete(ctx, &committee).await
     }
 
+    async fn resolve_committees_for_distribution(
+        &self,
+        ctx: &RequestContext,
+        session: &ExamSession,
+    ) -> Result<(Vec<ExamCommittee>, Vec<ExamCommittee>), DomainError> {
+        let existing = self.committee_repo.find_by_session(session.id).await?;
+        if !existing.is_empty() {
+            return Ok((existing, Vec::new()));
+        }
+        let mut halls: Vec<_> = self
+            .room_repo
+            .find_by_org(ctx.tenant_id)
+            .await?
+            .into_iter()
+            .filter(|r| r.is_exam_hall)
+            .collect();
+        halls.sort_by(|a, b| a.name.cmp(&b.name));
+        if halls.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let now = Utc::now();
+        let created: Vec<ExamCommittee> = halls
+            .into_iter()
+            .enumerate()
+            .map(|(idx, hall)| {
+                let num = (idx + 1) as i32;
+                ExamCommittee {
+                    id: Uuid::new_v4(),
+                    org_id: session.org_id,
+                    exam_session_id: session.id,
+                    room_id: Some(hall.id),
+                    code: num.to_string(),
+                    name: hall.name.clone(),
+                    name_ar: hall.name_ar.clone().or_else(|| Some(hall.name)),
+                    location: None,
+                    capacity: hall.capacity.max(1),
+                    committee_type: "independent".to_string(),
+                    rule_group: None,
+                    sort_order: num,
+                    notes: None,
+                    created_at: now,
+                    updated_at: now,
+                }
+            })
+            .collect();
+        Ok((created.clone(), created))
+    }
+
     pub async fn preview_committee_distribution(
         &self,
         ctx: &RequestContext,
@@ -1378,7 +1515,9 @@ impl ControlService {
             .await?;
         let session = self.get_session(ctx, session_id).await?;
         let candidates = self.resolve_candidates(ctx, &session).await?;
-        let committees = self.committee_repo.find_by_session(session_id).await?;
+        let (committees, _) = self
+            .resolve_committees_for_distribution(ctx, &session)
+            .await?;
         let existing_assignments = self
             .committee_assignment_repo
             .find_by_session(session_id)
@@ -1404,19 +1543,24 @@ impl ControlService {
             .await?;
         let session = self.get_session(ctx, session_id).await?;
         let candidates = self.resolve_candidates(ctx, &session).await?;
-        let existing_committees = self.committee_repo.find_by_session(session_id).await?;
+        let (existing_committees, hall_committees) = self
+            .resolve_committees_for_distribution(ctx, &session)
+            .await?;
         let existing_assignments = self
             .committee_assignment_repo
             .find_by_session(session_id)
             .await?;
 
-        let (preview, new_committees, new_assignments) = compute_committee_distribution(
+        let (preview, mut new_committees, new_assignments) = compute_committee_distribution(
             &session,
             &candidates,
             &existing_committees,
             &existing_assignments,
             config,
         );
+        if !hall_committees.is_empty() && new_committees.is_empty() {
+            new_committees = hall_committees;
+        }
 
         for committee in &new_committees {
             self.committee_repo.save(ctx, committee).await?;
@@ -1424,6 +1568,35 @@ impl ControlService {
         self.committee_assignment_repo
             .replace_session_assignments(ctx, session_id, config.exam_schedule_id, &new_assignments)
             .await?;
+
+        if config.exam_schedule_id.is_none() && !new_assignments.is_empty() {
+            let mut seatings = self.seating_number_repo.find_by_session(session_id).await?;
+            if !seatings.is_empty() {
+                let all_committees = self.committee_repo.find_by_session(session_id).await?;
+                let comm_room_map: HashMap<Uuid, Option<Uuid>> =
+                    all_committees.iter().map(|c| (c.id, c.room_id)).collect();
+                let assign_map: HashMap<Uuid, (Uuid, Option<Uuid>)> = new_assignments
+                    .iter()
+                    .map(|a| {
+                        (
+                            a.student_id,
+                            (
+                                a.committee_id,
+                                comm_room_map.get(&a.committee_id).copied().flatten(),
+                            ),
+                        )
+                    })
+                    .collect();
+                for s in &mut seatings {
+                    if let Some((cid, rid)) = assign_map.get(&s.student_id) {
+                        s.committee_id = Some(*cid);
+                        s.room_id = *rid;
+                        s.updated_at = Utc::now();
+                        self.seating_number_repo.save(ctx, s).await?;
+                    }
+                }
+            }
+        }
 
         Ok(preview)
     }
@@ -2397,96 +2570,365 @@ pub fn compute_committee_distribution(
     let mut used_student_ids: HashSet<Uuid> = pinned_students;
     let mut committee_summaries: Vec<CommitteePreviewSummary> = Vec::new();
 
-    for rule in &rules {
-        let lvl_set: HashSet<String> = rule
-            .levels
-            .iter()
-            .map(|s| s.trim().to_lowercase())
-            .collect();
-        let sec_set: HashSet<Uuid> = rule.section_ids.iter().copied().collect();
+    if !existing_committees.is_empty() {
+        let mut sorted_committees = existing_committees.to_vec();
+        sorted_committees.sort_by(|a, b| a.sort_order.cmp(&b.sort_order).then(a.code.cmp(&b.code)));
+        let mut used_committee_ids: HashSet<Uuid> = HashSet::new();
 
-        let rule_candidates: Vec<&CandidateRecord> = unassigned_pool
+        // 1. Assign independent rules first: each matched grade/section gets one whole committee without splitting.
+        for rule in &rules {
+            if rule.mode == "mixed_groups" {
+                continue;
+            }
+            let lvl_set: HashSet<String> = rule
+                .levels
+                .iter()
+                .map(|s| s.trim().to_lowercase())
+                .collect();
+            let sec_set: HashSet<Uuid> = rule.section_ids.iter().copied().collect();
+            if lvl_set.is_empty() && sec_set.is_empty() {
+                continue;
+            }
+
+            let mut groups: BTreeMap<String, Vec<&CandidateRecord>> = BTreeMap::new();
+            for c in &unassigned_pool {
+                if used_student_ids.contains(&c.student.id) {
+                    continue;
+                }
+                let lvl_ok =
+                    !lvl_set.is_empty() && lvl_set.contains(&c.level_label.trim().to_lowercase());
+                let sec_ok = !sec_set.is_empty()
+                    && c.enrollment
+                        .section_id
+                        .is_some_and(|sid| sec_set.contains(&sid));
+                if !(lvl_ok || sec_ok) {
+                    continue;
+                }
+                let key = if rule.mode == "independent_per_section" {
+                    c.section_name.clone()
+                } else {
+                    c.level_label.clone()
+                };
+                groups.entry(key).or_default().push(c);
+            }
+
+            for (group_label, group_students) in groups {
+                let Some(committee) = sorted_committees
+                    .iter()
+                    .find(|c| !used_committee_ids.contains(&c.id))
+                else {
+                    warnings.push(format!(
+                        "لا توجد لجان متبقية لتخصيص لجنة مستقلة لـ {group_label} ({} طالب).",
+                        group_students.len()
+                    ));
+                    continue;
+                };
+                used_committee_ids.insert(committee.id);
+                let pinned_in_comm = pinned
+                    .iter()
+                    .filter(|a| a.committee_id == committee.id)
+                    .count();
+                for (idx, c) in group_students.iter().enumerate() {
+                    used_student_ids.insert(c.student.id);
+                    new_assignments.push(ExamCommitteeAssignment {
+                        id: Uuid::new_v4(),
+                        org_id: session.org_id,
+                        exam_session_id: session.id,
+                        committee_id: committee.id,
+                        exam_schedule_id: config.exam_schedule_id,
+                        student_id: c.student.id,
+                        grade_level_id: None,
+                        section_id: c.enrollment.section_id,
+                        subgroup_label: Some(group_label.clone()),
+                        seat_position: (pinned_in_comm + idx + 1) as i32,
+                        is_pinned: false,
+                        created_at: now,
+                        updated_at: now,
+                    });
+                }
+                committee_summaries.push(CommitteePreviewSummary {
+                    committee_code: committee.code.clone(),
+                    committee_name: committee.name.clone(),
+                    committee_name_ar: committee.name_ar.clone(),
+                    committee_type: "independent".to_string(),
+                    capacity: committee.capacity,
+                    assigned_count: pinned_in_comm + group_students.len(),
+                    subgroups: vec![CommitteeSubgroupCount {
+                        label: group_label,
+                        count: group_students.len(),
+                    }],
+                });
+            }
+        }
+
+        // 2. Distribute remaining students matching mixed rules (or all remaining if no explicit rule targets exist).
+        let has_explicit_targets = rules
+            .iter()
+            .any(|r| !r.levels.is_empty() || !r.section_ids.is_empty());
+        let mixed_rules: Vec<&CommitteeDistributionRule> =
+            rules.iter().filter(|r| r.mode == "mixed_groups").collect();
+        let remaining_pool: Vec<&CandidateRecord> = unassigned_pool
             .iter()
             .copied()
             .filter(|c| !used_student_ids.contains(&c.student.id))
             .filter(|c| {
-                let lvl_ok =
-                    lvl_set.is_empty() || lvl_set.contains(&c.level_label.trim().to_lowercase());
-                let sec_ok = sec_set.is_empty()
-                    || c.enrollment
-                        .section_id
-                        .is_some_and(|sid| sec_set.contains(&sid));
-                lvl_ok && sec_ok
+                if !has_explicit_targets {
+                    return true;
+                }
+                mixed_rules.iter().any(|rule| {
+                    if rule.levels.is_empty() && rule.section_ids.is_empty() {
+                        return true;
+                    }
+                    let lvl_ok = !rule.levels.is_empty()
+                        && rule
+                            .levels
+                            .iter()
+                            .any(|l| l.trim().eq_ignore_ascii_case(c.level_label.trim()));
+                    let sec_ok = !rule.section_ids.is_empty()
+                        && c.enrollment
+                            .section_id
+                            .is_some_and(|sid| rule.section_ids.contains(&sid));
+                    lvl_ok || sec_ok
+                })
             })
             .collect();
+        let remaining_committees_list: Vec<&ExamCommittee> = sorted_committees
+            .iter()
+            .filter(|c| !used_committee_ids.contains(&c.id))
+            .collect();
 
-        if rule_candidates.is_empty() {
-            continue;
+        let total_capacity: usize = remaining_committees_list
+            .iter()
+            .map(|c| c.capacity.max(1) as usize)
+            .sum();
+        let pool_len = remaining_pool.len();
+        let committee_count = remaining_committees_list.len().max(1);
+        let recommended_per_committee = pool_len.div_ceil(committee_count);
+        let mut cursor = 0usize;
+
+        if pool_len > total_capacity && !config.allow_capacity_override {
+            warnings.push(format!(
+                "السعة الإجمالية للجان المتبقية ({total_capacity} مقعداً في {committee_count} لجنة) أقل من عدد الطلاب المتبقين ({pool_len} طالباً) — يلزم تقريباً {recommended_per_committee} مقعداً لكل لجنة أو تفعيل تجاوز السعة."
+            ));
         }
 
-        // Group candidates by level or section
-        let mut groups: BTreeMap<String, Vec<&CandidateRecord>> = BTreeMap::new();
-        for c in &rule_candidates {
-            let key = if rule.mode == "independent_per_section" {
-                c.section_name.clone()
+        let mut remaining_students = pool_len;
+        let mut remaining_committees = remaining_committees_list.len();
+
+        for committee in remaining_committees_list {
+            let cap = committee.capacity.max(1) as usize;
+            let pinned_in_comm = pinned
+                .iter()
+                .filter(|a| a.committee_id == committee.id)
+                .count();
+            let available = cap.saturating_sub(pinned_in_comm);
+            let fair_share = if remaining_committees > 0 {
+                remaining_students.div_ceil(remaining_committees)
             } else {
-                c.level_label.clone()
+                0
             };
-            groups.entry(key).or_default().push(c);
+            let take = if config.allow_capacity_override {
+                fair_share.min(pool_len.saturating_sub(cursor))
+            } else {
+                available
+                    .min(fair_share)
+                    .min(pool_len.saturating_sub(cursor))
+            };
+            remaining_committees = remaining_committees.saturating_sub(1);
+            remaining_students = remaining_students.saturating_sub(take);
+
+            let slice = &remaining_pool[cursor..cursor + take];
+            cursor += take;
+
+            let mut subgroup_counts_map: BTreeMap<String, usize> = BTreeMap::new();
+            for (idx, c) in slice.iter().enumerate() {
+                used_student_ids.insert(c.student.id);
+                *subgroup_counts_map
+                    .entry(c.level_label.clone())
+                    .or_insert(0) += 1;
+                new_assignments.push(ExamCommitteeAssignment {
+                    id: Uuid::new_v4(),
+                    org_id: session.org_id,
+                    exam_session_id: session.id,
+                    committee_id: committee.id,
+                    exam_schedule_id: config.exam_schedule_id,
+                    student_id: c.student.id,
+                    grade_level_id: None,
+                    section_id: c.enrollment.section_id,
+                    subgroup_label: Some(c.level_label.clone()),
+                    seat_position: (pinned_in_comm + idx + 1) as i32,
+                    is_pinned: false,
+                    created_at: now,
+                    updated_at: now,
+                });
+            }
+
+            let subgroup_counts = subgroup_counts_map
+                .into_iter()
+                .map(|(label, count)| CommitteeSubgroupCount { label, count })
+                .collect();
+
+            committee_summaries.push(CommitteePreviewSummary {
+                committee_code: committee.code.clone(),
+                committee_name: committee.name.clone(),
+                committee_name_ar: committee.name_ar.clone(),
+                committee_type: committee.committee_type.clone(),
+                capacity: committee.capacity,
+                assigned_count: pinned_in_comm + slice.len(),
+                subgroups: subgroup_counts,
+            });
         }
+    } else {
+        for rule in &rules {
+            let lvl_set: HashSet<String> = rule
+                .levels
+                .iter()
+                .map(|s| s.trim().to_lowercase())
+                .collect();
+            let sec_set: HashSet<Uuid> = rule.section_ids.iter().copied().collect();
 
-        let cap = rule.max_capacity.max(1) as usize;
-        if rule.mode == "mixed_groups" {
-            let group_keys: Vec<String> = groups.keys().cloned().collect();
-            let chunk_size = rule.max_groups_per_committee.max(2);
-            for key_chunk in group_keys.chunks(chunk_size) {
-                let per_group_cap = (cap / key_chunk.len()).max(1);
-                let mut indices: HashMap<String, usize> =
-                    key_chunk.iter().map(|k| (k.clone(), 0usize)).collect();
+            let rule_candidates: Vec<&CandidateRecord> = unassigned_pool
+                .iter()
+                .copied()
+                .filter(|c| !used_student_ids.contains(&c.student.id))
+                .filter(|c| {
+                    let lvl_ok = lvl_set.is_empty()
+                        || lvl_set.contains(&c.level_label.trim().to_lowercase());
+                    let sec_ok = sec_set.is_empty()
+                        || c.enrollment
+                            .section_id
+                            .is_some_and(|sid| sec_set.contains(&sid));
+                    lvl_ok && sec_ok
+                })
+                .collect();
 
-                loop {
-                    let any_left = key_chunk.iter().any(|k| indices[k] < groups[k].len());
-                    if !any_left {
-                        break;
-                    }
-                    let code = next_num.to_string();
-                    let committee_id = Uuid::new_v4();
-                    let committee = ExamCommittee {
-                        id: committee_id,
-                        org_id: session.org_id,
-                        exam_session_id: session.id,
-                        room_id: None,
-                        code: code.clone(),
-                        name: format!("Committee {code}"),
-                        name_ar: Some(format!("اللجنة ( {code} )")),
-                        location: None,
-                        capacity: cap as i32,
-                        committee_type: "mixed".to_string(),
-                        rule_group: Some(rule.name.clone()),
-                        sort_order: next_num,
-                        notes: None,
-                        created_at: now,
-                        updated_at: now,
-                    };
-                    next_num += 1;
-                    new_committees.push(committee.clone());
+            if rule_candidates.is_empty() {
+                continue;
+            }
 
-                    let mut subgroup_counts = Vec::new();
-                    let mut total_in_committee = 0usize;
-                    let mut seat_pos = 1i32;
+            // Group candidates by level or section
+            let mut groups: BTreeMap<String, Vec<&CandidateRecord>> = BTreeMap::new();
+            for c in &rule_candidates {
+                let key = if rule.mode == "independent_per_section" {
+                    c.section_name.clone()
+                } else {
+                    c.level_label.clone()
+                };
+                groups.entry(key).or_default().push(c);
+            }
 
-                    for k in key_chunk {
-                        let start = indices[k];
-                        let end = (start + per_group_cap).min(groups[k].len());
-                        let slice = &groups[k][start..end];
-                        indices.insert(k.clone(), end);
-                        subgroup_counts.push(CommitteeSubgroupCount {
-                            label: k.clone(),
-                            count: slice.len(),
+            let cap = rule.max_capacity.max(1) as usize;
+            if rule.mode == "mixed_groups" {
+                let group_keys: Vec<String> = groups.keys().cloned().collect();
+                let chunk_size = rule.max_groups_per_committee.max(2);
+                for key_chunk in group_keys.chunks(chunk_size) {
+                    let per_group_cap = (cap / key_chunk.len()).max(1);
+                    let mut indices: HashMap<String, usize> =
+                        key_chunk.iter().map(|k| (k.clone(), 0usize)).collect();
+
+                    loop {
+                        let any_left = key_chunk.iter().any(|k| indices[k] < groups[k].len());
+                        if !any_left {
+                            break;
+                        }
+                        let code = next_num.to_string();
+                        let committee_id = Uuid::new_v4();
+                        let committee = ExamCommittee {
+                            id: committee_id,
+                            org_id: session.org_id,
+                            exam_session_id: session.id,
+                            room_id: None,
+                            code: code.clone(),
+                            name: format!("Committee {code}"),
+                            name_ar: Some(format!("اللجنة ( {code} )")),
+                            location: None,
+                            capacity: cap as i32,
+                            committee_type: "mixed".to_string(),
+                            rule_group: Some(rule.name.clone()),
+                            sort_order: next_num,
+                            notes: None,
+                            created_at: now,
+                            updated_at: now,
+                        };
+                        next_num += 1;
+                        new_committees.push(committee.clone());
+
+                        let mut subgroup_counts = Vec::new();
+                        let mut total_in_committee = 0usize;
+                        let mut seat_pos = 1i32;
+
+                        for k in key_chunk {
+                            let start = indices[k];
+                            let end = (start + per_group_cap).min(groups[k].len());
+                            let slice = &groups[k][start..end];
+                            indices.insert(k.clone(), end);
+                            subgroup_counts.push(CommitteeSubgroupCount {
+                                label: k.clone(),
+                                count: slice.len(),
+                            });
+                            for c in slice {
+                                used_student_ids.insert(c.student.id);
+                                total_in_committee += 1;
+                                new_assignments.push(ExamCommitteeAssignment {
+                                    id: Uuid::new_v4(),
+                                    org_id: session.org_id,
+                                    exam_session_id: session.id,
+                                    committee_id,
+                                    exam_schedule_id: config.exam_schedule_id,
+                                    student_id: c.student.id,
+                                    grade_level_id: None,
+                                    section_id: c.enrollment.section_id,
+                                    subgroup_label: Some(k.clone()),
+                                    seat_position: seat_pos,
+                                    is_pinned: false,
+                                    created_at: now,
+                                    updated_at: now,
+                                });
+                                seat_pos += 1;
+                            }
+                        }
+
+                        committee_summaries.push(CommitteePreviewSummary {
+                            committee_code: committee.code,
+                            committee_name: committee.name,
+                            committee_name_ar: committee.name_ar,
+                            committee_type: committee.committee_type,
+                            capacity: committee.capacity,
+                            assigned_count: total_in_committee,
+                            subgroups: subgroup_counts,
                         });
-                        for c in slice {
+                    }
+                }
+            } else {
+                // Independent committees per grade or per section: keep all students of each group together without splitting.
+                for (group_label, group_students) in groups {
+                    let group_cap = group_students.len().max(1);
+                    let chunk = &group_students[..];
+                    {
+                        let code = next_num.to_string();
+                        let committee_id = Uuid::new_v4();
+                        let committee = ExamCommittee {
+                            id: committee_id,
+                            org_id: session.org_id,
+                            exam_session_id: session.id,
+                            room_id: None,
+                            code: code.clone(),
+                            name: format!("Committee {code}"),
+                            name_ar: Some(format!("اللجنة ( {code} )")),
+                            location: None,
+                            capacity: group_cap as i32,
+                            committee_type: "independent".to_string(),
+                            rule_group: Some(rule.name.clone()),
+                            sort_order: next_num,
+                            notes: None,
+                            created_at: now,
+                            updated_at: now,
+                        };
+                        next_num += 1;
+                        new_committees.push(committee.clone());
+
+                        for (idx, c) in chunk.iter().enumerate() {
                             used_student_ids.insert(c.student.id);
-                            total_in_committee += 1;
                             new_assignments.push(ExamCommitteeAssignment {
                                 id: Uuid::new_v4(),
                                 org_id: session.org_id,
@@ -2496,84 +2938,27 @@ pub fn compute_committee_distribution(
                                 student_id: c.student.id,
                                 grade_level_id: None,
                                 section_id: c.enrollment.section_id,
-                                subgroup_label: Some(k.clone()),
-                                seat_position: seat_pos,
+                                subgroup_label: Some(group_label.clone()),
+                                seat_position: idx as i32 + 1,
                                 is_pinned: false,
                                 created_at: now,
                                 updated_at: now,
                             });
-                            seat_pos += 1;
                         }
-                    }
 
-                    committee_summaries.push(CommitteePreviewSummary {
-                        committee_code: committee.code,
-                        committee_name: committee.name,
-                        committee_name_ar: committee.name_ar,
-                        committee_type: committee.committee_type,
-                        capacity: committee.capacity,
-                        assigned_count: total_in_committee,
-                        subgroups: subgroup_counts,
-                    });
-                }
-            }
-        } else {
-            // Independent committees per grade or per section
-            for (group_label, group_students) in groups {
-                for chunk in group_students.chunks(cap) {
-                    let code = next_num.to_string();
-                    let committee_id = Uuid::new_v4();
-                    let committee = ExamCommittee {
-                        id: committee_id,
-                        org_id: session.org_id,
-                        exam_session_id: session.id,
-                        room_id: None,
-                        code: code.clone(),
-                        name: format!("Committee {code}"),
-                        name_ar: Some(format!("اللجنة ( {code} )")),
-                        location: None,
-                        capacity: cap as i32,
-                        committee_type: "independent".to_string(),
-                        rule_group: Some(rule.name.clone()),
-                        sort_order: next_num,
-                        notes: None,
-                        created_at: now,
-                        updated_at: now,
-                    };
-                    next_num += 1;
-                    new_committees.push(committee.clone());
-
-                    for (idx, c) in chunk.iter().enumerate() {
-                        used_student_ids.insert(c.student.id);
-                        new_assignments.push(ExamCommitteeAssignment {
-                            id: Uuid::new_v4(),
-                            org_id: session.org_id,
-                            exam_session_id: session.id,
-                            committee_id,
-                            exam_schedule_id: config.exam_schedule_id,
-                            student_id: c.student.id,
-                            grade_level_id: None,
-                            section_id: c.enrollment.section_id,
-                            subgroup_label: Some(group_label.clone()),
-                            seat_position: idx as i32 + 1,
-                            is_pinned: false,
-                            created_at: now,
-                            updated_at: now,
+                        committee_summaries.push(CommitteePreviewSummary {
+                            committee_code: committee.code,
+                            committee_name: committee.name,
+                            committee_name_ar: committee.name_ar,
+                            committee_type: committee.committee_type,
+                            capacity: committee.capacity,
+                            assigned_count: chunk.len(),
+                            subgroups: vec![CommitteeSubgroupCount {
+                                label: group_label.clone(),
+                                count: chunk.len(),
+                            }],
                         });
                     }
-
-                    committee_summaries.push(CommitteePreviewSummary {
-                        committee_code: committee.code,
-                        committee_name: committee.name,
-                        committee_name_ar: committee.name_ar,
-                        committee_type: committee.committee_type,
-                        capacity: committee.capacity,
-                        assigned_count: chunk.len(),
-                        subgroups: vec![CommitteeSubgroupCount {
-                            label: group_label.clone(),
-                            count: chunk.len(),
-                        }],
-                    });
                 }
             }
         }
@@ -2817,6 +3202,7 @@ mod tests {
             ],
             exclude_section_ids: vec![],
             exclude_levels: vec![],
+            allow_capacity_override: false,
         };
 
         let (preview, committees, assignments) =

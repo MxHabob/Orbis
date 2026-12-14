@@ -1662,23 +1662,36 @@ pub async fn batch_print(
                 .get_or_try_init(resolve_org)
                 .await
                 .map_err(|error| ApiError::internal(error.to_string()))?;
-            let provider = state
-                .report_provider_registry
-                .get_provider(&definition.data_provider_key)
-                .ok_or_else(|| {
-                    ApiError::bad_request(format!(
-                        "No data provider for key: {}",
-                        definition.data_provider_key
-                    ))
-                })?;
-            if !provider.supports_report_code(report_code) {
-                return Err(ApiError::bad_request(
-                    "This report is unavailable for tabular printing",
-                ));
-            }
+            let mut effective_report_code = report_code.to_owned();
+            let mut effective_provider_key = definition.data_provider_key.clone();
             if let Some(template) = explicit_template.as_ref() {
                 title = Some(template.name.clone());
                 document_json = Some(published_template_document(&state, template).await?);
+
+                use orbis_infra::models::report::{report_definition, report_template_binding};
+                use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+
+                if let Ok(Some(binding)) = report_template_binding::Entity::find()
+                    .filter(report_template_binding::Column::TemplateId.eq(template.id))
+                    .one(&state.db)
+                    .await
+                    && let Ok(Some(bound_def)) =
+                        report_definition::Entity::find_by_id(binding.report_definition_id)
+                            .one(&state.db)
+                            .await
+                    && bound_def.org_id == ctx.tenant_id
+                    && bound_def.is_active
+                    && bound_def.code != effective_report_code
+                {
+                    check_report_permissions(&state, &ctx, &bound_def.code).await?;
+                    effective_report_code = bound_def.code;
+                    effective_provider_key = bound_def.data_provider_key;
+                } else if template.document_type.eq_ignore_ascii_case("EXAM_CARD")
+                    && effective_provider_key != "exam.seating_plan"
+                {
+                    effective_report_code = "rep.exam.student-exam-card".to_owned();
+                    effective_provider_key = "exam.seating_plan".to_owned();
+                }
             } else {
                 let locale_key = if locale.is_rtl() { "ar" } else { "en" };
                 let binding = state
@@ -1698,6 +1711,19 @@ pub async fn batch_print(
                 validate_batch_template(&template, ctx.tenant_id)?;
                 title = Some(template.name.clone());
                 document_json = Some(published_template_document(&state, &template).await?);
+            }
+            let provider = state
+                .report_provider_registry
+                .get_provider(&effective_provider_key)
+                .ok_or_else(|| {
+                    ApiError::bad_request(format!(
+                        "No data provider for key: {effective_provider_key}"
+                    ))
+                })?;
+            if !provider.supports_report_code(&effective_report_code) {
+                return Err(ApiError::bad_request(
+                    "This report is unavailable for tabular printing",
+                ));
             }
             let is_tabular_template = document_json
                 .as_deref()

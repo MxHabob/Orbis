@@ -12643,6 +12643,7 @@
         "type": "object",
         "required": ["exam_session_id"],
         "properties": {
+          "allow_capacity_override": { "type": "boolean", "nullable": true },
           "auto_create_committees": { "type": "boolean", "nullable": true },
           "exam_schedule_id": {
             "type": "string",

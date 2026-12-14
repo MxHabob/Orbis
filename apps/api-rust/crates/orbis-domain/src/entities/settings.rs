@@ -160,6 +160,37 @@ impl OrganizationSettings {
         self.academic.grade_bands = profile.policy.grade_bands.clone();
         self.entity_profile = Some(profile);
     }
+
+    /// Synchronize `entity_profile.policy` from `self.academic` so a single `update_settings`
+    /// call keeps both representations consistent.
+    pub fn sync_entity_profile_from_academic(&mut self) {
+        let Some(ref mut profile) = self.entity_profile else {
+            return;
+        };
+        if !self.academic.default_grading_system.is_empty() {
+            profile.grading.grading_system = self.academic.default_grading_system.clone();
+        }
+        profile.policy.passing_threshold_percentage = self.academic.passing_threshold_percentage;
+        profile.policy.honors_threshold_percentage = self.academic.honors_threshold_percentage;
+        profile.policy.gpa_honors_threshold = self.academic.gpa_honors_threshold;
+        profile.policy.gpa_good_standing_threshold = self.academic.gpa_good_standing_threshold;
+        profile.policy.gpa_warning_threshold = self.academic.gpa_warning_threshold;
+        profile.policy.minimum_final_exam_score = self.academic.minimum_final_exam_score;
+        profile.policy.minimum_final_exam_percentage = self.academic.minimum_final_exam_percentage;
+        profile.policy.max_failed_subjects_for_conditional_pass =
+            self.academic.max_failed_subjects_for_conditional_pass;
+        profile.policy.min_attendance_rate = self.academic.min_attendance_rate;
+        profile.policy.ranking_enabled = self.academic.ranking_enabled;
+        profile.policy.max_displayed_rank = self.academic.max_displayed_rank;
+        profile.policy.show_tied_rank_label = self.academic.show_tied_rank_label;
+        profile.policy.ranking_scope = self.academic.ranking_scope;
+        profile.policy.tie_policy = self.academic.tie_policy;
+        profile.policy.rounding_mode = self.academic.rounding_mode;
+        profile.policy.decimal_places = self.academic.decimal_places;
+        if !self.academic.grade_bands.is_empty() {
+            profile.policy.grade_bands = self.academic.grade_bands.clone();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]

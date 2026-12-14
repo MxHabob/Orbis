@@ -57,7 +57,15 @@ export function createOnboardingDefaultsQuery(orgId: () => string) {
 export function createOnboardingEntityProfileQuery(orgId: () => string) {
   return createQuery<EntityProfile | null>(() => ({
     queryKey: ["onboarding", "entity-profile", orgId()],
-    queryFn: () => api.getEntityProfile().catch(() => null),
+    queryFn: () =>
+      api
+        .getSettings()
+        .then(
+          (s) =>
+            (s as { entity_profile?: EntityProfile | null }).entity_profile ??
+            null,
+        )
+        .catch(() => null),
     enabled: Boolean(orgId()),
     staleTime: 10 * 60 * 1000,
   }));

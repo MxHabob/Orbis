@@ -73,6 +73,7 @@ mod m20261214_000001_exam_control_erp;
 mod m20261214_000002_control_system_rebuild;
 mod m20261214_000003_secret_numbers_session_scope;
 mod m20261214_000004_portrait_exam_registers;
+mod m20261214_000005_door_sign_pagination;
 
 pub struct Migrator;
 
@@ -188,6 +189,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261214_000002_control_system_rebuild::Migration),
             Box::new(m20261214_000003_secret_numbers_session_scope::Migration),
             Box::new(m20261214_000004_portrait_exam_registers::Migration),
+            Box::new(m20261214_000005_door_sign_pagination::Migration),
         ]
     }
 }

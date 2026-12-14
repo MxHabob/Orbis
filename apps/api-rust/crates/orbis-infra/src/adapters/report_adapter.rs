@@ -5097,26 +5097,44 @@ impl ReportDataProvider for ExamEnvelopeFormDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
+        let arabic = locale.is_rtl();
         let schedule_id = parse_uuid_param(parameters, "exam_schedule_id")?
             .ok_or_else(|| DomainError::Validation("exam_schedule_id is required".into()))?;
+        let session_expr = if arabic {
+            "COALESCE(NULLIF(trim(xs.name_ar), ''), xs.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(xs.name), ''), xs.name_ar, '')"
+        };
+        let section_expr = if arabic {
+            "COALESCE(NULLIF(trim(sec.name_ar), ''), sec.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(sec.name), ''), sec.name_ar, '')"
+        };
+        let subject_expr = if arabic {
+            "COALESCE(NULLIF(trim(sub.name_ar), ''), sub.name, '')"
+        } else {
+            "COALESCE(NULLIF(trim(sub.name), ''), sub.name_ar, '')"
+        };
+        let sql = format!(
+            "SELECT {session_expr} AS session_name, CAST(sch.exam_date AS TEXT) AS exam_date, \
+                    CAST(sch.start_time AS TEXT) AS start_time, CAST(sch.end_time AS TEXT) AS end_time, \
+                    {section_expr} AS section_name, {subject_expr} AS subject_name \
+             FROM exam_schedules sch \
+             INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id \
+             LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id \
+             LEFT JOIN sections sec ON sec.id = ss.section_id \
+             LEFT JOIN subjects sub ON sub.id = ss.subject_id \
+             WHERE xs.org_id = $1 AND sch.id = $2"
+        );
         let row = self
             .db
             .query_one(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                r#"SELECT xs.name AS session_name, CAST(sch.exam_date AS TEXT) AS exam_date,
-                          CAST(sch.start_time AS TEXT) AS start_time, CAST(sch.end_time AS TEXT) AS end_time,
-                          COALESCE(sec.name_ar, sec.name, '') AS section_name,
-                          COALESCE(sub.name_ar, sub.name, '') AS subject_name
-                   FROM exam_schedules sch
-                   INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
-                   LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
-                   LEFT JOIN sections sec ON sec.id = ss.section_id
-                   LEFT JOIN subjects sub ON sub.id = ss.subject_id
-                   WHERE xs.org_id = $1 AND sch.id = $2"#,
+                &sql,
                 vec![org_id.into(), schedule_id.into()],
             ))
             .await
@@ -5125,13 +5143,38 @@ impl ReportDataProvider for ExamEnvelopeFormDataProvider {
             })?
             .ok_or_else(|| DomainError::NotFound("Exam schedule not found".into()))?;
 
+        let session_name = row
+            .try_get::<String>("", "session_name")
+            .unwrap_or_default();
+        let exam_date = row.try_get::<String>("", "exam_date").unwrap_or_default();
+        let start_time = row.try_get::<String>("", "start_time").unwrap_or_default();
+        let end_time = row.try_get::<String>("", "end_time").unwrap_or_default();
+        let exam_time = format!(
+            "{} - {}",
+            start_time.get(..5).unwrap_or(&start_time),
+            end_time.get(..5).unwrap_or(&end_time)
+        );
+        let section_name = row
+            .try_get::<String>("", "section_name")
+            .unwrap_or_default();
+        let subject_name = row
+            .try_get::<String>("", "subject_name")
+            .unwrap_or_default();
+
         let mut data = serde_json::json!({
             "seq": 1,
-            "session_name": row.try_get::<String>("", "session_name").unwrap_or_default(),
-            "exam_date": row.try_get::<String>("", "exam_date").unwrap_or_default(),
-            "exam_time": format!("{} - {}", row.try_get::<String>("", "start_time").unwrap_or_default(), row.try_get::<String>("", "end_time").unwrap_or_default()),
-            "section_name": row.try_get::<String>("", "section_name").unwrap_or_default(),
-            "subject_name": row.try_get::<String>("", "subject_name").unwrap_or_default(),
+            "session_name": session_name,
+            "exam_date": exam_date,
+            "exam_time": exam_time,
+            "section_name": section_name,
+            "subject_name": subject_name,
+            "schedule": {
+                "date": exam_date,
+                "time": exam_time,
+                "subject": subject_name,
+                "section": section_name,
+                "name": session_name,
+            },
         });
         let extra_fields: &[(&str, &str, &str)] = if self.opening_form {
             &[
@@ -5564,12 +5607,13 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
              FROM seating_numbers sn \
              LEFT JOIN students st ON sn.student_id = st.id \
              LEFT JOIN persons p ON st.person_id = p.id \
-             LEFT JOIN rooms r ON sn.room_id = r.id \
-             LEFT JOIN exam_committees ec ON sn.committee_id = ec.id \
+             LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.student_id = sn.student_id AND eca.exam_schedule_id IS NULL \
+             LEFT JOIN exam_committees ec ON COALESCE(sn.committee_id, eca.committee_id) = ec.id \
+             LEFT JOIN rooms r ON COALESCE(sn.room_id, ec.room_id) = r.id \
              LEFT JOIN sections sec ON sn.section_id = sec.id \
              LEFT JOIN exam_sessions es ON sn.exam_session_id = es.id \
              LEFT JOIN academic_periods ap ON es.period_id = ap.id \
-             LEFT JOIN academic_years ay ON ap.academic_year_id = ay.id \
+             LEFT JOIN academic_periods ay ON ap.parent_id = ay.id \
              WHERE es.org_id = $1 AND es.id = $2 \
              ORDER BY COALESCE(sn.sort_order, 2147483647), r.name, sn.seating_number LIMIT 5000"
         );
@@ -5625,17 +5669,38 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
                     "student_number": student_number,
                     "seatNumber": seating_number,
                     "seat_number": seating_number,
+                    "seatingNumber": seating_number,
+                    "seating_number": seating_number,
                     "sectionName": section_name,
                     "section_name": section_name,
                     "photo_url": avatar_url,
                     "avatarUrl": avatar_url,
                     "avatar_url": avatar_url,
                 },
+                "section": {
+                    "name": section_name,
+                    "name_ar": section_name,
+                },
                 "exam": {
                     "room": room_name,
+                    "room_name": room_name,
+                    "hall": room_name,
+                    "committee": room_name,
                     "seat": seating_number,
+                    "seat_number": seating_number,
+                    "seatNumber": seating_number,
                     "seating_number": seating_number,
+                    "seatingNumber": seating_number,
                     "session": session_name,
+                },
+                "hall": {
+                    "name": room_name,
+                },
+                "committee": {
+                    "name": room_name,
+                },
+                "room": {
+                    "name": room_name,
                 },
                 "AcademicCalendar": {
                     "name": academic_year_name,

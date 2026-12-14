@@ -1154,46 +1154,6 @@ export function createAcademicsApi(transport: ApiTransport) {
       return json.data;
     },
 
-    async getEntityProfile(): Promise<EntityProfile> {
-      const url = `${transport.baseUrl}/api/v1/entity-profile`;
-      const res = await transport.transportFetch(url, {
-        headers: transport.token
-          ? {
-              Authorization: `Bearer ${transport.token}`,
-              "Content-Type": "application/json",
-            }
-          : { "Content-Type": "application/json" },
-      });
-      if (!res.ok)
-        throw new ApiRequestError(
-          res.status,
-          await res.json().catch(() => ({ message: res.statusText })),
-        );
-      const json = await res.json();
-      return json.data;
-    },
-
-    async updateEntityProfile(profile: EntityProfile): Promise<EntityProfile> {
-      const url = `${transport.baseUrl}/api/v1/entity-profile`;
-      const res = await transport.transportFetch(url, {
-        method: "PUT",
-        headers: transport.token
-          ? {
-              Authorization: `Bearer ${transport.token}`,
-              "Content-Type": "application/json",
-            }
-          : { "Content-Type": "application/json" },
-        body: JSON.stringify(profile),
-      });
-      if (!res.ok)
-        throw new ApiRequestError(
-          res.status,
-          await res.json().catch(() => ({ message: res.statusText })),
-        );
-      const json = await res.json();
-      return json.data;
-    },
-
     async listEntityProfilePresets(): Promise<EntityProfile[]> {
       const url = `${transport.baseUrl}/api/v1/entity-profile/presets`;
       const res = await transport.transportFetch(url, {

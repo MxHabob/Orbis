@@ -608,6 +608,7 @@ pub struct DistributeCommitteesRequest {
     pub exclude_section_ids: Vec<Uuid>,
     #[serde(default)]
     pub exclude_levels: Vec<String>,
+    pub allow_capacity_override: Option<bool>,
 }
 
 impl DistributeCommitteesRequest {
@@ -634,6 +635,7 @@ impl DistributeCommitteesRequest {
                 .collect(),
             exclude_section_ids: self.exclude_section_ids.clone(),
             exclude_levels: self.exclude_levels.clone(),
+            allow_capacity_override: self.allow_capacity_override.unwrap_or(false),
         }
     }
 }

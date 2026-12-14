@@ -124,7 +124,13 @@ class AcademicContextStore {
       },
     };
     this.entityProfile = updated;
-    await api.updateEntityProfile(updated);
+    const latest = await api.getSettings();
+    await api.updateSettings({
+      ...latest,
+      entity_profile: updated as unknown as NonNullable<
+        import("$lib/api").OrganizationSettingsDto["entity_profile"]
+      >,
+    });
   }
 
   /** Persist organization's working_days into EntityProfile. */
@@ -139,7 +145,13 @@ class AcademicContextStore {
       },
     };
     this.entityProfile = updated;
-    await api.updateEntityProfile(updated);
+    const latest = await api.getSettings();
+    await api.updateSettings({
+      ...latest,
+      entity_profile: updated as unknown as NonNullable<
+        import("$lib/api").OrganizationSettingsDto["entity_profile"]
+      >,
+    });
   }
 
   /** First active period or first period in list */
@@ -198,16 +210,21 @@ class AcademicContextStore {
 
       // Hydrate EntityProfile (single source of truth) and gradeScaleItems
       try {
-        const profile = await api.getEntityProfile();
-        this.entityProfile = profile;
-        if (
-          Array.isArray(profile?.policy?.grade_bands) &&
-          profile.policy.grade_bands.length > 0
-        ) {
-          this.gradeScaleItems = profile.policy.grade_bands;
+        const settings = await api.getSettings();
+        const profile =
+          (settings as { entity_profile?: EntityProfile | null })
+            .entity_profile ?? null;
+        if (profile) {
+          this.entityProfile = profile;
+          if (
+            Array.isArray(profile.policy?.grade_bands) &&
+            profile.policy.grade_bands.length > 0
+          ) {
+            this.gradeScaleItems = profile.policy.grade_bands;
+          }
         }
       } catch {
-        // non-blocking fallback if entity profile endpoint is unavailable
+        // non-blocking fallback if settings endpoint is unavailable
       }
 
       if (

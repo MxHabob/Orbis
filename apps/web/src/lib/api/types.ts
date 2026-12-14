@@ -2832,10 +2832,6 @@ export interface OrbisApiClient {
     yearId: string,
     sectionId?: string,
   ): Promise<StudentAnnualReportCard>;
-  getEntityProfile(): Promise<import("./entity-profile.types").EntityProfile>;
-  updateEntityProfile(
-    profile: import("./entity-profile.types").EntityProfile,
-  ): Promise<import("./entity-profile.types").EntityProfile>;
   listEntityProfilePresets(): Promise<
     import("./entity-profile.types").EntityProfile[]
   >;

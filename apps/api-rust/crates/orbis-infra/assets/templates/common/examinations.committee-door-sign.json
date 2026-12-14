@@ -90,8 +90,8 @@
                 "textColor": "#000000",
                 "fontFamily": "Noto Sans Arabic",
                 "fontWeight": "bold",
-                "fontSize": 64,
-                "rowHeight": 108,
+                "fontSize": 54,
+                "rowHeight": 315,
                 "padding": 4
               }
             },

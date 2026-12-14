@@ -4,7 +4,6 @@ import { getLocale } from "$lib/paraglide/runtime";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
-import { Switch } from "@orbis/ui/switch";
 import { FormField, LoadingIndicator } from "@orbis/ui";
 import {
   Select,
@@ -32,10 +31,6 @@ import SplitActionMenu, {
 } from "$lib/shared/components/split-action-menu.svelte";
 import EmptyState from "$lib/shared/components/empty-state.svelte";
 import type { StudentDto } from "$lib/api";
-import type {
-  SeatingDistributionMode,
-  SeatingFillMode,
-} from "$lib/features/exams/seating-distribution";
 
 interface ExamHallOption {
   id: string;
@@ -79,10 +74,6 @@ let {
   onGenerate: (options: {
     prefix: string;
     startNumber: number;
-    roomIds: string[];
-    distMode: SeatingDistributionMode;
-    batchSize: number;
-    fillMode: SeatingFillMode;
   }) => Promise<boolean>;
   onDeleteSelected: (ids: string[]) => Promise<boolean>;
 } = $props();
@@ -101,25 +92,14 @@ let assignNumber = $state("");
 // Smart generate sheet
 let generatePrefix = $state("SIT-");
 let generateStartNumber = $state("1");
-let generateDistMode = $state<SeatingDistributionMode>("mixed_batch");
-let generateBatchSize = $state("10");
-let generateFillMode = $state<SeatingFillMode>("balanced");
-let selectedHallIds = $state<Set<string>>(new Set());
 
-$effect(() => {
-  if (isGenerateOpen) {
-    selectedHallIds = new Set(activeExamHalls.map((h) => h.id));
-    generateStartNumber = String(seatingRows.length + 1);
-  }
-});
+function openGenerateSheet() {
+  generateStartNumber = String(seatingRows.length + 1);
+  isGenerateOpen = true;
+}
 
 const studentMap = $derived(new Map(students.map((s) => [s.id, s])));
 const hallMap = $derived(new Map(activeExamHalls.map((h) => [h.id, h])));
-const selectedRemainingCapacity = $derived(
-  activeExamHalls
-    .filter((h) => selectedHallIds.has(h.id))
-    .reduce((sum, h) => sum + h.remaining, 0),
-);
 
 const seatingColumns: OrbisColumnDef[] = $derived([
   ...(canManageSeating && isScheduleUnlocked ? [selectionColumn()] : []),
@@ -136,6 +116,7 @@ const seatingColumns: OrbisColumnDef[] = $derived([
     size: 240,
     readonly: true,
   },
+  { prop: "section", name: m.exams_col_section(), size: 160, readonly: true },
   { prop: "room", name: m.exams_col_room(), size: 160, readonly: true },
 ]);
 
@@ -201,13 +182,6 @@ function handleGridAction(event: GridActionEvent) {
   }
 }
 
-function toggleHall(hallId: string, checked: boolean) {
-  const next = new Set(selectedHallIds);
-  if (checked) next.add(hallId);
-  else next.delete(hallId);
-  selectedHallIds = next;
-}
-
 async function submitAssign(event: SubmitEvent) {
   event.preventDefault();
   if (!assignStudentId || !assignNumber.trim()) return;
@@ -222,14 +196,9 @@ async function submitAssign(event: SubmitEvent) {
 async function submitGenerate(event: SubmitEvent) {
   event.preventDefault();
   const startNum = Number.parseInt(generateStartNumber, 10);
-  const batchNum = Number.parseInt(generateBatchSize, 10);
   const ok = await onGenerate({
     prefix: generatePrefix,
     startNumber: Number.isFinite(startNum) && startNum > 0 ? startNum : 1,
-    roomIds: [...selectedHallIds],
-    distMode: generateDistMode,
-    batchSize: Number.isFinite(batchNum) && batchNum > 0 ? batchNum : 10,
-    fillMode: generateFillMode,
   });
   if (ok) isGenerateOpen = false;
 }
@@ -270,7 +239,7 @@ async function submitGenerate(event: SubmitEvent) {
         size="sm"
         disabled={isGeneratingSeating}
         actions={splitActions}
-        onprimary={() => (isGenerateOpen = true)}
+        onprimary={openGenerateSheet}
       />
     {/if}
   </div>
@@ -308,7 +277,7 @@ async function submitGenerate(event: SubmitEvent) {
         title={m.exams_seating_empty()}
         description={m.exams_seating_candidates_title()}
         actionLabel={canManageSeating && isNumbersUnlocked ? m.common_exams_actions_generate_seating() : ""}
-        onaction={canManageSeating && isNumbersUnlocked ? () => (isGenerateOpen = true) : undefined}
+        onaction={canManageSeating && isNumbersUnlocked ? openGenerateSheet : undefined}
       />
     {:else}
       <OrbisGrid
@@ -448,113 +417,6 @@ async function submitGenerate(event: SubmitEvent) {
               />
             {/snippet}
           </FormField>
-        </div>
-
-        <div class="grid grid-cols-2 gap-3">
-          <FormField id="generate-seating-dist" label={m.exams_seating_dist_mode_label()}>
-            {#snippet children()}
-              <Select
-                type="single"
-                value={generateDistMode}
-                onValueChange={(v) => {
-                  if (v === "interleaved" || v === "mixed_batch" || v === "sequential") {
-                    generateDistMode = v;
-                  }
-                }}
-              >
-                <SelectTrigger id="generate-seating-dist" class="h-9 w-full text-xs">
-                  <span class="truncate">
-                    {generateDistMode === "interleaved"
-                      ? m.exams_seating_dist_interleaved()
-                      : generateDistMode === "mixed_batch"
-                        ? m.exams_seating_dist_mixed_batch()
-                        : m.exams_seating_dist_sequential()}
-                  </span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="mixed_batch">{m.exams_seating_dist_mixed_batch()}</SelectItem>
-                  <SelectItem value="interleaved">{m.exams_seating_dist_interleaved()}</SelectItem>
-                  <SelectItem value="sequential">{m.exams_seating_dist_sequential()}</SelectItem>
-                </SelectContent>
-              </Select>
-            {/snippet}
-          </FormField>
-
-          <FormField id="generate-seating-fill" label={m.exams_seating_fill_mode_label()}>
-            {#snippet children()}
-              <Select
-                type="single"
-                value={generateFillMode}
-                onValueChange={(v) => {
-                  if (v === "balanced" || v === "sequential") {
-                    generateFillMode = v;
-                  }
-                }}
-              >
-                <SelectTrigger id="generate-seating-fill" class="h-9 w-full text-xs">
-                  <span class="truncate">
-                    {generateFillMode === "balanced"
-                      ? m.exams_seating_fill_balanced()
-                      : m.exams_seating_fill_sequential()}
-                  </span>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="balanced">{m.exams_seating_fill_balanced()}</SelectItem>
-                  <SelectItem value="sequential">{m.exams_seating_fill_sequential()}</SelectItem>
-                </SelectContent>
-              </Select>
-            {/snippet}
-          </FormField>
-        </div>
-
-        {#if generateDistMode === "mixed_batch"}
-          <FormField id="generate-seating-batch" label={m.exams_seating_batch_size_label()}>
-            {#snippet children()}
-              <Input
-                id="generate-seating-batch"
-                type="number"
-                min={1}
-                max={200}
-                bind:value={generateBatchSize}
-                class="h-9 text-xs"
-              />
-            {/snippet}
-          </FormField>
-        {/if}
-
-        <div class="flex flex-col gap-2 border-t border-border/60 pt-4">
-          <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="font-medium text-foreground">{m.exams_seating_select_halls_label()}</span>
-            <span class="text-muted-foreground tabular-nums">
-              {m.exams_seating_capacity_summary({
-                capacity: selectedRemainingCapacity,
-                waiting: waitingRows.length,
-              })}
-            </span>
-          </div>
-
-          {#if activeExamHalls.length === 0}
-            <p class="py-3 text-xs text-muted-foreground">
-              {m.operations_ui_proctor_no_exam_halls()}
-            </p>
-          {:else}
-            <div class="flex flex-col divide-y divide-border/50">
-              {#each activeExamHalls as hall (hall.id)}
-                <label class="flex cursor-pointer items-center justify-between gap-3 py-2.5 text-xs">
-                  <div class="min-w-0">
-                    <p class="truncate font-medium text-foreground">{hall.name}</p>
-                    <p class="font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {m.academic_calendar_remaining()} {hall.remaining} / {hall.capacity}
-                    </p>
-                  </div>
-                  <Switch
-                    checked={selectedHallIds.has(hall.id)}
-                    onCheckedChange={(checked) => toggleHall(hall.id, checked)}
-                  />
-                </label>
-              {/each}
-            </div>
-          {/if}
         </div>
       </div>
 

@@ -257,10 +257,10 @@ function tieLabel(value: TiePolicy): string {
 async function loadSettings() {
   isLoading = true;
   try {
-    const [loadedSettings, loadedProfile] = await Promise.all([
-      api.getSettings(),
-      api.getEntityProfile().catch(() => null),
-    ]);
+    const loadedSettings = await api.getSettings();
+    const loadedProfile =
+      (loadedSettings as { entity_profile?: EntityProfile | null })
+        .entity_profile ?? null;
     hydrate(loadedSettings, loadedProfile);
   } catch (error: unknown) {
     toast.error(extractErrorMessage(error));
@@ -312,8 +312,78 @@ async function savePolicy() {
     if (!latestSettings.academic) {
       throw new Error("Academic settings were not returned by the API.");
     }
+    const nextEntityProfile = entityProfile
+      ? {
+          ...entityProfile,
+          version: (entityProfile.version ?? 0) + 1,
+          calendar: {
+            ...entityProfile.calendar,
+            week_starts_on: form.weekStartsOn,
+            working_days: [...form.workingDays],
+          },
+          policy: {
+            ...entityProfile.policy,
+            term_aggregation_strategy: form.termAggregationStrategy,
+            resit_enabled: form.resitEnabled,
+            max_failed_subjects_for_resit: numericValue(
+              form.maxFailedSubjectsForResit,
+              "Max failed subjects for resit",
+              { integer: true, minimum: 0 },
+            ),
+            max_failed_subjects_for_conditional_pass: numericValue(
+              form.maxFailedSubjectsForConditionalPass,
+              "Max failed subjects for conditional pass",
+              { integer: true, minimum: 0 },
+            ),
+            grace_marks_policy: {
+              enabled: form.graceEnabled,
+              min_eligible_percentage: numericValue(
+                form.graceMinEligiblePct,
+                "Grace min eligible %",
+                { minimum: 0, maximum: 100 },
+              ),
+              max_grace_per_subject: numericValue(
+                form.graceMaxPerSubject,
+                "Grace max per subject",
+                { minimum: 0 },
+              ),
+              max_total_grace_per_student: numericValue(
+                form.graceMaxPerStudent,
+                "Grace max per student",
+                { minimum: 0 },
+              ),
+              max_subjects_eligible: numericValue(
+                form.graceMaxSubjects,
+                "Grace max eligible subjects",
+                { integer: true, minimum: 0 },
+              ),
+            },
+            resit_policy: {
+              score_cap_percentage: optionalNumericValue(
+                form.resitScoreCapPct,
+                "Resit score cap %",
+                { minimum: 0, maximum: 100 },
+              ),
+              allow_carryover: form.allowCarryover,
+              max_carryover_subjects: numericValue(
+                form.maxCarryoverSubjects,
+                "Max carryover subjects",
+                { integer: true, minimum: 0 },
+              ),
+            },
+          },
+        }
+      : undefined;
+
     const updatedSettings = await api.updateSettings({
       ...latestSettings,
+      ...(nextEntityProfile
+        ? {
+            entity_profile: nextEntityProfile as unknown as NonNullable<
+              import("$lib/api").OrganizationSettingsDto["entity_profile"]
+            >,
+          }
+        : {}),
       academic: {
         ...latestSettings.academic,
         passing_threshold_percentage: String(
@@ -392,68 +462,11 @@ async function savePolicy() {
           .filter(Boolean),
       },
     });
-    let savedProfile = entityProfile;
-    if (entityProfile) {
-      savedProfile = await api.updateEntityProfile({
-        ...entityProfile,
-        calendar: {
-          ...entityProfile.calendar,
-          week_starts_on: form.weekStartsOn,
-          working_days: [...form.workingDays],
-        },
-        policy: {
-          ...entityProfile.policy,
-          term_aggregation_strategy: form.termAggregationStrategy,
-          resit_enabled: form.resitEnabled,
-          max_failed_subjects_for_resit: numericValue(
-            form.maxFailedSubjectsForResit,
-            "Max failed subjects for resit",
-            { integer: true, minimum: 0 },
-          ),
-          max_failed_subjects_for_conditional_pass: numericValue(
-            form.maxFailedSubjectsForConditionalPass,
-            "Max failed subjects for conditional pass",
-            { integer: true, minimum: 0 },
-          ),
-          grace_marks_policy: {
-            enabled: form.graceEnabled,
-            min_eligible_percentage: numericValue(
-              form.graceMinEligiblePct,
-              "Grace min eligible %",
-              { minimum: 0, maximum: 100 },
-            ),
-            max_grace_per_subject: numericValue(
-              form.graceMaxPerSubject,
-              "Grace max per subject",
-              { minimum: 0 },
-            ),
-            max_total_grace_per_student: numericValue(
-              form.graceMaxPerStudent,
-              "Grace max per student",
-              { minimum: 0 },
-            ),
-            max_subjects_eligible: numericValue(
-              form.graceMaxSubjects,
-              "Grace max eligible subjects",
-              { integer: true, minimum: 0 },
-            ),
-          },
-          resit_policy: {
-            score_cap_percentage: optionalNumericValue(
-              form.resitScoreCapPct,
-              "Resit score cap %",
-              { minimum: 0, maximum: 100 },
-            ),
-            allow_carryover: form.allowCarryover,
-            max_carryover_subjects: numericValue(
-              form.maxCarryoverSubjects,
-              "Max carryover subjects",
-              { integer: true, minimum: 0 },
-            ),
-          },
-        },
-      });
-    }
+    const savedProfile = ((
+      updatedSettings as { entity_profile?: typeof entityProfile }
+    ).entity_profile ??
+      nextEntityProfile ??
+      entityProfile) as typeof entityProfile;
     hydrate(updatedSettings, savedProfile);
     if (savedProfile) {
       academicContext.entityProfile = savedProfile;

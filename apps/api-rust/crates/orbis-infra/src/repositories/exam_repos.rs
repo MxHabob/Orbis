@@ -358,12 +358,83 @@ impl ExamScheduleRepository for ExamRepoImpl {
         &self,
         session_id: Uuid,
     ) -> Result<Vec<DomainExamSchedule>, DomainError> {
+        use crate::models::{section, section_subject};
+        use sea_orm::QueryOrder;
+
         let models = ExamScheduleEntity::find()
             .filter(exam_schedule::Column::ExamSessionId.eq(session_id))
+            .order_by_asc(exam_schedule::Column::ExamDate)
+            .order_by_asc(exam_schedule::Column::StartTime)
             .all(&self.db)
             .await
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        Ok(models.into_iter().map(schedule_from_model).collect())
+        if models.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let ss_ids: Vec<Uuid> = models.iter().filter_map(|m| m.section_subject_id).collect();
+        let ss_section_map: std::collections::HashMap<Uuid, Uuid> = if ss_ids.is_empty() {
+            std::collections::HashMap::new()
+        } else {
+            section_subject::Entity::find()
+                .filter(section_subject::Column::Id.is_in(ss_ids))
+                .all(&self.db)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?
+                .into_iter()
+                .map(|ss| (ss.id, ss.section_id))
+                .collect()
+        };
+
+        let sec_ids: Vec<Uuid> = models
+            .iter()
+            .filter_map(|m| {
+                m.section_id.or_else(|| {
+                    m.section_subject_id
+                        .and_then(|id| ss_section_map.get(&id).copied())
+                })
+            })
+            .collect();
+        let sec_sort_map: std::collections::HashMap<Uuid, (String, String, String)> =
+            if sec_ids.is_empty() {
+                std::collections::HashMap::new()
+            } else {
+                section::Entity::find()
+                    .filter(section::Column::Id.is_in(sec_ids))
+                    .all(&self.db)
+                    .await
+                    .map_err(|e| DomainError::Internal(e.to_string()))?
+                    .into_iter()
+                    .map(|s| {
+                        (
+                            s.id,
+                            (
+                                s.level.unwrap_or_default(),
+                                s.track.unwrap_or_default(),
+                                s.code,
+                            ),
+                        )
+                    })
+                    .collect()
+            };
+
+        let mut schedules: Vec<DomainExamSchedule> =
+            models.into_iter().map(schedule_from_model).collect();
+        schedules.sort_by(|a, b| {
+            let key = |s: &DomainExamSchedule| {
+                let sec_id = s.section_id.or_else(|| {
+                    s.section_subject_id
+                        .and_then(|id| ss_section_map.get(&id).copied())
+                });
+                let sec_key = sec_id
+                    .and_then(|id| sec_sort_map.get(&id))
+                    .cloned()
+                    .unwrap_or_default();
+                (s.exam_date, s.start_time.clone(), sec_key)
+            };
+            key(a).cmp(&key(b))
+        });
+        Ok(schedules)
     }
 
     async fn save(
@@ -981,11 +1052,7 @@ impl SecretNumberRepository for ExamRepoImpl {
                 timestamp: Utc::now(),
             },
             session.org_id,
-            if first.exam_schedule_id.is_some() {
-                "exam_schedule"
-            } else {
-                "exam_session"
-            },
+            "exam_schedule",
             Some(target_id),
             None,
         )
