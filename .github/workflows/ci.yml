@@ -301,6 +301,11 @@ jobs:
           echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
 
+      - name: Install Linux native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends pkg-config libdbus-1-dev
+
       - name: Cache Bun packages
         uses: actions/cache@v4
         with:

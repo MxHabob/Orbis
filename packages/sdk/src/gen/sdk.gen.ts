@@ -251,6 +251,8 @@ import type {
   GenerateSeatingResponses,
   GenerateSecretsData,
   GenerateSecretsResponses,
+  GetAcademicIntelligenceData,
+  GetAcademicIntelligenceResponses,
   GetAccessUrlData,
   GetAccessUrlErrors,
   GetAccessUrlResponses,
@@ -1015,6 +1017,15 @@ export const closeYearHandler = <ThrowOnError extends boolean = false>(
     unknown,
     ThrowOnError
   >({ url: "/api/v1/academic-years/{id}/close", ...options });
+
+export const getAcademicIntelligence = <ThrowOnError extends boolean = false>(
+  options?: Options<GetAcademicIntelligenceData, ThrowOnError>,
+): RequestResult<GetAcademicIntelligenceResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    GetAcademicIntelligenceResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/academics/intelligence", ...options });
 
 export const listAccounts = <ThrowOnError extends boolean = false>(
   options?: Options<ListAccountsData, ThrowOnError>,

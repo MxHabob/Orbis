@@ -40,7 +40,9 @@ const intelligenceQuery = createAcademicIntelligenceQuery(
 );
 
 const g = $derived(intelligenceQuery.data?.gender_distribution);
-const totalStudents = $derived((g?.male ?? 0) + (g?.female ?? 0) + (g?.other ?? 0));
+const totalStudents = $derived(
+  (g?.male ?? 0) + (g?.female ?? 0) + (g?.other ?? 0),
+);
 
 let selectedGender = $state<string>("all");
 

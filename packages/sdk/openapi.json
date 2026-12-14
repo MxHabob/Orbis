@@ -632,6 +632,39 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/academics/intelligence": {
+      "get": {
+        "tags": ["Academic"],
+        "operationId": "get_academic_intelligence",
+        "parameters": [
+          {
+            "name": "period_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "nullable": true }
+          },
+          {
+            "name": "section_id",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid", "nullable": true }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcademicIntelligenceDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/accounts": {
       "get": {
         "tags": ["Finance"],

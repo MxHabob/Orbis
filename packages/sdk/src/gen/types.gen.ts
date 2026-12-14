@@ -5195,6 +5195,20 @@ export type CloseYearHandlerResponses = {
 export type CloseYearHandlerResponse =
   CloseYearHandlerResponses[keyof CloseYearHandlerResponses];
 
+export type GetAcademicIntelligenceData = {
+  body?: never;
+  path?: never;
+  query?: {
+    period_id?: string | null;
+    section_id?: string | null;
+  };
+  url: "/api/v1/academics/intelligence";
+};
+
+export type GetAcademicIntelligenceResponses = {
+  200: unknown;
+};
+
 export type ListAccountsData = {
   body?: never;
   path?: never;
