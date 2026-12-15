@@ -2079,6 +2079,95 @@ pub async fn batch_print(
                         .collect(),
                 );
             }
+            Some("employee") => {
+                state
+                    .permission_checker
+                    .check(&ctx, Permission::EmployeeRead)
+                    .await?;
+                let mut details = Vec::new();
+                if let Some(selection) = raw_parameters
+                    .as_ref()
+                    .and_then(|params| params.get("employee_filter"))
+                {
+                    let query: super::employee_routes::EmployeeFilterQuery =
+                        serde_json::from_value(selection.clone()).map_err(|error| {
+                            ApiError::bad_request(format!("Invalid employee filters: {error}"))
+                        })?;
+                    let page_size: u64 = 100;
+                    let mut page: u64 = 1;
+                    loop {
+                        let filter = orbis_app::ports::repositories::EmployeeFilter {
+                            search: query.query.clone(),
+                            employee_type: query.employee_type.clone(),
+                            department: query.department.clone(),
+                            org_unit_id: query.org_unit_id,
+                            status: query.status.clone(),
+                            limit: Some(page_size),
+                            offset: Some((page.saturating_sub(1)) * page_size),
+                        };
+                        let result = state
+                            .employee_service
+                            .list_employees(&ctx, ctx.tenant_id, filter)
+                            .await?;
+                        details.extend(result.items);
+                        if page >= result.total_pages {
+                            break;
+                        }
+                        page += 1;
+                    }
+                } else {
+                    for id in &ids {
+                        if let Some(detail) = state
+                            .employee_service
+                            .get_employee(&ctx, *id)
+                            .await?
+                            .filter(|d| d.employee.org_id == ctx.tenant_id)
+                        {
+                            details.push(detail);
+                        }
+                    }
+                }
+                contexts = Some(
+                    details
+                        .into_iter()
+                        .map(|detail| {
+                            let emp_dto = super::employee_routes::EmployeeDetailDto::from(detail);
+                            let full_name = emp_dto.full_name.clone();
+                            let full_name_ar = emp_dto.full_name_ar.clone();
+                            let localized_name = if locale.is_rtl() {
+                                full_name_ar.as_deref().unwrap_or(&full_name)
+                            } else {
+                                full_name.as_str()
+                            };
+                            let mut emp_val = serde_json::to_value(&emp_dto)
+                                .map_err(|error| ApiError::internal(error.to_string()))?;
+                            if let Some(obj) = emp_val.as_object_mut() {
+                                obj.insert("name".into(), serde_json::json!(localized_name));
+                                obj.insert("full_name".into(), serde_json::json!(localized_name));
+                                obj.insert("full_name_ar".into(), serde_json::json!(full_name_ar));
+                                obj.insert(
+                                    "avatarUrl".into(),
+                                    serde_json::json!(emp_dto.avatar_url),
+                                );
+                                obj.insert(
+                                    "nationalId".into(),
+                                    serde_json::json!(emp_dto.national_id),
+                                );
+                                obj.insert(
+                                    "employeeNumber".into(),
+                                    serde_json::json!(emp_dto.employee_number),
+                                );
+                                obj.insert("jobTitle".into(), serde_json::json!(emp_dto.job_title));
+                            }
+                            Ok(serde_json::json!({
+                                "employee": emp_val.clone(),
+                                "person": emp_val,
+                                "entity": { "id": emp_dto.id },
+                            }))
+                        })
+                        .collect::<Result<Vec<_>, ApiError>>()?,
+                );
+            }
             _ if !ids.is_empty() => {
                 contexts = Some(
                     ids.into_iter()

@@ -1,30 +1,40 @@
 /**
  * @module @orbis/mobile/app/(app)/student/[id]/index
  *
- * Comprehensive Student Profile & Academic Hub.
- * Features hero identity, academic metric widgets, two-column action launcher,
- * and detailed biographical records.
+ * Clean, flexible ERP Student Dashboard:
+ * - Centered Profile Hero (Avatar + Name + Class/Status + Backend Student Details)
+ *   matching SettingsProfileHeader without duplicating the name in the Header
+ * - Important/Recent Events (upcoming exams & approaching payment due dates)
+ * - Direct Weekly Schedule (`ScheduleTimeline`)
+ * - Account Statement (`StudentStatementSection` - first 5 + Show More)
+ * - Responsive ERP Grades Matrix (`StudentGradesSection` - first 5 + Show More)
  */
 
-import React from "react";
+import React, { useMemo } from "react";
 import { View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { ScheduleTimeline } from "@/components/academic/schedule-timeline";
 import { StudentRecordLayout } from "@/components/student-record-layout";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Avatar } from "@/components/ui/avatar";
-import { useI18n } from "@/lib/i18n";
-import { useTheme } from "@/hooks/use-theme";
-import type { TranslationKey } from "@/lib/i18n/types";
-import { useLinkedStudentId, useStudentQuery } from "@/hooks/use-api-queries";
 import {
-  AcademicCap,
-  Calendar,
-  ChartBar,
-  ClipboardDocumentCheck,
-  CreditCard,
-} from "@orbis/icons/native";
+  StudentGradesSection,
+  StudentRecentEvents,
+  StudentStatementSection,
+} from "@/components/student/student-sections";
+import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { Text } from "@/components/ui/text";
+import {
+  useFeeTotalsQuery,
+  useLinkedStudentId,
+  useMobileStudentStatementQuery,
+  useStudentExamsQuery,
+  useStudentGradesMatrixQuery,
+  useStudentQuery,
+  useStudentScheduleQuery,
+} from "@/hooks/use-api-queries";
+import { useAuth } from "@/lib/api/auth-context";
+import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n/types";
 
 const studentValueKeys: Partial<Record<string, TranslationKey>> = {
   active: "student_status_active",
@@ -42,31 +52,112 @@ const studentValueKeys: Partial<Record<string, TranslationKey>> = {
 export default function StudentIndexScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const theme = useTheme();
   const { t, isArabic, formatDate } = useI18n();
+  const { effectiveContext } = useAuth();
 
   const requestedStudentId = typeof id === "string" ? id : undefined;
   const { studentId, isLinked, isResolving, identityMissing, retryIdentity } =
     useLinkedStudentId(requestedStudentId);
 
   const studentQuery = useStudentQuery(studentId);
+  const scheduleQuery = useStudentScheduleQuery(studentId);
+  const examsQuery = useStudentExamsQuery(studentId);
+  const feesQuery = useMobileStudentStatementQuery(studentId);
+  const feeTotalsQuery = useFeeTotalsQuery(studentId);
+  const gradesMatrixQuery = useStudentGradesMatrixQuery(studentId);
+
   const student = studentQuery.data;
+  const schedule = scheduleQuery.data ?? [];
+  const exams = examsQuery.data ?? [];
+  const fees = feesQuery.data?.fees ?? [];
+  const totals = feeTotalsQuery.data ?? [];
+  const gradesData = gradesMatrixQuery.data;
+
+  // On Dashboard, show only the latest period's grades
+  const latestGradePeriodId = useMemo(() => {
+    const grades = gradesData?.grades ?? [];
+    if (grades.length === 0) return null;
+    if (
+      effectiveContext?.active_period_id &&
+      grades.some((g) => g.period_id === effectiveContext.active_period_id)
+    ) {
+      return effectiveContext.active_period_id;
+    }
+    const sorted = [...grades].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    );
+    return sorted[0]?.period_id ?? null;
+  }, [effectiveContext?.active_period_id, gradesData?.grades]);
+
+  const dependentMeta = useMemo(
+    () =>
+      effectiveContext?.dependents.find(
+        (dep) => dep.student_id === studentId,
+      ) ?? null,
+    [effectiveContext?.dependents, studentId],
+  );
 
   const fullName = student
     ? isArabic
       ? student.name_ar || student.full_name
       : student.display_name || student.full_name
-    : t("student_profile");
+    : dependentMeta
+      ? isArabic
+        ? dependentMeta.full_name_ar || dependentMeta.full_name
+        : dependentMeta.full_name
+      : t("student_profile");
 
-  const studentValue = (value: string) => {
-    const key = studentValueKeys[value.toLowerCase()];
-    return key ? t(key) : value;
+  const classLabel =
+    dependentMeta?.current_section_name ||
+    dependentMeta?.current_grade_level ||
+    null;
+
+  const translateValue = (val: string) => {
+    const key = studentValueKeys[val.toLowerCase()];
+    return key ? t(key) : val;
+  };
+
+  const statusLabel = student ? translateValue(student.status) : undefined;
+
+  // Dynamic backend-provided student info rows (only renders fields present for this org)
+  const infoRows = useMemo(() => {
+    if (!student) return [];
+    const rows: { label: string; value: string }[] = [];
+    if (student.date_of_birth) {
+      rows.push({
+        label: t("student_birth_date"),
+        value: formatDate(student.date_of_birth),
+      });
+    }
+    if (student.gender) {
+      rows.push({
+        label: t("student_gender"),
+        value: translateValue(student.gender),
+      });
+    }
+    if (student.email) {
+      rows.push({ label: t("student_email"), value: student.email });
+    }
+    if (student.phone) {
+      rows.push({ label: t("student_phone"), value: student.phone });
+    }
+    return rows;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [student, t, formatDate]);
+
+  const refreshAll = () => {
+    void studentQuery.refetch();
+    void scheduleQuery.refetch();
+    void examsQuery.refetch();
+    void feesQuery.refetch();
+    void feeTotalsQuery.refetch();
+    void gradesMatrixQuery.refetch();
   };
 
   return (
     <StudentRecordLayout
-      title={fullName}
-      showBack={true}
+      title={t("student_profile")}
+      showBack
       isPending={isResolving || (isLinked && studentQuery.isPending)}
       isError={!isResolving && (!isLinked || studentQuery.isError)}
       canRetry={isLinked}
@@ -76,183 +167,100 @@ export default function StudentIndexScreen() {
           ? undefined
           : t("student_access_denied")
       }
-      onRetry={() => void (isLinked ? studentQuery.refetch() : retryIdentity())}
+      refreshing={
+        studentQuery.isRefetching ||
+        scheduleQuery.isRefetching ||
+        feesQuery.isRefetching ||
+        gradesMatrixQuery.isRefetching
+      }
+      onRefresh={isLinked ? refreshAll : undefined}
+      onRetry={() => void (isLinked ? refreshAll() : retryIdentity())}
     >
       {student ? (
-        <>
-          {/* 1. Hero Identity Card */}
-          <Card variant="default" padding="four">
-            <View className="flex-row items-center gap-four">
-              <Avatar
-                fallback={(student.full_name || "S").charAt(0)}
-                size="lg"
-                className="h-16 w-16 border-2 border-primary/20 bg-primary/10"
-              />
-              <View className="flex-1 gap-half">
-                <Text className="text-lg font-extrabold text-foreground">
-                  {fullName}
+        <View className="gap-5">
+          {/* 1. Centered Profile Hero (matching Profile Settings, no duplicate header name) */}
+          <View className="items-center gap-2 pt-1">
+            <Avatar name={fullName} size={74} />
+            <Text className="px-4 text-center text-lg font-bold tracking-tight text-foreground">
+              {fullName}
+            </Text>
+            <View className="flex-row flex-wrap items-center justify-center gap-2">
+              {classLabel ? (
+                <Text className="text-xs font-medium text-muted-foreground">
+                  {classLabel}
                 </Text>
-                <View className="flex-row items-center gap-two">
-                  <Badge variant="secondary" className="px-two py-half">
-                    <Text className="text-xs font-bold text-primary">
-                      {student.student_number ||
-                        `ID: #${student.id.slice(0, 6)}`}
-                    </Text>
-                  </Badge>
-                  <Badge variant="outline" className="px-two py-half">
-                    <Text className="text-[10px] font-semibold text-muted-foreground">
-                      {studentValue(student.status)}
-                    </Text>
-                  </Badge>
+              ) : null}
+              {student.student_number ? (
+                <Text className="font-mono text-xs text-muted-foreground">
+                  #{student.student_number}
+                </Text>
+              ) : null}
+              {statusLabel ? (
+                <Badge variant="outline" size="sm">
+                  {statusLabel}
+                </Badge>
+              ) : null}
+            </View>
+          </View>
+
+          {/* Dynamic Backend Student Details */}
+          {infoRows.length > 0 ? (
+            <View className="overflow-hidden rounded-md border border-border bg-card">
+              {infoRows.map((row, idx) => (
+                <View
+                  key={row.label}
+                  className={`flex-row items-center justify-between gap-3 px-4 py-2.5 ${
+                    idx > 0 ? "border-t border-border/50" : ""
+                  }`}
+                >
+                  <Text className="text-xs font-medium text-muted-foreground">
+                    {row.label}
+                  </Text>
+                  <Text className="text-xs font-semibold text-foreground">
+                    {row.value}
+                  </Text>
                 </View>
-              </View>
+              ))}
             </View>
-          </Card>
+          ) : null}
 
-          {/* 2. Academic Modules Action Grid (2-column layout) */}
-          <View className="gap-three">
-            <Text className="text-base font-bold text-foreground">
-              {t("home_services") || "Academic Portals"}
+          {/* 2. Important / Recent Events */}
+          <StudentRecentEvents exams={exams} fees={fees} />
+
+          {/* 3. Direct Weekly Schedule */}
+          <View className="gap-2">
+            <Text className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("student_schedule")}
             </Text>
-
-            <View className="flex-row gap-three">
-              <ModuleGridCard
-                icon={<ChartBar size={22} color={theme.primary} />}
-                title={t("student_grades")}
-                subtitle={t("domain_grades")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/student/[id]/grades",
-                    params: { id: student.id },
-                  })
-                }
-              />
-              <ModuleGridCard
-                icon={
-                  <ClipboardDocumentCheck size={22} color={theme.primary} />
-                }
-                title={t("student_attendance")}
-                subtitle={t("domain_attendance")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/student/[id]/attendance",
-                    params: { id: student.id },
-                  })
-                }
-              />
-            </View>
-
-            <View className="flex-row gap-three">
-              <ModuleGridCard
-                icon={<Calendar size={22} color={theme.primary} />}
-                title={t("student_schedule")}
-                subtitle={t("domain_schedule")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/student/[id]/schedule",
-                    params: { id: student.id },
-                  })
-                }
-              />
-              <ModuleGridCard
-                icon={<AcademicCap size={22} color={theme.primary} />}
-                title={t("student_exams")}
-                subtitle={t("student_exams_description")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/student/[id]/exams",
-                    params: { id: student.id },
-                  })
-                }
-              />
-            </View>
-
-            <View className="flex-row gap-three">
-              <ModuleGridCard
-                icon={<CreditCard size={22} color={theme.primary} />}
-                title={t("student_fees")}
-                subtitle={t("student_fees_description")}
-                onPress={() =>
-                  router.push({
-                    pathname: "/(app)/student/[id]/fees",
-                    params: { id: student.id },
-                  })
-                }
-              />
-            </View>
+            <ScheduleTimeline
+              items={schedule}
+              emptyTitle={t("teacher_no_lesson_today")}
+            />
           </View>
 
-          {/* 3. Biographical & Contact Information */}
-          <View className="gap-three pt-two">
-            <Text className="text-base font-bold text-foreground">
-              {t("profile_title") || "Student Information"}
-            </Text>
+          {/* 4. Account Statement (First 5 + Show More + View Full Statement) */}
+          <StudentStatementSection
+            fees={fees}
+            totals={totals}
+            onViewAll={
+              studentId
+                ? () => router.push(`/(app)/student/${studentId}/fees`)
+                : undefined
+            }
+          />
 
-            <Card variant="default" padding="four" className="gap-three">
-              {student.date_of_birth ? (
-                <DetailRow
-                  label={t("student_birth_date")}
-                  value={formatDate(student.date_of_birth)}
-                />
-              ) : null}
-              {student.gender ? (
-                <DetailRow
-                  label={t("student_gender")}
-                  value={studentValue(student.gender)}
-                />
-              ) : null}
-              {student.email ? (
-                <DetailRow label={t("student_email")} value={student.email} />
-              ) : null}
-              {student.phone ? (
-                <DetailRow label={t("student_phone")} value={student.phone} />
-              ) : null}
-            </Card>
-          </View>
-        </>
+          {/* 5. Latest Period Grades Grouped by Subject (First 5 + View All Grades) */}
+          <StudentGradesSection
+            data={gradesData}
+            filterPeriodId={latestGradePeriodId}
+            onViewAll={
+              studentId
+                ? () => router.push(`/(app)/student/${studentId}/grades`)
+                : undefined
+            }
+          />
+        </View>
       ) : null}
     </StudentRecordLayout>
-  );
-}
-
-function ModuleGridCard({
-  icon,
-  title,
-  subtitle,
-  onPress,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  subtitle: string;
-  onPress: () => void;
-}) {
-  return (
-    <Card
-      variant="interactive"
-      padding="four"
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${subtitle}`}
-      onPress={onPress}
-      className="min-h-28 flex-1 gap-three"
-    >
-      <View className="h-10 w-10 items-center justify-center rounded-md bg-primary/10">
-        {icon}
-      </View>
-      <View className="gap-half">
-        <Text className="text-sm font-bold text-foreground">{title}</Text>
-        <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-          {subtitle}
-        </Text>
-      </View>
-    </Card>
-  );
-}
-
-function DetailRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View className="flex-row items-center justify-between border-b border-border/40 pb-two">
-      <Text className="text-xs font-medium text-muted-foreground">{label}</Text>
-      <Text className="text-xs font-bold text-foreground">{value}</Text>
-    </View>
   );
 }

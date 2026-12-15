@@ -29,14 +29,17 @@ import {
 } from "react-native";
 import Animated, {
   Easing,
+  runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
-  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CheckCircle } from "@orbis/icons/native";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useTheme } from "@/hooks/use-theme";
+import { useI18n } from "@/lib/i18n";
 import { Text } from "@/components/ui/text";
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
@@ -86,9 +89,22 @@ function measureTrigger(
   callback: (x: number, y: number, width: number, height: number) => void,
 ) {
   if (!ref.current) return;
-  ref.current.measureInWindow((x, y, width, height) => {
-    callback(x, y, width, height);
-  });
+
+  if (Platform.OS === "android") {
+    ref.current.measure((_x, _y, width, height, pageX, pageY) => {
+      if (pageX === undefined || pageY === undefined) {
+        ref.current?.measureInWindow((wx, wy, ww, wh) => {
+          callback(wx, wy, ww, wh);
+        });
+        return;
+      }
+      callback(pageX, pageY, width, height);
+    });
+  } else {
+    ref.current.measureInWindow((x, y, width, height) => {
+      callback(x, y, width, height);
+    });
+  }
 }
 
 // ─── DropdownMenu Root ──────────────────────────────────────────────────────────
@@ -125,9 +141,9 @@ export const DropdownMenu = ({
     if (visible) return;
 
     measureTrigger(triggerRef, (x, y, width, height) => {
-      const itemHeight = 48;
+      const itemHeight = 52;
       const verticalPadding = 16;
-      const verticalOffset = 6;
+      const verticalOffset = 8;
       const minHorizontalGap = 16;
       const menuHeight = itemCount * itemHeight + verticalPadding;
 
@@ -233,30 +249,44 @@ export const DropdownMenuContent = ({
   children,
   menuWidth = 240,
 }: DropdownMenuContentProps) => {
+  const isDark = useColorScheme() === "dark";
+  const { isArabic } = useI18n();
   const theme = useTheme();
+  const reduceMotion = useReducedMotion();
   const context = useContext(DropdownMenuContext);
 
+  const open = Boolean(context?.open);
+  const [shouldRender, setShouldRender] = useState(open);
   const animProgress = useSharedValue(0);
 
+  if (open && !shouldRender) {
+    setShouldRender(true);
+  }
+
   React.useEffect(() => {
-    if (context?.open) {
-      animProgress.value = withSpring(1, {
-        damping: 22,
-        stiffness: 340,
-        mass: 0.6,
+    if (open) {
+      animProgress.value = withTiming(1, {
+        duration: reduceMotion ? 0 : 150,
+        easing: Easing.out(Easing.cubic),
       });
-    } else {
-      animProgress.value = withTiming(0, {
-        duration: 120,
-        easing: Easing.out(Easing.ease),
-      });
+    } else if (shouldRender) {
+      animProgress.value = withTiming(
+        0,
+        {
+          duration: reduceMotion ? 0 : 110,
+          easing: Easing.in(Easing.cubic),
+        },
+        (finished) => {
+          if (finished) runOnJS(setShouldRender)(false);
+        },
+      );
     }
-  }, [context?.open, animProgress]);
+  }, [animProgress, open, reduceMotion, shouldRender]);
 
   const animatedMenuStyle = useAnimatedStyle(() => ({
     opacity: animProgress.value,
     transform: [
-      { scale: 0.94 + animProgress.value * 0.06 },
+      { scale: 0.95 + animProgress.value * 0.05 },
       { translateY: -6 + animProgress.value * 6 },
     ],
   }));
@@ -265,20 +295,26 @@ export const DropdownMenuContent = ({
     return null;
   }
 
-  const { open, closeMenu, menuPosition } = context;
+  const { closeMenu, menuPosition } = context;
 
-  if (!open) return null;
+  if (!shouldRender && !open) return null;
 
   return (
     <Modal
-      visible={open}
+      visible={shouldRender}
       transparent
       animationType="none"
       statusBarTranslucent
       onRequestClose={() => closeMenu()}
     >
       <DropdownMenuContext.Provider value={context}>
-        <View style={styles.modalContainer}>
+        <View
+          className={isDark ? "dark" : undefined}
+          style={[
+            styles.modalContainer,
+            { direction: isArabic ? "rtl" : "ltr" },
+          ]}
+        >
           {/* Backdrop */}
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -299,7 +335,7 @@ export const DropdownMenuContent = ({
                 right: menuPosition.right,
                 width: menuPosition.width || menuWidth,
                 borderColor: theme.border,
-                backgroundColor: theme.card,
+                backgroundColor: theme.cardElevated,
               },
               animatedMenuStyle,
             ]}
@@ -347,7 +383,7 @@ export const DropdownMenuItem = ({
       accessibilityState={{ selected, disabled }}
       style={[
         styles.menuItem,
-        selected && { backgroundColor: theme.accentLight },
+        selected && { backgroundColor: theme.backgroundSelected },
         disabled && { opacity: 0.5 },
         style,
       ]}
@@ -359,8 +395,8 @@ export const DropdownMenuItem = ({
           style={[
             styles.menuItemText,
             {
-              color: selected ? theme.primary : theme.text,
-              fontWeight: selected ? "700" : "500",
+              color: selected ? theme.text : theme.textSecondary,
+              fontWeight: selected ? "600" : "400",
             },
           ]}
         >
@@ -368,7 +404,7 @@ export const DropdownMenuItem = ({
         </Text>
       </View>
 
-      {selected ? <CheckCircle size={18} color={theme.primary} /> : null}
+      {selected ? <CheckCircle size={18} color={theme.text} /> : null}
     </TouchableOpacity>
   );
 };
@@ -416,42 +452,43 @@ const styles = StyleSheet.create({
   },
   menuContainer: {
     position: "absolute",
-    borderRadius: 12,
+    borderRadius: 16,
     overflow: "hidden",
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     ...Platform.select({
       ios: {
         shadowColor: "#000000",
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.16,
-        shadowRadius: 18,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.18,
+        shadowRadius: 24,
       },
       android: {
-        elevation: 10,
+        elevation: 12,
       },
     }),
   },
   menuBody: {
-    paddingVertical: 4,
+    paddingVertical: 6,
   },
   menuItem: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 12,
-    marginHorizontal: 4,
-    borderRadius: 6,
+    marginHorizontal: 6,
+    borderRadius: 8,
     minHeight: 44,
   },
   menuItemLeading: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
     flex: 1,
   },
   menuItemText: {
-    ...{ fontSize: 14, lineHeight: 20, fontWeight: "400" },
+    fontSize: 14,
+    letterSpacing: -0.1,
     flexShrink: 1,
   },
   menuAvatar: {

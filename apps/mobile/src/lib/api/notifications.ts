@@ -51,23 +51,14 @@ function extractData<T>(response: unknown): T {
 export async function fetchNotifications(
   params?: ListNotificationsParams,
 ): Promise<NotificationDto[]> {
-  const query = new URLSearchParams();
-  if (params?.category) query.set("category", params.category);
-  if (params?.is_read !== undefined)
-    query.set("is_read", String(params.is_read));
-  if (params?.limit) query.set("limit", String(params.limit));
-  if (params?.offset) query.set("offset", String(params.offset));
-
-  const qs = query.toString();
-  const url = `/api/v1/notifications${qs ? `?${qs}` : ""}`;
-  const res = await api.client.get<ApiResponse<NotificationDto[]>>({ url });
+  const res = await api.listNotifications({
+    query: params,
+  });
   return extractData<NotificationDto[]>(res);
 }
 
 export async function fetchUnreadCount(): Promise<number> {
-  const res = await api.client.get<ApiResponse<UnreadCountDto>>({
-    url: "/api/v1/notifications/unread-count",
-  });
+  const res = await api.getUnreadCount();
   const payload = extractData<UnreadCountDto>(res);
   if (typeof payload.count !== "number") {
     throw new Error("Invalid unread notification count response.");
@@ -76,40 +67,48 @@ export async function fetchUnreadCount(): Promise<number> {
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
-  await api.client.patch({ url: `/api/v1/notifications/${id}/read` });
+  await api.markRead({ path: { id }, throwOnError: true });
 }
 
 export async function markAllNotificationsRead(): Promise<number> {
-  const res = await api.client.post<ApiResponse<MarkAllReadDto>>({
-    url: "/api/v1/notifications/read-all",
-  });
+  const res = await api.markAllRead();
   return extractData<MarkAllReadDto>(res).updated;
 }
 
 export async function dismissNotification(id: string): Promise<void> {
-  await api.client.patch({ url: `/api/v1/notifications/${id}/dismiss` });
+  await api.dismissNotification({ path: { id }, throwOnError: true });
+}
+
+export async function dismissAllNotifications(): Promise<number> {
+  const res = await api.dismissAllNotifications();
+  return extractData<MarkAllReadDto>(res).updated;
+}
+
+export async function bulkApproveOverrides(input?: {
+  override_type?: string;
+  notes?: string;
+}): Promise<{ approved_count: number; failed_count: number }> {
+  const res = await api.client.post<
+    ApiResponse<{ approved_count: number; failed_count: number }>
+  >({
+    url: "/api/v1/overrides/bulk-approve",
+    body: input ?? {},
+  });
+  return extractData<{ approved_count: number; failed_count: number }>(res);
 }
 
 export async function fetchNotificationPreferences(): Promise<
   NotificationPreferenceResponseDto[]
 > {
-  const res = await api.client.get<
-    ApiResponse<NotificationPreferenceResponseDto[]>
-  >({
-    url: "/api/v1/notifications/preferences",
-  });
+  const res = await api.getPreferences();
   return extractData<NotificationPreferenceResponseDto[]>(res);
 }
 
 export async function updateNotificationPreferences(
   preferences: NotificationPreferenceInput[],
 ): Promise<NotificationPreferenceResponseDto[]> {
-  const res = await api.client.put<
-    ApiResponse<NotificationPreferenceResponseDto[]>
-  >({
-    url: "/api/v1/notifications/preferences",
+  const res = await api.updatePreferences({
     body: { preferences },
-    headers: { "Content-Type": "application/json" },
   });
   return extractData<NotificationPreferenceResponseDto[]>(res);
 }

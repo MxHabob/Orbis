@@ -1491,6 +1491,40 @@ pub async fn list_grades(
     State(state): State<AppState>,
     Query(q): Query<GradeQuery>,
 ) -> Result<Json<ApiResponse<Vec<GradeDto>>>, ApiError> {
+    use orbis_domain::iam::{actor::Actor, permission::Permission};
+
+    let is_academic_manager = state
+        .permission_checker
+        .check(&ctx, Permission::SectionWrite)
+        .await
+        .is_ok();
+
+    if !is_academic_manager {
+        if let Some(section_subject_id) = q.section_subject_id {
+            let Actor::User(actor_id) = ctx.actor else {
+                return Err(ApiError::forbidden("Subject grade access denied"));
+            };
+            let employee = state
+                .employee_repo
+                .find_by_user_id(ctx.tenant_id, actor_id)
+                .await?
+                .ok_or_else(|| ApiError::forbidden("Subject grade access denied"))?;
+            let ss = state
+                .assessment_service
+                .section_subject_repo
+                .find_by_id(section_subject_id)
+                .await?
+                .ok_or_else(|| ApiError::not_found("Section subject not found"))?;
+            let emp_id = employee.id;
+            let is_assigned_teacher = ss.instructor_id == Some(emp_id)
+                || ss.assistant_instructor_id == Some(emp_id)
+                || ss.substitute_instructor_id == Some(emp_id);
+            if !is_assigned_teacher {
+                return Err(ApiError::forbidden("Not assigned to teach this subject"));
+            }
+        }
+    }
+
     let grades = state
         .assessment_service
         .list_grades_for_request(&ctx, q.student_id, q.section_subject_id)

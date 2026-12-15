@@ -1,12 +1,15 @@
-import { useRouter } from "expo-router";
+import { AcademicCap } from "@orbis/icons/native";
 import { useQuery } from "@tanstack/react-query";
-import { AcademicCap, ChevronLeft, ChevronRight } from "@orbis/icons/native";
-import { Pressable, Text, View } from "react-native";
+import { useRouter } from "expo-router";
+import React from "react";
+import { View } from "react-native";
+import { Header } from "@/components/header";
+import { Divider } from "@/components/layout/divider";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { LoadingState } from "@/components/ui/loading-state";
+import { ListItem } from "@/components/ui/list-item";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useEntitlements } from "@/hooks/use-entitlements";
 import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api/client";
@@ -26,7 +29,6 @@ export default function LearningCoursesScreen() {
   const { isModuleEnabled, isLoading: entitlementsLoading } = useEntitlements();
 
   const learningEnabled = isModuleEnabled("learning");
-  const BackIcon = isArabic ? ChevronRight : ChevronLeft;
 
   const coursesQuery = useQuery<MobileCourse[]>({
     queryKey: ["learning", "courses"],
@@ -50,64 +52,71 @@ export default function LearningCoursesScreen() {
   });
 
   return (
-    <ScreenScrollView
-      edges={["top", "bottom", "left", "right"]}
-      onRefresh={() => coursesQuery.refetch()}
-      refreshing={coursesQuery.isRefetching}
-    >
-      <View className="flex-row items-center justify-between mb-4">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel={t("learning_back")}
-          hitSlop={8}
-          className="h-11 w-11 items-center justify-center rounded-md border border-border bg-card"
-        >
-          <BackIcon size={20} color={theme.foreground} />
-        </Pressable>
-        <Text className="text-lg font-semibold text-foreground">
-          {t("learning_title")}
-        </Text>
-        <View className="w-11" />
-      </View>
-
-      {entitlementsLoading ? (
-        <LoadingState />
-      ) : !learningEnabled ? (
-        <EmptyState
-          icon={<AcademicCap size={32} color={theme.mutedForeground} />}
-          title={t("learning_title")}
-          description={t("learning_disabled_desc")}
-        />
-      ) : coursesQuery.isLoading ? (
-        <LoadingState />
-      ) : (coursesQuery.data?.length ?? 0) === 0 ? (
-        <EmptyState
-          icon={<AcademicCap size={32} color={theme.mutedForeground} />}
-          title={t("learning_courses_title")}
-          description={t("learning_no_courses")}
-        />
-      ) : (
-        <View className="gap-3">
-          {coursesQuery.data?.map((course) => (
-            <Card key={course.id} className="p-4">
-              <View className="flex-row items-center justify-between gap-3">
-                <View className="flex-1 gap-1">
-                  <Text
-                    className="text-base font-medium text-foreground"
-                    style={{ textAlign: isArabic ? "right" : "left" }}
-                  >
-                    {isArabic && course.title_ar
-                      ? course.title_ar
-                      : course.title}
-                  </Text>
-                </View>
-                <Badge variant="secondary">{course.status}</Badge>
-              </View>
-            </Card>
-          ))}
-        </View>
-      )}
-    </ScreenScrollView>
+    <View className="flex-1 bg-background">
+      <Header
+        title={t("learning_title")}
+        showBack
+        onBack={() => router.back()}
+      />
+      <ScreenScrollView
+        edges={["bottom", "left", "right"]}
+        onRefresh={() => coursesQuery.refetch()}
+        refreshing={coursesQuery.isRefetching}
+        contentContainerStyle={{
+          width: "100%",
+          maxWidth: 680,
+          alignSelf: "center",
+          paddingHorizontal: 16,
+          paddingTop: 12,
+          paddingBottom: 32,
+        }}
+      >
+        {entitlementsLoading || coursesQuery.isLoading ? (
+          <View className="gap-three rounded-md border border-border bg-card p-three">
+            <Skeleton width="100%" height={44} borderRadius={6} />
+            <Skeleton width="100%" height={44} borderRadius={6} />
+            <Skeleton width="100%" height={44} borderRadius={6} />
+          </View>
+        ) : !learningEnabled ? (
+          <EmptyState
+            icon={<AcademicCap size={28} color={theme.mutedForeground} />}
+            title={t("learning_title")}
+            description={t("learning_disabled_desc")}
+          />
+        ) : (coursesQuery.data?.length ?? 0) === 0 ? (
+          <EmptyState
+            icon={<AcademicCap size={28} color={theme.mutedForeground} />}
+            title={t("learning_courses_title")}
+            description={t("learning_no_courses")}
+          />
+        ) : (
+          <View className="overflow-hidden rounded-md border border-border bg-card">
+            {coursesQuery.data?.map((course, idx) => (
+              <React.Fragment key={course.id}>
+                {idx > 0 ? <Divider /> : null}
+                <ListItem
+                  title={
+                    isArabic && course.title_ar ? course.title_ar : course.title
+                  }
+                  left={<AcademicCap size={19} color={theme.mutedForeground} />}
+                  right={
+                    <Badge
+                      variant={
+                        course.status.toLowerCase() === "active"
+                          ? "success"
+                          : "secondary"
+                      }
+                      size="sm"
+                    >
+                      {course.status}
+                    </Badge>
+                  }
+                />
+              </React.Fragment>
+            ))}
+          </View>
+        )}
+      </ScreenScrollView>
+    </View>
   );
 }

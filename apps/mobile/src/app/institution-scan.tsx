@@ -1,8 +1,8 @@
 import { Bolt, Camera, XMark } from "@orbis/icons/native";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useIsFocused, useRouter } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { AppState, Linking, Pressable, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, Linking, StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 import { Screen } from "@/components/layout/screen";
 import { Button } from "@/components/ui/button";
@@ -26,15 +26,17 @@ export default function InstitutionScanScreen() {
   const [permissionPending, setPermissionPending] = useState(false);
   const [permissionError, setPermissionError] = useState(false);
   const [torch, setTorch] = useState(false);
-  const [frameSize, setFrameSize] = useState(232);
+  const [frameSize, setFrameSize] = useState(224);
   const scanned = useRef(false);
 
   useEffect(() => {
     if (!isFocused) return;
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active")
+      if (state === "active") {
         void refreshPermission().catch(() => setPermissionError(true));
-      else setTorch(false);
+      } else {
+        setTorch(false);
+      }
     });
     return () => listener.remove();
   }, [isFocused, refreshPermission]);
@@ -46,8 +48,11 @@ export default function InstitutionScanScreen() {
     setPermissionError(false);
     setPermissionPending(true);
     try {
-      if (permission?.canAskAgain === false) await Linking.openSettings();
-      else await requestPermission();
+      if (permission?.canAskAgain === false) {
+        await Linking.openSettings();
+      } else {
+        await requestPermission();
+      }
     } catch {
       setPermissionError(true);
     } finally {
@@ -55,39 +60,30 @@ export default function InstitutionScanScreen() {
     }
   }
 
-  return (
-    <Screen
-      backgroundColor="#101012"
-      statusBarStyle="light"
-      style={styles.screen}
-    >
-      <View
-        style={styles.header}
-        className="flex-row items-center gap-three px-five py-two"
-      >
-        <Text
-          accessibilityRole="header"
-          className="flex-1 text-start text-xl font-bold text-white"
-        >
-          {t("auth_institution_local_camera_title")}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("common_cancel")}
-          onPress={() => router.back()}
-          style={styles.control}
-        >
-          <XMark size={22} color="#fff" />
-        </Pressable>
-      </View>
+  const handleBarcodeScanned = useCallback(
+    ({ data }: { data: string }) => {
+      if (scanned.current || !data.trim()) return;
+      scanned.current = true;
+      setTorch(false);
+      router.dismissTo({
+        pathname: "/institution-select",
+        params: { institutionQr: data },
+      });
+    },
+    [router],
+  );
 
+  return (
+    <Screen edges={["top", "bottom", "left", "right"]}>
+      {/* Instagram-style Full-Height Rounded Camera Card */}
       <View
-        style={styles.stage}
+        className="mx-three mb-three mt-two flex-1 justify-center overflow-hidden bg-card"
+        style={{ borderRadius: 32 }}
         onLayout={({ nativeEvent: { layout } }) =>
           setFrameSize(
             Math.max(
               0,
-              Math.min(280, layout.width * 0.72, layout.height * 0.72),
+              Math.min(252, layout.width * 0.68, layout.height * 0.56),
             ),
           )
         }
@@ -103,21 +99,10 @@ export default function InstitutionScanScreen() {
               setTorch(false);
               setCameraState("error");
             }}
-            onBarcodeScanned={
-              showGuide
-                ? ({ data }) => {
-                    if (scanned.current || !data.trim()) return;
-                    scanned.current = true;
-                    setTorch(false);
-                    router.dismissTo({
-                      pathname: "/institution-select",
-                      params: { institutionQr: data },
-                    });
-                  }
-                : undefined
-            }
+            onBarcodeScanned={showGuide ? handleBarcodeScanned : undefined}
           />
         ) : null}
+
         {showGuide ? (
           <View pointerEvents="none" style={styles.mask}>
             <View style={styles.shade} />
@@ -139,13 +124,13 @@ export default function InstitutionScanScreen() {
         ) : (
           <View className="items-center gap-four px-six">
             {!permission || canScan ? (
-              <LoadingIndicator size="lg" color="#fff" />
+              <LoadingIndicator size="lg" />
             ) : (
-              <Camera size={32} color="#fff" />
+              <Camera size={32} color={theme.mutedForeground} />
             )}
             <Text
               accessibilityLiveRegion="polite"
-              className="text-center text-sm text-white"
+              className="text-center text-sm text-muted-foreground"
             >
               {permissionError || cameraState === "error"
                 ? t("auth_institution_local_camera_error")
@@ -172,49 +157,57 @@ export default function InstitutionScanScreen() {
             ) : null}
           </View>
         )}
-      </View>
 
-      {showGuide ? (
-        <View className="items-center gap-three px-five pb-four pt-three">
-          <Text className="text-center text-sm text-white">
-            {t("auth_institution_local_camera_hint")}
-          </Text>
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityLabel={t("auth_scan_torch")}
-            accessibilityState={{ checked: torch }}
-            onPress={() => setTorch((enabled) => !enabled)}
-            style={[
-              styles.control,
-              torch && { backgroundColor: theme.primary },
-            ]}
-          >
-            <Bolt size={23} color={torch ? theme.primaryForeground : "#fff"} />
-          </Pressable>
+        {/* Top Floating Close Button (Ghost, No Background) */}
+        <View pointerEvents="box-none" style={styles.topControls}>
+          <Button
+            variant="ghost"
+            size="icon-lg"
+            accessibilityLabel={t("common_cancel")}
+            onPress={() => router.back()}
+            icon={<XMark size={24} color="#fff" />}
+          />
         </View>
-      ) : null}
+
+        {/* Bottom Floating Hint + Flash Button (Ghost, No Background) */}
+        {showGuide ? (
+          <View pointerEvents="box-none" style={styles.bottomControls}>
+            <Text className="text-center text-sm font-medium text-white">
+              {t("auth_institution_local_camera_hint")}
+            </Text>
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              accessibilityLabel={t("auth_scan_torch")}
+              onPress={() => setTorch((enabled) => !enabled)}
+              icon={<Bolt size={26} color={torch ? theme.primary : "#fff"} />}
+            />
+          </View>
+        ) : null}
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { backgroundColor: "#101012" },
-  header: { backgroundColor: "#101012" },
-  stage: {
-    flex: 1,
-    overflow: "hidden",
-    justifyContent: "center",
-    backgroundColor: "#080809",
-  },
   mask: { ...StyleSheet.absoluteFill },
   maskRow: { flexDirection: "row" },
-  shade: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.55)" },
-  control: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  shade: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.35)" },
+  topControls: {
+    position: "absolute",
+    top: 14,
+    left: 14,
+    right: 14,
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.13)",
+    justifyContent: "flex-start",
+  },
+  bottomControls: {
+    position: "absolute",
+    bottom: 24,
+    left: 20,
+    right: 20,
+    alignItems: "center",
+    gap: 10,
   },
 });

@@ -1,35 +1,70 @@
+import { FLOATING_HEADER_OFFSET, Header } from "@/components/header";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { DateNavigator } from "@/components/ui/date-navigator";
+import { DateTimePickerDrawer } from "@/components/ui/date-time-picker";
 import { EmptyState } from "@/components/ui/empty-state";
-import { StudentRecordLayout } from "@/components/student-record-layout";
+import { ErrorState } from "@/components/ui/error-state";
+import { SkeletonAttendanceScreen } from "@/components/ui/skeleton";
+import { Text } from "@/components/ui/text";
+import { useToast } from "@/components/ui/toast";
 import {
+  type StudentScheduleItem,
+  type TeacherRosterEntry,
   useBatchMarkAttendanceMutation,
   useClassAttendanceQuery,
   useClassScheduleQuery,
   useCurrentOrgQuery,
   useTeacherClassDataQuery,
-  type StudentScheduleItem,
-  type TeacherRosterEntry,
 } from "@/hooks/use-api-queries";
-import { useEffectiveContext } from "@/providers/effective-context";
-import { formatDateKey } from "@/lib/i18n/format";
-import { useI18n } from "@/lib/i18n";
-import type { TranslationKey } from "@/lib/i18n/types";
+import { useTheme } from "@/hooks/use-theme";
 import type { AttendanceDto } from "@/lib/api/types";
-import { useToast } from "@/components/ui/toast";
-import { useLocalSearchParams } from "expo-router";
-import { useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
-import { Text } from "@/components/ui/text";
+import { useI18n } from "@/lib/i18n";
+import { formatDateKey } from "@/lib/i18n/format";
+import type { TranslationKey } from "@/lib/i18n/types";
+import { useEffectiveContext } from "@/providers/effective-context";
+import { Check, Search, XMark } from "@orbis/icons/native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { memo, useCallback, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const attendanceOptions: {
   value: string;
   key: TranslationKey;
+  activeContainerClass: string;
+  activeTextClass: string;
 }[] = [
-  { value: "present", key: "student_attendance_present" },
-  { value: "absent", key: "student_attendance_absent" },
-  { value: "late", key: "student_attendance_late" },
-  { value: "excused", key: "student_attendance_excused" },
+  {
+    value: "present",
+    key: "student_attendance_present",
+    activeContainerClass: "border-success bg-success/10",
+    activeTextClass: "text-success",
+  },
+  {
+    value: "absent",
+    key: "student_attendance_absent",
+    activeContainerClass: "border-destructive bg-destructive/10",
+    activeTextClass: "text-destructive",
+  },
+  {
+    value: "late",
+    key: "student_attendance_late",
+    activeContainerClass: "border-warning bg-warning/10",
+    activeTextClass: "text-warning",
+  },
+  {
+    value: "excused",
+    key: "student_attendance_excused",
+    activeContainerClass: "border-primary bg-primary/10",
+    activeTextClass: "text-primary",
+  },
 ];
 
 function isValidDate(value: string) {
@@ -46,6 +81,85 @@ function shiftDate(value: string, amount: number) {
   return date.toISOString().slice(0, 10);
 }
 
+interface AttendanceStudentRowProps {
+  entry: TeacherRosterEntry;
+  selectedStatus?: string;
+  isAlreadyRecorded: boolean;
+  isArabic: boolean;
+  onSelectStatus: (studentId: string, status: string) => void;
+}
+
+const AttendanceStudentRow = memo(function AttendanceStudentRow({
+  entry,
+  selectedStatus,
+  isAlreadyRecorded,
+  isArabic,
+  onSelectStatus,
+}: AttendanceStudentRowProps) {
+  const { t } = useI18n();
+  const { student, enrollment } = entry;
+  const studentName = isArabic
+    ? student.name_ar || student.full_name
+    : student.display_name || student.full_name;
+
+  return (
+    <Card variant="outline" padding="three" className="mb-2.5">
+      <View className="gap-2.5">
+        <View className="flex-row items-center justify-between gap-two">
+          <View className="min-w-0 flex-1 flex-row items-center gap-2">
+            <Text
+              numberOfLines={1}
+              className="shrink text-start text-sm font-semibold text-foreground"
+            >
+              {studentName}
+            </Text>
+            {isAlreadyRecorded ? (
+              <View className="rounded-full bg-success/12 px-2 py-0.5">
+                <Text className="text-xs font-semibold text-success">
+                  {t("teacher_already_recorded")}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          {enrollment.student_number ? (
+            <Text className="font-mono text-xs text-muted-foreground">
+              {enrollment.student_number}
+            </Text>
+          ) : null}
+        </View>
+
+        <View className="flex-row gap-1.5">
+          {attendanceOptions.map((option) => {
+            const isSelected = selectedStatus === option.value;
+            return (
+              <Pressable
+                key={option.value}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
+                onPress={() => onSelectStatus(student.id, option.value)}
+                className={`min-h-10 flex-1 items-center justify-center rounded-md border px-2 py-2 active:opacity-80 ${
+                  isSelected
+                    ? option.activeContainerClass
+                    : "border-border bg-background"
+                }`}
+              >
+                <Text
+                  numberOfLines={1}
+                  className={`text-xs font-semibold ${
+                    isSelected ? option.activeTextClass : "text-foreground"
+                  }`}
+                >
+                  {t(option.key)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+    </Card>
+  );
+});
+
 export default function ClassAttendanceScreen() {
   const {
     id,
@@ -56,11 +170,18 @@ export default function ClassAttendanceScreen() {
     lessonId?: string;
     date?: string;
   }>();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const theme = useTheme();
   const classId = typeof id === "string" ? id : undefined;
   const organizationQuery = useCurrentOrgQuery();
   const timeZone = organizationQuery.data?.timezone;
   const today = timeZone ? formatDateKey(new Date(), timeZone) : undefined;
   const [dateOverride, setDate] = useState<string>();
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
   const date =
     dateOverride ??
     (typeof requestedDate === "string" && isValidDate(requestedDate)
@@ -72,6 +193,7 @@ export default function ClassAttendanceScreen() {
   const [selectedStatuses, setSelectedStatuses] = useState<
     Record<string, string>
   >({});
+
   const classQuery = useTeacherClassDataQuery(classId);
   const scheduleQuery = useClassScheduleQuery(classId);
   const attendanceQuery = useClassAttendanceQuery(
@@ -84,6 +206,7 @@ export default function ClassAttendanceScreen() {
   const { t, isArabic, formatDate } = useI18n();
   const toast = useToast();
   const canRecord = hasPermission("attendance:write");
+
   const weekday = new Date(`${date}T00:00:00Z`).getUTCDay() + 1;
   const lessonsToday = useMemo(
     () =>
@@ -97,6 +220,7 @@ export default function ClassAttendanceScreen() {
     lessonsToday.find(({ lesson }) => lesson.id === selectedLessonId) ??
     (lessonsToday.length === 1 ? lessonsToday[0] : undefined);
   const activeLessonId = selectedLesson?.lesson.id;
+
   const recordedByStudent = useMemo(
     () =>
       new Map(
@@ -111,7 +235,31 @@ export default function ClassAttendanceScreen() {
       ),
     [activeLessonId, attendanceQuery.data, selectedLesson],
   );
-  const roster = classQuery.data?.roster ?? [];
+
+  const roster = useMemo(
+    () => classQuery.data?.roster ?? [],
+    [classQuery.data?.roster],
+  );
+
+  const filteredRoster = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return roster;
+    return roster.filter(({ student, enrollment }) => {
+      const name = (
+        student.name_ar ||
+        student.display_name ||
+        student.full_name ||
+        ""
+      ).toLowerCase();
+      const num = (enrollment.student_number || "").toLowerCase();
+      return (
+        name.includes(q) ||
+        (student.full_name || "").toLowerCase().includes(q) ||
+        num.includes(q)
+      );
+    });
+  }, [roster, searchQuery]);
+
   const markedCount = roster.filter(({ student }: TeacherRosterEntry) => {
     const status = selectedStatuses[student.id];
     const existingStatus = recordedByStudent
@@ -119,6 +267,7 @@ export default function ClassAttendanceScreen() {
       ?.status.toLowerCase();
     return status && status !== existingStatus;
   }).length;
+
   const isError =
     !classQuery.isInScope ||
     organizationQuery.isError ||
@@ -132,6 +281,28 @@ export default function ClassAttendanceScreen() {
       classQuery.isPending ||
       scheduleQuery.isPending ||
       attendanceQuery.isPending);
+
+  const handleSelectStatus = useCallback(
+    (studentId: string, status: string) => {
+      setSelectedStatuses((current) => ({
+        ...current,
+        [studentId]: status,
+      }));
+    },
+    [],
+  );
+
+  const markAllPresent = useCallback(() => {
+    setSelectedStatuses((current) => {
+      const next = { ...current };
+      for (const { student } of filteredRoster) {
+        if (!next[student.id] && !recordedByStudent.has(student.id)) {
+          next[student.id] = "present";
+        }
+      }
+      return next;
+    });
+  }, [filteredRoster, recordedByStudent]);
 
   const saveAttendance = async () => {
     if (!classId || !date || !canRecord || !selectedLesson) return;
@@ -161,60 +332,75 @@ export default function ClassAttendanceScreen() {
     }
   };
 
-  return (
-    <StudentRecordLayout
-      title={t("teacher_mark_attendance")}
-      isPending={isPending}
-      isError={!classId || isError}
-      canRetry={classQuery.isInScope}
-      errorDescription={
-        classQuery.isInScope ? undefined : t("class_access_denied")
-      }
-      onRetry={() => {
-        void classQuery.refetch();
-        void scheduleQuery.refetch();
-        if (date) void attendanceQuery.refetch();
-        if (!organizationQuery.data || organizationQuery.isError)
-          void organizationQuery.refetch();
-      }}
-    >
-      <View className="gap-three">
-        <View className="flex-row items-center justify-between gap-three">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("teacher_previous_day")}
-            onPress={() => {
-              if (date) setDate(shiftDate(date, -1));
-              setSelectedLessonId("");
-              setSelectedStatuses({});
-            }}
-            className="rounded-md border border-border bg-card px-three py-two"
-          >
-            <Text className="text-sm font-semibold text-foreground">‹</Text>
-          </Pressable>
-          <View className="items-center gap-one">
-            <Text className="text-sm font-semibold text-foreground">
-              {formatDate(date)}
-            </Text>
-            {date === today ? (
-              <Text className="text-xs text-muted-foreground">
-                {t("teacher_today")}
-              </Text>
-            ) : null}
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("teacher_next_day")}
-            onPress={() => {
-              if (date) setDate(shiftDate(date, 1));
-              setSelectedLessonId("");
-              setSelectedStatuses({});
-            }}
-            className="rounded-md border border-border bg-card px-three py-two"
-          >
-            <Text className="text-sm font-semibold text-foreground">›</Text>
-          </Pressable>
-        </View>
+  const refreshAll = useCallback(() => {
+    void classQuery.refetch();
+    void scheduleQuery.refetch();
+    if (date) void attendanceQuery.refetch();
+    if (!organizationQuery.data || organizationQuery.isError) {
+      void organizationQuery.refetch();
+    }
+  }, [attendanceQuery, classQuery, date, organizationQuery, scheduleQuery]);
+
+  const keyExtractor = useCallback(
+    (item: TeacherRosterEntry) => String(item.student.id),
+    [],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: TeacherRosterEntry }) => {
+      const record = recordedByStudent.get(item.student.id);
+      const selectedStatus =
+        selectedStatuses[item.student.id] ?? record?.status.toLowerCase();
+      return (
+        <AttendanceStudentRow
+          entry={item}
+          selectedStatus={selectedStatus}
+          isAlreadyRecorded={Boolean(record)}
+          isArabic={isArabic}
+          onSelectStatus={handleSelectStatus}
+        />
+      );
+    },
+    [handleSelectStatus, isArabic, recordedByStudent, selectedStatuses],
+  );
+
+  const showFloatingActionBar =
+    canRecord &&
+    Boolean(selectedLesson) &&
+    roster.length > 0 &&
+    !isPending &&
+    !isError;
+
+  const listHeader = useMemo(
+    () => (
+      <View className="mb-three gap-three">
+        <DateNavigator
+          dateLabel={formatDate(date)}
+          isToday={Boolean(date && today && date === today)}
+          onPreviousDay={() => {
+            if (date) setDate(shiftDate(date, -1));
+            setSelectedLessonId("");
+            setSelectedStatuses({});
+          }}
+          onNextDay={() => {
+            if (date) setDate(shiftDate(date, 1));
+            setSelectedLessonId("");
+            setSelectedStatuses({});
+          }}
+          onOpenPicker={() => {
+            if (date) setDatePickerOpen(true);
+          }}
+          onJumpToToday={
+            today
+              ? () => {
+                  setDate(today);
+                  setSelectedLessonId("");
+                  setSelectedStatuses({});
+                }
+              : undefined
+          }
+        />
+
         {!canRecord ? (
           <EmptyState title={t("teacher_no_permission")} />
         ) : scheduleQuery.data && lessonsToday.length === 0 ? (
@@ -223,7 +409,7 @@ export default function ClassAttendanceScreen() {
             description={t("teacher_no_lesson_today_hint")}
           />
         ) : lessonsToday.length > 1 && !selectedLesson ? (
-          <View className="gap-three">
+          <View className="gap-two">
             <Text className="text-sm font-semibold text-foreground">
               {t("teacher_select_lesson")}
             </Text>
@@ -262,102 +448,218 @@ export default function ClassAttendanceScreen() {
             title={t("teacher_select_lesson")}
             description={t("teacher_select_lesson_hint")}
           />
-        ) : roster.length === 0 ? (
-          <EmptyState title={t("teacher_no_students")} />
+        ) : searchOpen ? (
+          <View className="min-h-[48px] flex-row items-center gap-two rounded-md border border-primary/50 bg-card px-3 py-1.5">
+            <Search size={16} color={theme.mutedForeground} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={t("class_search_students")}
+              placeholderTextColor={theme.mutedForeground}
+              autoFocus
+              returnKeyType="search"
+              className="min-h-9 flex-1 py-1 text-sm text-foreground"
+              style={{ textAlign: isArabic ? "right" : "left" }}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("common_cancel")}
+              hitSlop={8}
+              onPress={() => {
+                setSearchQuery("");
+                setSearchOpen(false);
+              }}
+              className="h-8 w-8 items-center justify-center rounded-md bg-muted/60 active:opacity-75"
+            >
+              <XMark size={15} color={theme.foreground} />
+            </Pressable>
+          </View>
         ) : (
-          <>
-            <View className="gap-one">
-              <Text className="text-base font-semibold text-foreground">
-                {isArabic
+          <View className="min-h-[48px] flex-row items-center justify-between gap-two rounded-md border border-border bg-card px-3.5 py-2">
+            <View className="min-w-0 flex-1 flex-row items-center gap-two">
+              <Text
+                numberOfLines={1}
+                className="shrink text-sm font-semibold text-foreground"
+              >
+                {(isArabic
                   ? selectedLesson.subject?.name_ar ||
                     selectedLesson.subject?.name
                   : selectedLesson.subject?.name ||
-                    selectedLesson.subject?.name_ar}
+                    selectedLesson.subject?.name_ar) || t("domain_schedule")}
               </Text>
-              <Text className="text-xs text-muted-foreground">
+              <Text className="font-mono text-xs text-muted-foreground">
                 {selectedLesson.timeSlot.start_time} –{" "}
                 {selectedLesson.timeSlot.end_time}
               </Text>
             </View>
-            {roster.map(({ student, enrollment }: TeacherRosterEntry) => {
-              const record = recordedByStudent.get(student.id);
-              const selectedStatus =
-                selectedStatuses[student.id] ?? record?.status.toLowerCase();
-              const studentName = isArabic
-                ? student.name_ar || student.full_name
-                : student.display_name || student.full_name;
-              return (
-                <Card key={student.id} variant="outline" padding="three">
-                  <View className="gap-three">
-                    <View className="flex-row items-center justify-between gap-two">
-                      <Text className="flex-1 text-sm font-semibold text-foreground">
-                        {studentName}
-                      </Text>
-                      <Text className="text-xs text-muted-foreground">
-                        {enrollment.student_number}
-                      </Text>
-                    </View>
-                    {record ? (
-                      <Text className="text-xs font-medium text-success">
-                        {t("teacher_already_recorded")}
-                      </Text>
-                    ) : null}
-                    <View className="gap-two">
-                      <Text className="text-xs text-muted-foreground">
-                        {t("teacher_select_status")}
-                      </Text>
-                      <View className="flex-row flex-wrap gap-two">
-                        {attendanceOptions.map((option) => {
-                          const isSelected = selectedStatus === option.value;
-                          return (
-                            <Pressable
-                              key={option.value}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected: isSelected }}
-                              onPress={() =>
-                                setSelectedStatuses((current) => ({
-                                  ...current,
-                                  [student.id]: option.value,
-                                }))
-                              }
-                              className={`min-h-11 items-center justify-center rounded-md border px-three py-two ${
-                                isSelected
-                                  ? "border-primary bg-primary/10"
-                                  : "border-border bg-card"
-                              }`}
-                            >
-                              <Text
-                                className={`text-xs font-semibold ${
-                                  isSelected
-                                    ? "text-primary"
-                                    : "text-foreground"
-                                }`}
-                              >
-                                {t(option.key)}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  </View>
-                </Card>
-              );
-            })}
-            <Button
-              title={t("teacher_save_attendance")}
-              onPress={() => void saveAttendance()}
-              loading={mutation.isPending}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("common_search")}
+              hitSlop={8}
+              onPress={() => setSearchOpen(true)}
+              className="h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-background active:opacity-75"
+            >
+              <Search size={15} color={theme.foreground} />
+            </Pressable>
+          </View>
+        )}
+      </View>
+    ),
+    [
+      canRecord,
+      date,
+      formatDate,
+      isArabic,
+      lessonsToday,
+      scheduleQuery.data,
+      searchOpen,
+      searchQuery,
+      selectedLesson,
+      selectedLessonId,
+      t,
+      theme.foreground,
+      theme.mutedForeground,
+      today,
+    ],
+  );
+
+  const bottomInset = Math.max(insets.bottom, 12) + 4;
+
+  return (
+    <View className="flex-1 bg-background">
+      <Header
+        floating
+        title={t("teacher_mark_attendance")}
+        showBack
+        onBack={() => router.back()}
+      />
+
+      <View
+        className="flex-1 px-4"
+        style={{ paddingTop: insets.top + FLOATING_HEADER_OFFSET }}
+      >
+        {isPending ? (
+          <SkeletonAttendanceScreen rows={5} />
+        ) : !classId || isError ? (
+          <ErrorState
+            title={t("common_error")}
+            description={
+              classQuery.isInScope ? undefined : t("class_access_denied")
+            }
+            onRetry={classQuery.isInScope ? refreshAll : undefined}
+          />
+        ) : (
+          <FlatList
+            data={selectedLesson && canRecord ? filteredRoster : []}
+            keyExtractor={keyExtractor}
+            renderItem={renderItem}
+            ListHeaderComponent={listHeader}
+            ListEmptyComponent={
+              selectedLesson && canRecord ? (
+                <EmptyState title={t("teacher_no_students")} />
+              ) : undefined
+            }
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={7}
+            removeClippedSubviews
+            keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl
+                refreshing={
+                  classQuery.isRefetching || attendanceQuery.isRefetching
+                }
+                onRefresh={refreshAll}
+                tintColor={theme.primary}
+                colors={[theme.primary]}
+              />
+            }
+            contentContainerStyle={{
+              paddingBottom: showFloatingActionBar ? bottomInset + 84 : 40,
+            }}
+          />
+        )}
+      </View>
+
+      {/* Centered Floating Bottom Bar: Mark All Present + Save */}
+      {showFloatingActionBar ? (
+        <View
+          pointerEvents="box-none"
+          className="absolute inset-x-0 bottom-0 z-40 items-center px-4"
+          style={{ paddingBottom: bottomInset }}
+        >
+          <View
+            className="flex-row items-center gap-2 rounded-full border border-border bg-card p-1.5"
+            style={{
+              shadowColor: "#000",
+              shadowOffset: { width: 0, height: 4 },
+              shadowOpacity: 0.08,
+              shadowRadius: 12,
+              elevation: 4,
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              onPress={markAllPresent}
+              className="h-11 flex-row items-center justify-center gap-1.5 rounded-full border border-border bg-background px-4 active:scale-[0.98] active:opacity-80"
+            >
+              <Check size={15} color={theme.foreground} />
+              <Text
+                numberOfLines={1}
+                className="text-sm font-semibold text-foreground"
+              >
+                {t("teacher_mark_all_present")}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
               disabled={
                 markedCount === 0 ||
                 attendanceQuery.isPending ||
-                !selectedLesson
+                !selectedLesson ||
+                mutation.isPending
               }
-              fullWidth
-            />
-          </>
-        )}
-      </View>
-    </StudentRecordLayout>
+              onPress={() => void saveAttendance()}
+              className={`h-11 flex-row items-center justify-center gap-1.5 rounded-full px-5 active:scale-[0.98] active:opacity-85 ${
+                markedCount === 0 ||
+                attendanceQuery.isPending ||
+                !selectedLesson
+                  ? "bg-primary/40"
+                  : "bg-primary"
+              }`}
+            >
+              {mutation.isPending ? (
+                <ActivityIndicator size="small" color="#ffffff" />
+              ) : null}
+              <Text
+                numberOfLines={1}
+                className="text-sm font-semibold text-primary-foreground"
+              >
+                {t("teacher_save_attendance")}
+                {markedCount > 0 ? ` (${markedCount})` : ""}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      <DateTimePickerDrawer
+        visible={datePickerOpen}
+        mode="date"
+        value={date ? new Date(`${date}T00:00:00`) : new Date()}
+        onCancel={() => setDatePickerOpen(false)}
+        onConfirm={(selected) => {
+          const y = selected.getFullYear();
+          const m = String(selected.getMonth() + 1).padStart(2, "0");
+          const d = String(selected.getDate()).padStart(2, "0");
+          setDate(`${y}-${m}-${d}`);
+          setSelectedLessonId("");
+          setSelectedStatuses({});
+          setDatePickerOpen(false);
+        }}
+      />
+    </View>
   );
 }

@@ -121,6 +121,8 @@ import type {
   CreateGroupResponses,
   CreateJournalEntryData,
   CreateJournalEntryResponses,
+  CreateMobileCheckoutData,
+  CreateMobileCheckoutResponses,
   CreateOrgUnitData,
   CreateOrgUnitResponses,
   CreatePeriodData,
@@ -305,6 +307,8 @@ import type {
   GetJobResponses,
   GetJournalEntryData,
   GetJournalEntryResponses,
+  GetMobileStudentStatementData,
+  GetMobileStudentStatementResponses,
   GetMyEntitlementsData,
   GetMyEntitlementsResponses,
   GetMyStudentData,
@@ -446,6 +450,8 @@ import type {
   ListJournalEntriesResponses,
   ListLessonsData,
   ListLessonsResponses,
+  ListMobilePaymentMethodsData,
+  ListMobilePaymentMethodsResponses,
   ListMyIdentitiesData,
   ListMyIdentitiesResponses,
   ListNotificationIntegrationsData,
@@ -3319,6 +3325,40 @@ export const updateMyEntitlement = <ThrowOnError extends boolean = false>(
       ...options.headers,
     },
   });
+
+export const listMobilePaymentMethods = <ThrowOnError extends boolean = false>(
+  options?: Options<ListMobilePaymentMethodsData, ThrowOnError>,
+): RequestResult<ListMobilePaymentMethodsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListMobilePaymentMethodsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/mobile/payment-methods", ...options });
+
+export const createMobileCheckout = <ThrowOnError extends boolean = false>(
+  options: Options<CreateMobileCheckoutData, ThrowOnError>,
+): RequestResult<CreateMobileCheckoutResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    CreateMobileCheckoutResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/mobile/payments/checkout",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const getMobileStudentStatement = <ThrowOnError extends boolean = false>(
+  options: Options<GetMobileStudentStatementData, ThrowOnError>,
+): RequestResult<GetMobileStudentStatementResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetMobileStudentStatementResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/mobile/students/{student_id}/statement", ...options });
 
 /**
  * List notifications for the authenticated user.

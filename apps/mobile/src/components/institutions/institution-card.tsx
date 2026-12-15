@@ -1,15 +1,13 @@
+import { BuildingOffice, CheckCircle } from "@orbis/icons/native";
 import { Image } from "expo-image";
 import { memo, useCallback, useState } from "react";
 import { Pressable, View } from "react-native";
-import { BuildingOffice, CheckCircle } from "@orbis/icons/native";
-import type { DirectoryInstitution } from "@/lib/api/institution-discovery";
-import { useI18n } from "@/lib/i18n";
-import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
-import { useTheme } from "@/hooks/use-theme";
+import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { Text } from "@/components/ui/text";
+import { useTheme } from "@/hooks/use-theme";
+import type { DirectoryInstitution } from "@/lib/api/institution-discovery";
 
 export interface InstitutionCardProps {
   institution: DirectoryInstitution;
@@ -31,19 +29,17 @@ export const InstitutionCard = memo(function InstitutionCard({
   isBusy = false,
   disabled = false,
   localLabel,
-  currentLabel,
   onPress,
   variant = "row",
   width,
 }: InstitutionCardProps) {
   const [failedLogoUrl, setFailedLogoUrl] = useState<string | null>(null);
   const theme = useTheme();
-  const { t } = useI18n();
-  const isFeatured = variant === "featured";
   const isLinked = variant === "linked";
   const isLauncher = variant === "launcher";
   const logoUrl = institution.logo_url;
   const initials = Array.from(name.trim())[0]?.toLocaleUpperCase() ?? "?";
+
   const handlePress = useCallback(
     () => onPress(institution),
     [institution, onPress],
@@ -52,11 +48,7 @@ export const InstitutionCard = memo(function InstitutionCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${
-        isLauncher
-          ? t("auth_institution_server_available")
-          : institution.deployment_name
-      }`}
+      accessibilityLabel={name}
       accessibilityState={{
         disabled: disabled || (isCurrent && !isLauncher),
         selected: isCurrent,
@@ -64,23 +56,15 @@ export const InstitutionCard = memo(function InstitutionCard({
       }}
       disabled={disabled || (isCurrent && !isLauncher)}
       onPress={handlePress}
-      style={({ pressed }) => [
-        width ? { width } : undefined,
-        pressed && !disabled ? { opacity: 0.88 } : undefined,
-      ]}
+      className="w-full overflow-hidden rounded-lg border border-border bg-card active:opacity-85"
+      style={width ? { width } : undefined}
     >
-      <Card
-        variant="default"
-        padding={isFeatured ? "four" : isLauncher ? "four" : "three"}
-        className={`relative flex-row items-center ${
-          isCurrent ? "border-primary/40 bg-primary/5" : "border-border bg-card"
-        } ${isFeatured ? "min-h-[112px]" : "min-h-[84px]"}`}
-      >
-        <View
-          className={`items-center justify-center overflow-hidden rounded-md bg-background-element ${
-            isFeatured ? "me-4 h-16 w-16" : "me-3 h-14 w-14"
-          }`}
-        >
+      {/* Top Notion-style neutral cover strip */}
+      <View className="h-14 w-full bg-secondary/70" />
+
+      {/* Card Body with overlapping logo badge */}
+      <View className="px-4 pb-3.5 pt-2">
+        <View className="-mt-7 mb-2 h-11 w-11 items-center justify-center overflow-hidden rounded-md border border-border bg-card">
           {logoUrl && failedLogoUrl !== logoUrl ? (
             <Image
               source={{ uri: logoUrl }}
@@ -88,54 +72,41 @@ export const InstitutionCard = memo(function InstitutionCard({
               cachePolicy="memory-disk"
               transition={120}
               onError={() => setFailedLogoUrl(logoUrl)}
-              style={
-                isFeatured
-                  ? { width: 52, height: 52 }
-                  : { width: 44, height: 44 }
-              }
+              style={{ width: 32, height: 32 }}
             />
           ) : institution.logo_url ? (
-            <BuildingOffice size={24} color={theme.primary} />
+            <BuildingOffice size={19} color={theme.mutedForeground} />
           ) : (
-            <Text className="text-xl font-bold text-primary">{initials}</Text>
+            <Text className="text-center text-base font-bold text-foreground">
+              {initials}
+            </Text>
           )}
         </View>
 
-        <View className="min-w-0 flex-1">
-          <Text
-            numberOfLines={2}
-            className={`text-start font-semibold text-foreground ${
-              isFeatured || isLauncher
-                ? "text-base leading-6"
-                : "text-sm leading-5"
-            }`}
-          >
-            {name}
-          </Text>
-          {!isLauncher && isCurrent && currentLabel ? (
-            <Text className="mt-1 text-start text-xs font-medium text-primary">
-              {currentLabel}
+        <View className="flex-row items-center justify-between gap-2">
+          <View className="min-w-0 flex-1 flex-row items-center gap-2">
+            <Text
+              numberOfLines={1}
+              className="shrink text-start text-[15px] font-semibold text-foreground"
+            >
+              {name}
             </Text>
-          ) : !isLauncher && institution.is_local ? (
-            <Badge
-              label={localLabel}
-              variant="primary"
-              size="sm"
-              className="mt-1"
-            />
-          ) : null}
-        </View>
+            {institution.is_local ? (
+              <Badge label={localLabel} variant="outline" size="sm" />
+            ) : null}
+          </View>
 
-        <View className="ms-2 h-9 w-9 items-center justify-center">
-          {isBusy ? (
-            <LoadingIndicator size="sm" />
-          ) : isCurrent ? (
-            <CheckCircle size={20} color={theme.primary} />
-          ) : isLinked || isLauncher ? (
-            <NavigationChevron size={18} color={theme.mutedForeground} />
-          ) : null}
+          <View className="h-7 w-7 shrink-0 items-center justify-center">
+            {isBusy ? (
+              <LoadingIndicator size="sm" />
+            ) : isCurrent ? (
+              <CheckCircle size={18} color={theme.foreground} />
+            ) : isLinked || isLauncher ? (
+              <NavigationChevron size={16} color={theme.mutedForeground} />
+            ) : null}
+          </View>
         </View>
-      </Card>
+      </View>
     </Pressable>
   );
 });

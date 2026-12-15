@@ -1371,10 +1371,44 @@ async fn list_section_subjects(
         period_id: params.period_id,
         ..Default::default()
     };
-    let items = state
+    let mut items = state
         .academic_service
         .list_all_section_subjects(ctx.tenant_id, filter)
         .await?;
+
+    // Non-admin teachers should only receive section subjects they are assigned to teach
+    let is_section_manager = state
+        .permission_checker
+        .check(
+            &ctx,
+            orbis_domain::iam::permission::Permission::SectionWrite,
+        )
+        .await
+        .is_ok();
+    if !is_section_manager {
+        if let orbis_domain::iam::actor::Actor::User(actor_id) = ctx.actor {
+            if let Ok(Some(employee)) = state
+                .employee_repo
+                .find_by_user_id(ctx.tenant_id, actor_id)
+                .await
+            {
+                let emp_id = employee.id;
+                let teaches_in_section = items.iter().any(|cs| {
+                    cs.instructor_id == Some(emp_id)
+                        || cs.assistant_instructor_id == Some(emp_id)
+                        || cs.substitute_instructor_id == Some(emp_id)
+                });
+                if teaches_in_section {
+                    items.retain(|cs| {
+                        cs.instructor_id == Some(emp_id)
+                            || cs.assistant_instructor_id == Some(emp_id)
+                            || cs.substitute_instructor_id == Some(emp_id)
+                    });
+                }
+            }
+        }
+    }
+
     let dtos = items.into_iter().map(section_subject_to_dto).collect();
     Ok(ApiResponse::ok(dtos))
 }

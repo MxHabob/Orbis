@@ -6,6 +6,7 @@ use axum::{
     routing::{delete, get, patch, post},
 };
 use chrono::{DateTime, NaiveDate, Utc};
+use orbis_app::ports::integration_pipeline::IntegrationPipelinePort;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -1700,6 +1701,302 @@ pub async fn create_checkout_link(
     }))
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct MobilePaymentMethodDto {
+    pub id: String,
+    pub provider_id: String,
+    pub display_name: String,
+    pub display_name_ar: Option<String>,
+    pub supports_checkout_link: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct MobileStudentFeeItemDto {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub period_id: Uuid,
+    pub student_id: Uuid,
+    pub enrollment_id: Option<Uuid>,
+    pub fee_template_id: Uuid,
+    pub fee_template_name: Option<String>,
+    pub fee_template_name_ar: Option<String>,
+    pub fee_category: Option<String>,
+    pub original_amount: Decimal,
+    pub discount_amount: Decimal,
+    pub subtotal_amount: Decimal,
+    pub tax_rate: Decimal,
+    pub tax_amount: Decimal,
+    pub net_amount: Decimal,
+    pub paid_amount: Decimal,
+    pub balance_due: Decimal,
+    pub status: String,
+    pub due_date: NaiveDate,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct MobileStudentPaymentDto {
+    pub id: Uuid,
+    pub fee_id: Option<Uuid>,
+    pub amount: Decimal,
+    pub currency_code: String,
+    pub method: String,
+    pub status: String,
+    pub paid_at: DateTime<Utc>,
+    pub receipt_number: Option<String>,
+    pub reference: Option<String>,
+    pub payer_name: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct MobileStudentStatementDto {
+    pub fees: Vec<MobileStudentFeeItemDto>,
+    pub payments: Vec<MobileStudentPaymentDto>,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct MobileCheckoutRequest {
+    pub student_id: Uuid,
+    pub fee_id: Uuid,
+    pub method: String,
+    pub success_url: Option<String>,
+    pub cancel_url: Option<String>,
+}
+
+#[utoipa::path(get, path = "/api/v1/mobile/payment-methods",
+    responses((status = 200, body = Vec<MobilePaymentMethodDto>)), security(("bearer" = [])), tag = "Mobile")]
+pub async fn list_mobile_payment_methods(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Vec<MobilePaymentMethodDto>>>, ApiError> {
+    let capabilities = state
+        .integration_resolver
+        .discover_capabilities(ctx.tenant_id, Some("payment-gateway"))
+        .await?;
+
+    let mut seen = std::collections::HashSet::new();
+    let mut methods = Vec::new();
+    for cap in capabilities {
+        if !seen.insert(cap.method_id.clone()) {
+            continue;
+        }
+        methods.push(MobilePaymentMethodDto {
+            id: cap.method_id,
+            provider_id: cap.provider_id,
+            display_name: cap.display_name,
+            display_name_ar: if cap.display_name_ar.trim().is_empty() {
+                None
+            } else {
+                Some(cap.display_name_ar)
+            },
+            supports_checkout_link: true,
+        });
+    }
+
+    Ok(ApiResponse::ok(methods))
+}
+
+#[utoipa::path(get, path = "/api/v1/mobile/students/{student_id}/statement",
+    params(("student_id" = Uuid, Path, description = "Student ID")),
+    responses((status = 200, body = MobileStudentStatementDto)), security(("bearer" = [])), tag = "Mobile")]
+pub async fn get_mobile_student_statement(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Path(student_id): Path<Uuid>,
+) -> Result<Json<ApiResponse<MobileStudentStatementDto>>, ApiError> {
+    authorize_fee_view(&ctx, &state, Some(student_id)).await?;
+
+    let fee_filter = orbis_domain::queries::filters::StudentFeeFilter {
+        student_id: Some(student_id),
+        pagination: Some(orbis_domain::queries::filters::PaginationParams {
+            page: Some(1),
+            page_size: Some(100),
+            sort_by: None,
+            sort_dir: None,
+        }),
+        ..Default::default()
+    };
+    let payment_filter = orbis_domain::queries::filters::PaymentFilter {
+        student_id: Some(student_id),
+        pagination: Some(orbis_domain::queries::filters::PaginationParams {
+            page: Some(1),
+            page_size: Some(100),
+            sort_by: None,
+            sort_dir: None,
+        }),
+        ..Default::default()
+    };
+
+    let (fees_page, templates, payments_page) = tokio::try_join!(
+        state
+            .finance_service
+            .list_student_fees(ctx.tenant_id, fee_filter),
+        state.finance_service.list_fee_templates(ctx.tenant_id),
+        state
+            .finance_service
+            .list_payments(ctx.tenant_id, payment_filter, None, None),
+    )?;
+
+    let tpl_map: std::collections::HashMap<_, _> =
+        templates.into_iter().map(|t| (t.id, t)).collect();
+
+    let fees = fees_page
+        .items
+        .into_iter()
+        .map(|f| {
+            let tpl = tpl_map.get(&f.fee_template_id);
+            MobileStudentFeeItemDto {
+                id: f.id,
+                org_id: f.org_id,
+                period_id: f.period_id,
+                student_id: f.student_id,
+                enrollment_id: f.enrollment_id,
+                fee_template_id: f.fee_template_id,
+                fee_template_name: tpl.map(|t| t.name.clone()),
+                fee_template_name_ar: tpl.and_then(|t| t.name_ar.clone()),
+                fee_category: tpl.map(|t| t.category.clone()),
+                original_amount: f.original_amount,
+                discount_amount: f.discount_amount,
+                subtotal_amount: f.subtotal_amount,
+                tax_rate: f.tax_rate,
+                tax_amount: f.tax_amount,
+                net_amount: f.net_amount,
+                paid_amount: f.paid_amount,
+                balance_due: f.balance_due,
+                status: f.status.to_string(),
+                due_date: f.due_date,
+                created_at: f.created_at,
+                updated_at: f.updated_at,
+            }
+        })
+        .collect();
+
+    let payments = payments_page
+        .items
+        .into_iter()
+        .map(|p| MobileStudentPaymentDto {
+            id: p.id,
+            fee_id: p.fee_id,
+            amount: p.amount,
+            currency_code: p.currency_code,
+            method: p.method.to_string(),
+            status: "posted".to_string(),
+            paid_at: p.paid_at,
+            receipt_number: p.receipt_number,
+            reference: p.reference,
+            payer_name: p.payer_name,
+        })
+        .collect();
+
+    Ok(ApiResponse::ok(MobileStudentStatementDto {
+        fees,
+        payments,
+    }))
+}
+
+#[utoipa::path(post, path = "/api/v1/mobile/payments/checkout",
+    request_body = MobileCheckoutRequest,
+    responses((status = 200, body = orbis_domain::entities::integration_pipeline::CheckoutLinkResult)), security(("bearer" = [])), tag = "Mobile")]
+pub async fn create_mobile_checkout(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(p): Json<MobileCheckoutRequest>,
+) -> Result<
+    Json<ApiResponse<orbis_domain::entities::integration_pipeline::CheckoutLinkResult>>,
+    ApiError,
+> {
+    authorize_fee_view(&ctx, &state, Some(p.student_id)).await?;
+
+    let capabilities = state
+        .integration_resolver
+        .discover_capabilities(ctx.tenant_id, Some("payment-gateway"))
+        .await?;
+
+    let method_lower = p.method.to_lowercase();
+    if !capabilities
+        .iter()
+        .any(|c| c.method_id.to_lowercase() == method_lower)
+    {
+        return Err(ApiError::bad_request(
+            "Selected electronic payment gateway is not enabled for this organization",
+        ));
+    }
+
+    let fee_filter = orbis_domain::queries::filters::StudentFeeFilter {
+        student_id: Some(p.student_id),
+        pagination: Some(orbis_domain::queries::filters::PaginationParams {
+            page: Some(1),
+            page_size: Some(100),
+            sort_by: None,
+            sort_dir: None,
+        }),
+        ..Default::default()
+    };
+    let (fees_page, templates) = tokio::try_join!(
+        state
+            .finance_service
+            .list_student_fees(ctx.tenant_id, fee_filter),
+        state.finance_service.list_fee_templates(ctx.tenant_id),
+    )?;
+
+    let fee = fees_page
+        .items
+        .into_iter()
+        .find(|f| f.id == p.fee_id)
+        .ok_or_else(|| ApiError::not_found("Student fee not found"))?;
+
+    if fee.balance_due <= Decimal::ZERO {
+        return Err(ApiError::bad_request("This fee has no remaining balance"));
+    }
+
+    let tpl = templates
+        .into_iter()
+        .find(|t| t.id == fee.fee_template_id)
+        .ok_or_else(|| ApiError::not_found("Fee template not found"))?;
+
+    let method = match method_lower.as_str() {
+        "credit_card" => PaymentMethod::CreditCard,
+        "mada" => PaymentMethod::Mada,
+        "apple_pay" => PaymentMethod::ApplePay,
+        _ => PaymentMethod::Other,
+    };
+
+    let success_url = p
+        .success_url
+        .filter(|u| u.starts_with("https://"))
+        .unwrap_or_else(|| "https://orbis.app/payment/success".to_string());
+    let cancel_url = p
+        .cancel_url
+        .filter(|u| u.starts_with("https://"))
+        .unwrap_or_else(|| "https://orbis.app/payment/cancel".to_string());
+
+    let link = state
+        .finance_service
+        .create_checkout_link_payment(
+            &ctx,
+            ctx.tenant_id,
+            Some(fee.id),
+            Some(fee.student_id),
+            fee.enrollment_id,
+            tpl.revenue_account_id,
+            Some(tpl.receivable_account_id),
+            fee.balance_due,
+            vec![],
+            method,
+            None,
+            None,
+            None,
+            Some(tpl.currency_code),
+            tpl.name,
+            success_url,
+            cancel_url,
+        )
+        .await?;
+
+    Ok(ApiResponse::ok(link))
+}
+
 #[utoipa::path(post, path = "/api/v1/payments", request_body = ProcessPaymentRequest,
     responses((status = 201, body = PaymentDto)), security(("bearer" = [])), tag = "Finance")]
 pub async fn process_payment(
@@ -3295,6 +3592,18 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/student-fees/:id/refund", post(refund_fee))
         .route("/api/v1/payments", post(process_payment).get(list_payments))
         .route("/api/v1/payments/checkout-link", post(create_checkout_link))
+        .route(
+            "/api/v1/mobile/payment-methods",
+            get(list_mobile_payment_methods),
+        )
+        .route(
+            "/api/v1/mobile/payments/checkout",
+            post(create_mobile_checkout),
+        )
+        .route(
+            "/api/v1/mobile/students/:student_id/statement",
+            get(get_mobile_student_statement),
+        )
         .route("/api/v1/payments/attempts/:id", get(gateway_payment_status))
         .route(
             "/api/v1/payments/:id",

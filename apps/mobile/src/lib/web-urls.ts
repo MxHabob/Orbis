@@ -4,7 +4,7 @@ export interface NormalizeWebUrlOptions {
 
 export function normalizeWebUrl(
   value: unknown,
-  { allowHttp = true }: NormalizeWebUrlOptions = {},
+  { allowHttp = __DEV__ }: NormalizeWebUrlOptions = {},
 ): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
 
@@ -35,5 +35,7 @@ export function getOrganizationWebsite(organization: unknown): string | null {
       ? (record.metadata as Record<string, unknown>)
       : null;
 
-  return normalizeWebUrl(record.website ?? metadata?.website);
+  return normalizeWebUrl(record.website ?? metadata?.website, {
+    allowHttp: __DEV__,
+  });
 }

@@ -6,13 +6,7 @@
  */
 
 import React from "react";
-import {
-  View,
-  type PressableStateCallbackType,
-  type ViewProps,
-} from "react-native";
-import { useTheme } from "@/hooks/use-theme";
-import { AnimatedPressable, useTactilePress } from "./tactile-press";
+import { Pressable, View, type ViewProps } from "react-native";
 
 type SpacingScale =
   | "none"
@@ -68,22 +62,14 @@ export const Card = React.memo<CardProps>(
       outline: "overflow-hidden rounded-md border border-border bg-transparent",
       flat: "bg-transparent",
       interactive:
-        "overflow-hidden rounded-md border border-border border-b-2 border-b-btn-shadow-secondary bg-card",
+        "overflow-hidden rounded-md border border-border bg-card active:opacity-85 active:scale-[0.99]",
     };
-    const theme = useTheme();
-    const tactilePress = useTactilePress(
-      Boolean(onPress),
-      false,
-      theme.btnShadowSecondary,
-    );
-    const tactileClass =
-      onPress && variant !== "interactive"
-        ? "border border-border border-b-2 border-b-btn-shadow-secondary"
-        : "";
     const className = [
       paddingClasses[padding],
       variantClasses[variant],
-      tactileClass,
+      onPress && variant !== "interactive"
+        ? "active:opacity-85 active:scale-[0.99]"
+        : "",
       customClassName,
     ]
       .filter(Boolean)
@@ -91,21 +77,14 @@ export const Card = React.memo<CardProps>(
 
     if (onPress) {
       return (
-        <AnimatedPressable
+        <Pressable
           className={className}
           onPress={onPress}
-          onPressIn={tactilePress.onPressIn}
-          onPressOut={tactilePress.onPressOut}
-          style={({ pressed }: PressableStateCallbackType) => [
-            tactilePress.shadowStyle,
-            tactilePress.style,
-            style,
-            pressed && { opacity: 0.92 },
-          ]}
+          style={style}
           {...props}
         >
           {children}
-        </AnimatedPressable>
+        </Pressable>
       );
     }
 

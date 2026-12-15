@@ -33,6 +33,7 @@ export type {
   FeeAssignmentInput,
   FeeTemplateInput,
   GeneralLedgerAccountInput,
+  MobilePaymentCheckoutInput,
   PaymentRecordInput,
 } from "./finance.js";
 export {
@@ -43,6 +44,7 @@ export {
   feeAssignmentInputSchema,
   feeTemplateInputSchema,
   generalLedgerAccountInputSchema,
+  createMobilePaymentCheckoutSchema,
   paymentRecordInputSchema,
 } from "./finance.js";
 export type { LoginInput } from "./iam.js";

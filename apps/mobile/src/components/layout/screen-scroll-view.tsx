@@ -6,10 +6,16 @@
 
 import {
   RefreshControl,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type RefreshControlProps,
   type ScrollViewProps,
   type ViewStyle,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FLOATING_HEADER_OFFSET } from "@/components/header";
+import { useTheme } from "@/hooks/use-theme";
+import { reportFloatingBarScroll } from "@/lib/ui/floating-bar-visibility";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { Screen, type ScreenProps } from "./screen";
 import {
@@ -71,14 +77,30 @@ export function ScreenScrollView({
     .filter(Boolean)
     .join(" ");
 
+  const insets = useSafeAreaInsets();
+  const theme = useTheme();
+  const hasFloatingHeader =
+    screenProps.edges !== undefined && !screenProps.edges.includes("top");
+  const defaultProgressOffset = hasFloatingHeader
+    ? insets.top + FLOATING_HEADER_OFFSET
+    : 0;
+
   const refreshControl =
     onRefresh !== undefined ? (
       <RefreshControl
         refreshing={refreshing ?? false}
         onRefresh={onRefresh}
+        progressViewOffset={defaultProgressOffset}
+        tintColor={theme.primary}
+        colors={[theme.primary]}
         {...refreshControlProps}
       />
     ) : undefined;
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    reportFloatingBarScroll(event.nativeEvent.contentOffset.y);
+    scrollViewProps?.onScroll?.(event);
+  };
 
   return (
     <Screen {...screenProps}>
@@ -87,9 +109,13 @@ export function ScreenScrollView({
         contentContainerClassName={contentClasses}
         contentContainerStyle={[dynamicPadding, contentContainerStyle]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        bottomOffset={24}
         showsVerticalScrollIndicator={false}
         refreshControl={refreshControl}
+        scrollEventThrottle={16}
         {...scrollViewProps}
+        onScroll={handleScroll}
       >
         {children}
       </KeyboardAwareScrollView>

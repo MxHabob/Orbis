@@ -6,27 +6,22 @@
  * background revalidation, and type-safe query results.
  */
 
-import { getRoleWorkspace } from "@/lib/api/roles";
-import {
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
 import { useAuth } from "@/lib/api";
 import { api } from "@/lib/api/client";
-import { queryKeys } from "@/lib/api/query-keys";
 import {
+  bulkApproveOverrides,
+  dismissAllNotifications,
+  dismissNotification,
   fetchNotifications,
   fetchUnreadCount,
-  markNotificationRead,
   markAllNotificationsRead,
-  dismissNotification,
+  markNotificationRead,
 } from "@/lib/api/notifications";
-import { useEffectiveContext } from "@/providers/effective-context";
+import { queryKeys } from "@/lib/api/query-keys";
 import {
   ApiRequestError,
   type AcademicContextResponse,
+  type AcademicIntelligenceDto,
   type AiChatRequest,
   type AiChatResponse,
   type AttendanceDto,
@@ -34,19 +29,25 @@ import {
   type BatchRecordGradesRequest,
   type BehaviorRecordDto,
   type DashboardCountsDto,
-  type SectionDto,
   type EnrollmentDto,
   type ExamScheduleDto,
   type ExamSessionDto,
   type GradeDto,
   type GuardianDto,
+  type MobileStudentFeeItemDto,
+  type MobileStudentPaymentDto,
+  type MobileStudentStatementDto,
+  type ListNotificationsParams,
   type MarkAttendanceRequest,
+  type NotificationDto,
   type OrganizationSettingsDto,
   type OrgDto,
   type OverrideRequestDto,
   type PaginatedOverrideRequestsDto,
   type RecordGradeRequest,
+  type RoomDto,
   type ScheduledLessonDto,
+  type SectionDto,
   type SectionSubjectDto,
   type StudentDto,
   type StudentFeeDto,
@@ -55,9 +56,15 @@ import {
   type TimeSlotDto,
   type UserDeviceDto,
   type UserDto,
-  type ListNotificationsParams,
-  type NotificationDto,
 } from "@/lib/api/types";
+import { useEffectiveContext } from "@/providers/effective-context";
+import type { AssessmentSchemeDto } from "@orbis/sdk";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 const STALE_TIME = 1000 * 60 * 5; // 5 minutes cache
 const GC_TIME = 1000 * 60 * 60 * 24 * 7;
@@ -76,13 +83,14 @@ function extractData<T>(response: unknown): T {
 /**
  * Fetch Current Organization Metadata
  */
-export function useCurrentOrgQuery() {
+export function useCurrentOrgQuery(enabled = true) {
   return useQuery({
     queryKey: queryKeys.org.current(),
     queryFn: async (): Promise<OrgDto | null> => {
       const res = await api.getCurrentOrg({ throwOnError: true });
       return extractData<OrgDto>(res);
     },
+    enabled,
     staleTime: STALE_TIME,
     gcTime: GC_TIME,
   });
@@ -188,13 +196,143 @@ export interface TeacherClassData {
   subjects: SubjectDto[];
 }
 
-export function useTeacherClassDataQuery(classId?: string) {
-  const { activeRole } = useEffectiveContext();
+export type TeacherClassMeta = {
+  classItem: SectionDto;
+  classSubjects: SectionSubjectDto[];
+  subjects: SubjectDto[];
+};
+
+const ROSTER_PAGE_SIZE = 25;
+
+export function useTeacherClassMetaQuery(classId?: string) {
   const { effectiveContext } = useAuth();
   const periodId = effectiveContext?.active_period_id;
   const isInScope = Boolean(
     periodId &&
-      getRoleWorkspace(activeRole) === "teacher" &&
+      classId &&
+      Array.isArray(effectiveContext?.teaching_classes) &&
+      effectiveContext.teaching_classes.some(
+        (classItem) =>
+          typeof classItem === "object" &&
+          classItem !== null &&
+          "section_id" in classItem &&
+          classItem.section_id === classId,
+      ),
+  );
+  const query = useQuery({
+    queryKey: [
+      ...queryKeys.academic.classRoster(classId ?? ""),
+      periodId,
+      "meta",
+    ],
+    enabled: Boolean(classId && isInScope),
+    staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+    queryFn: async (): Promise<TeacherClassMeta> => {
+      if (!classId || !periodId) {
+        throw new Error("A section and teaching period are required.");
+      }
+      const [sectionResponse, classSubjectsResponse, subjectsResponse] =
+        await Promise.all([
+          api.getSection({ path: { id: classId }, throwOnError: true }),
+          api.listSectionSubjects({
+            query: { section_id: classId, period_id: periodId },
+            throwOnError: true,
+          }),
+          api.listSubjects({ throwOnError: true }),
+        ]);
+      const classItem = extractData<SectionDto>(sectionResponse);
+      const classSubjects = extractData<SectionSubjectDto[]>(
+        classSubjectsResponse,
+      );
+      const subjects = extractData<SubjectDto[]>(subjectsResponse);
+      if (
+        !classItem ||
+        !Array.isArray(classSubjects) ||
+        !Array.isArray(subjects)
+      ) {
+        throw new Error("Invalid section metadata response.");
+      }
+      const activeClassSubjects = classSubjects.filter(
+        (item) => item.is_active,
+      );
+      const allowedSubjectIds = new Set(
+        activeClassSubjects.map((item) => item.subject_id),
+      );
+      return {
+        classItem,
+        classSubjects: activeClassSubjects,
+        subjects: subjects.filter((s) => allowedSubjectIds.has(s.id)),
+      };
+    },
+  });
+  return { ...query, isInScope };
+}
+
+export function useClassRosterInfiniteQuery(classId?: string, search?: string) {
+  const { effectiveContext } = useAuth();
+  const periodId = effectiveContext?.active_period_id;
+  const isInScope = Boolean(
+    periodId &&
+      classId &&
+      Array.isArray(effectiveContext?.teaching_classes) &&
+      effectiveContext.teaching_classes.some(
+        (classItem) =>
+          typeof classItem === "object" &&
+          classItem !== null &&
+          "section_id" in classItem &&
+          classItem.section_id === classId,
+      ),
+  );
+  const trimmedSearch = search?.trim() || undefined;
+
+  return useInfiniteQuery({
+    queryKey: [
+      ...queryKeys.academic.classRoster(classId ?? ""),
+      periodId,
+      "roster-infinite",
+      trimmedSearch ?? "",
+    ],
+    enabled: Boolean(classId && isInScope),
+    initialPageParam: 1,
+    staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+    queryFn: async ({ pageParam }) => {
+      if (!classId || !periodId) {
+        return { items: [] as StudentDto[], totalCount: 0, hasMore: false };
+      }
+      const response = await api.listStudents({
+        query: {
+          section_id: classId,
+          period_id: periodId,
+          enrollment_status: "active",
+          search: trimmedSearch,
+          page: pageParam,
+          page_size: ROSTER_PAGE_SIZE,
+        },
+        throwOnError: true,
+      });
+      const raw = extractData<
+        StudentDto[] | { items?: StudentDto[]; total_count?: number }
+      >(response);
+      const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+      const totalCount = !Array.isArray(raw) ? raw?.total_count : undefined;
+      return {
+        items,
+        totalCount,
+        hasMore: items.length >= ROSTER_PAGE_SIZE,
+      };
+    },
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.hasMore ? allPages.length + 1 : undefined,
+  });
+}
+
+export function useTeacherClassDataQuery(classId?: string) {
+  const { effectiveContext } = useAuth();
+  const periodId = effectiveContext?.active_period_id;
+  const isInScope = Boolean(
+    periodId &&
       classId &&
       Array.isArray(effectiveContext?.teaching_classes) &&
       effectiveContext.teaching_classes.some(
@@ -278,7 +416,12 @@ export function useTeacherClassDataQuery(classId?: string) {
           },
           throwOnError: true,
         });
-        const pageOfStudents = extractData<StudentDto[]>(response);
+        const rawStudents = extractData<
+          StudentDto[] | { items?: StudentDto[] }
+        >(response);
+        const pageOfStudents = Array.isArray(rawStudents)
+          ? rawStudents
+          : rawStudents?.items;
         if (!Array.isArray(pageOfStudents)) {
           throw new Error("The student list response was not a list.");
         }
@@ -289,14 +432,24 @@ export function useTeacherClassDataQuery(classId?: string) {
         }
         if (pageOfStudents.length < pageSize) break;
       }
+      const activeClassSubjects = classSubjects.filter(
+        (item) => item.is_active,
+      );
+      const allowedSubjectIds = new Set(
+        activeClassSubjects.map((item) => item.subject_id),
+      );
+      const scopedSubjects = subjects.filter((s) =>
+        allowedSubjectIds.has(s.id),
+      );
+
       return {
         classItem,
         roster: activeEnrollments.flatMap((enrollment) => {
           const student = studentsById.get(enrollment.student_id);
           return student ? [{ student, enrollment }] : [];
         }),
-        classSubjects: classSubjects.filter((item) => item.is_active),
-        subjects,
+        classSubjects: activeClassSubjects,
+        subjects: scopedSubjects,
       };
     },
     enabled: Boolean(classId && isInScope),
@@ -316,13 +469,8 @@ export function useClassAttendanceQuery(
     queryFn: async (): Promise<AttendanceDto[]> => {
       if (!classId || !date)
         throw new Error("A section and date are required.");
-      const response = await api.client.get<
-        { 200: AttendanceDto[] },
-        unknown,
-        true
-      >({
-        url: "/api/v1/attendance",
-        query: { section_id: classId, date },
+      const response = await api.listAttendance({
+        query: { section_id: classId, date } as never,
         throwOnError: true,
       });
       const attendance = extractData<AttendanceDto[]>(response);
@@ -342,13 +490,10 @@ export function useClassGradesQuery(classSubjectId?: string, enabled = true) {
     queryKey: queryKeys.assessment.classGrades(classSubjectId ?? ""),
     queryFn: async (): Promise<GradeDto[]> => {
       if (!classSubjectId) throw new Error("A class subject is required.");
-      const response = await api.client.get<{ 200: GradeDto[] }, unknown, true>(
-        {
-          url: "/api/v1/grades",
-          query: { section_subject_id: classSubjectId },
-          throwOnError: true,
-        },
-      );
+      const response = await api.listGrades({
+        query: { section_subject_id: classSubjectId } as never,
+        throwOnError: true,
+      });
       const grades = extractData<GradeDto[]>(response);
       if (!Array.isArray(grades)) {
         throw new Error("The class grades response was not a list.");
@@ -363,10 +508,9 @@ export function useClassGradesQuery(classSubjectId?: string, enabled = true) {
 
 export function useClassScheduleQuery(classId?: string) {
   const { effectiveContext } = useAuth();
-  const { activeRole, hasPermission } = useEffectiveContext();
+  const { hasPermission } = useEffectiveContext();
   const periodId = effectiveContext?.active_period_id;
   const isInScope =
-    getRoleWorkspace(activeRole) === "teacher" &&
     hasPermission("schedule:read") &&
     Boolean(
       classId &&
@@ -408,21 +552,20 @@ export function useClassScheduleQuery(classId?: string) {
       const activeClassSubjects = classSubjects.filter(
         (item) => item.is_active,
       );
-      const [lessonResponses, slotResponse] = await Promise.all([
+      const [lessonResponses, slotResponse, roomsResponse] = await Promise.all([
         Promise.all(
           activeClassSubjects.map((classSubject) =>
-            api.client.get<{ 200: ScheduledLessonDto[] }, unknown, true>({
-              url: "/api/v1/scheduled-lessons",
-              query: { section_subject_id: classSubject.id },
+            api.listLessons({
+              query: { section_subject_id: classSubject.id } as never,
               throwOnError: true,
             }),
           ),
         ),
-        api.client.get<{ 200: TimeSlotDto[] }, unknown, true>({
-          url: "/api/v1/time-slots",
-          query: { period_id: periodId },
+        api.listTimeSlots({
+          query: { period_id: periodId } as never,
           throwOnError: true,
         }),
+        api.listRooms({ throwOnError: true }).catch(() => null),
       ]);
       const lessons = lessonResponses.flatMap((response) => {
         const data = extractData<ScheduledLessonDto[]>(response);
@@ -435,6 +578,10 @@ export function useClassScheduleQuery(classId?: string) {
       if (!Array.isArray(timeSlots)) {
         throw new Error("The time slots response was not a list.");
       }
+      const rooms = roomsResponse ? extractData<RoomDto[]>(roomsResponse) : [];
+      const roomsById = new Map(
+        (Array.isArray(rooms) ? rooms : []).map((room) => [room.id, room]),
+      );
       const timeSlotsById = new Map(timeSlots.map((slot) => [slot.id, slot]));
       const classSubjectsById = new Map(
         activeClassSubjects.map((item) => [item.id, item]),
@@ -451,7 +598,9 @@ export function useClassScheduleQuery(classId?: string) {
             {
               lesson,
               timeSlot,
+              sectionSubject: classSubject,
               subject: subjectsById.get(classSubject.subject_id),
+              room: lesson.room_id ? roomsById.get(lesson.room_id) : undefined,
             },
           ];
         })
@@ -531,9 +680,8 @@ export function useGradesQuery(filter?: {
       const query = filter.studentId
         ? { student_id: filter.studentId }
         : { section_subject_id: filter.classSubjectId };
-      const res = await api.client.get<{ 200: GradeDto[] }, unknown, true>({
-        url: "/api/v1/grades",
-        query,
+      const res = await api.listGrades({
+        query: query as never,
         throwOnError: true,
       });
       const grades = extractData<GradeDto[]>(res);
@@ -541,6 +689,82 @@ export function useGradesQuery(filter?: {
         throw new Error("The grades response was not a list.");
       }
       return grades;
+    },
+    staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+  });
+}
+
+export type StudentGradesMatrixData = {
+  grades: GradeDto[];
+  sectionSubjects: SectionSubjectDto[];
+  subjects: SubjectDto[];
+  schemes: AssessmentSchemeDto[];
+};
+
+export function useStudentGradesMatrixQuery(studentId?: string) {
+  return useQuery({
+    queryKey: [...queryKeys.assessment.grades({ studentId }), "matrix"],
+    enabled: Boolean(studentId),
+    queryFn: async (): Promise<StudentGradesMatrixData> => {
+      if (!studentId) {
+        throw new Error("A student ID is required to load grades.");
+      }
+
+      const [gradesRes, enrollmentsRes, subjectsRes, schemesRes] =
+        await Promise.all([
+          api.listGrades({
+            query: { student_id: studentId } as never,
+            throwOnError: true,
+          }),
+          api.listEnrollments({
+            query: { student_id: studentId },
+            throwOnError: true,
+          }),
+          api.listSubjects({ throwOnError: true }),
+          api.listSchemes({ throwOnError: true }),
+        ]);
+
+      const grades = extractData<GradeDto[]>(gradesRes);
+      const enrollments = extractData<EnrollmentDto[]>(enrollmentsRes);
+      const subjects = extractData<SubjectDto[]>(subjectsRes);
+      const schemes = extractData<AssessmentSchemeDto[]>(schemesRes);
+
+      const activeClasses = (
+        Array.isArray(enrollments) ? enrollments : []
+      ).flatMap((enrollment) =>
+        enrollment.section_id
+          ? [
+              {
+                classId: enrollment.section_id,
+                periodId: enrollment.period_id ?? undefined,
+              },
+            ]
+          : [],
+      );
+
+      const uniquePairs = Array.from(
+        new Map(
+          activeClasses.map((c) => [`${c.classId}::${c.periodId ?? ""}`, c]),
+        ).values(),
+      );
+
+      const sectionSubjectLists = await Promise.all(
+        uniquePairs.map(async ({ classId, periodId }) => {
+          const res = await api.listSectionSubjects({
+            query: { section_id: classId, period_id: periodId },
+            throwOnError: true,
+          });
+          return extractData<SectionSubjectDto[]>(res) ?? [];
+        }),
+      );
+
+      return {
+        grades: Array.isArray(grades) ? grades : [],
+        sectionSubjects: sectionSubjectLists.flat(),
+        subjects: Array.isArray(subjects) ? subjects : [],
+        schemes: Array.isArray(schemes) ? schemes : [],
+      };
     },
     staleTime: STALE_TIME,
     gcTime: GC_TIME,
@@ -561,17 +785,14 @@ export function useAttendanceQuery(filter?: {
       filter?.date || "",
     ),
     queryFn: async (): Promise<AttendanceDto[]> => {
-      const res = await api.client.get<{ 200: AttendanceDto[] }, unknown, true>(
-        {
-          url: "/api/v1/attendance",
-          query: {
-            section_id: filter?.classId,
-            student_id: filter?.studentId,
-            date: filter?.date,
-          },
-          throwOnError: true,
-        },
-      );
+      const res = await api.listAttendance({
+        query: {
+          section_id: filter?.classId,
+          student_id: filter?.studentId,
+          date: filter?.date,
+        } as never,
+        throwOnError: true,
+      });
       const attendance = extractData<AttendanceDto[]>(res);
       if (!Array.isArray(attendance)) {
         throw new Error("The attendance response was not a list.");
@@ -604,11 +825,14 @@ export function useStudentQuery(studentId?: string) {
   });
 }
 
-export function useDigitalIdTemplateQuery(organizationId?: string) {
+export function useDigitalIdTemplateQuery(
+  organizationId?: string,
+  entityType: "student" | "employee" = "student",
+) {
   return useQuery({
     queryKey: queryKeys.report.templates({
       documentType: "ID_CARD",
-      entityType: "student",
+      entityType,
       status: "published",
       organizationId,
     }),
@@ -616,7 +840,7 @@ export function useDigitalIdTemplateQuery(organizationId?: string) {
       const response = await api.listTemplates({
         query: {
           document_type: "ID_CARD",
-          entity_type: "student",
+          entity_type: entityType,
           status: "published",
         },
         throwOnError: true,
@@ -664,30 +888,26 @@ export function useLinkedStudentId(requestedId?: string) {
     isLoading: isAuthLoading,
     refreshSessionData,
   } = useAuth();
-  const { activeRole } = useEffectiveContext();
-  const workspace = getRoleWorkspace(activeRole);
-  const isStudentRole = workspace === "student";
-  const isGuardianRole = workspace === "guardian";
-  const ownStudentId = isStudentRole
-    ? (effectiveContext?.student_id ?? undefined)
-    : undefined;
+  const { hasPermission } = useEffectiveContext();
+  const ownStudentId = effectiveContext?.student_id ?? undefined;
+  const isStudentRole = Boolean(ownStudentId);
   const resolvedRequestedId = requestedId === "me" ? ownStudentId : requestedId;
   const isDependent = Boolean(
-    isGuardianRole &&
-      resolvedRequestedId &&
+    resolvedRequestedId &&
       effectiveContext?.dependents.some(
         (dependent) => dependent.student_id === resolvedRequestedId,
       ),
   );
   const isOwnStudent =
-    isStudentRole &&
-    Boolean(resolvedRequestedId) &&
-    ownStudentId === resolvedRequestedId;
+    Boolean(resolvedRequestedId) && ownStudentId === resolvedRequestedId;
+  const canReadAnyStudent =
+    Boolean(resolvedRequestedId) && hasPermission("student:read");
   const isLinked =
-    Boolean(resolvedRequestedId) && (isDependent || isOwnStudent);
+    Boolean(resolvedRequestedId) &&
+    (isDependent || isOwnStudent || canReadAnyStudent);
   const isResolving = isAuthLoading && Boolean(requestedId);
   const identityMissing =
-    isStudentRole && !isAuthLoading && requestedId === "me" && !ownStudentId;
+    !isAuthLoading && requestedId === "me" && !ownStudentId;
 
   return {
     studentId: isLinked ? resolvedRequestedId : undefined,
@@ -814,9 +1034,8 @@ export function useStudentExamsQuery(studentId?: string) {
       const [sessionResponses, subjectsResponse] = await Promise.all([
         Promise.all(
           periodIds.map((periodId) =>
-            api.client.get<{ 200: ExamSessionDto[] }, unknown, true>({
-              url: "/api/v1/exam-sessions",
-              query: { period_id: periodId },
+            api.listSessions2({
+              query: { period_id: periodId } as never,
               throwOnError: true,
             }),
           ),
@@ -883,7 +1102,9 @@ export function useStudentExamsQuery(studentId?: string) {
 export interface StudentScheduleItem {
   lesson: ScheduledLessonDto;
   timeSlot: TimeSlotDto;
+  sectionSubject?: SectionSubjectDto;
   subject: SubjectDto | undefined;
+  room: RoomDto | undefined;
 }
 
 export function useStudentScheduleQuery(studentId?: string) {
@@ -935,28 +1156,31 @@ export function useStudentScheduleQuery(studentId?: string) {
       const periods = [
         ...new Set(activeClasses.map(({ periodId }) => periodId)),
       ];
-      const [lessonResponses, timeSlotResponses, subjectResponse] =
-        await Promise.all([
-          Promise.all(
-            activeClassSubjects.map((classSubject) =>
-              api.client.get<{ 200: ScheduledLessonDto[] }, unknown, true>({
-                url: "/api/v1/scheduled-lessons",
-                query: { section_subject_id: classSubject.id },
-                throwOnError: true,
-              }),
-            ),
+      const [
+        lessonResponses,
+        timeSlotResponses,
+        subjectResponse,
+        roomsResponse,
+      ] = await Promise.all([
+        Promise.all(
+          activeClassSubjects.map((classSubject) =>
+            api.listLessons({
+              query: { section_subject_id: classSubject.id } as never,
+              throwOnError: true,
+            }),
           ),
-          Promise.all(
-            periods.map((periodId) =>
-              api.client.get<{ 200: TimeSlotDto[] }, unknown, true>({
-                url: "/api/v1/time-slots",
-                query: { period_id: periodId },
-                throwOnError: true,
-              }),
-            ),
+        ),
+        Promise.all(
+          periods.map((periodId) =>
+            api.listTimeSlots({
+              query: { period_id: periodId } as never,
+              throwOnError: true,
+            }),
           ),
-          api.listSubjects({ throwOnError: true }),
-        ]);
+        ),
+        api.listSubjects({ throwOnError: true }),
+        api.listRooms({ throwOnError: true }).catch(() => null),
+      ]);
       const lessons = lessonResponses.flatMap((response) => {
         const items = extractData<ScheduledLessonDto[]>(response);
         if (!Array.isArray(items)) {
@@ -980,6 +1204,10 @@ export function useStudentScheduleQuery(studentId?: string) {
         throw new Error("The schedule response contained invalid data.");
       }
 
+      const rooms = roomsResponse ? extractData<RoomDto[]>(roomsResponse) : [];
+      const roomsById = new Map(
+        (Array.isArray(rooms) ? rooms : []).map((room) => [room.id, room]),
+      );
       const timeSlotsById = new Map(timeSlots.map((slot) => [slot.id, slot]));
       const subjectsById = new Map(
         subjects.map((subject) => [subject.id, subject]),
@@ -996,9 +1224,11 @@ export function useStudentScheduleQuery(studentId?: string) {
             {
               lesson,
               timeSlot,
+              sectionSubject: classSubject,
               subject: classSubject
                 ? subjectsById.get(classSubject.subject_id)
                 : undefined,
+              room: lesson.room_id ? roomsById.get(lesson.room_id) : undefined,
             },
           ];
         })
@@ -1029,14 +1259,13 @@ export function useFeesQuery(studentId?: string) {
     initialPageParam: 1,
     queryFn: async ({ pageParam, signal }): Promise<StudentFeePage> => {
       if (!studentId) throw new Error("A student ID is required.");
-      const response = await api.client.get({
-        url: "/api/v1/student-fees",
+      const response = await api.listFees({
         query: {
           student_id: studentId,
           page: pageParam,
           sort_by: "due_date",
           sort_dir: "asc",
-        },
+        } as never,
         signal,
         throwOnError: true,
       });
@@ -1051,13 +1280,34 @@ export function useFeesQuery(studentId?: string) {
 
 type StudentFeeTotal = { currency: string; balance: string | number };
 
+export type MobileStudentFeeItem = MobileStudentFeeItemDto;
+export type MobileStudentPayment = MobileStudentPaymentDto;
+export type MobileStudentStatementResponse = MobileStudentStatementDto;
+
+export function useMobileStudentStatementQuery(studentId?: string) {
+  const { orgId } = useAuth();
+  return useQuery({
+    queryKey: ["mobile", orgId, "student-statement", studentId],
+    enabled: Boolean(studentId) && Boolean(orgId),
+    staleTime: STALE_TIME,
+    queryFn: async ({ signal }) => {
+      if (!studentId) throw new Error("A student ID is required.");
+      const response = await api.getMobileStudentStatement({
+        path: { student_id: studentId },
+        signal,
+        throwOnError: true,
+      });
+      return extractData<MobileStudentStatementDto>(response);
+    },
+  });
+}
+
 export function useFeeTotalsQuery(studentId?: string) {
   return useQuery({
     queryKey: [...queryKeys.finance.studentFees({ studentId }), "summary"],
     queryFn: async ({ signal }) => {
       if (!studentId) throw new Error("A student ID is required.");
-      const response = await api.client.get({
-        url: "/api/v1/student-fees/summary",
+      const response = await api.summarizeStudentFees({
         query: { student_id: studentId },
         signal,
         throwOnError: true,
@@ -1286,6 +1536,30 @@ export function useDismissNotificationMutation() {
   });
 }
 
+export function useDismissAllNotificationsMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: dismissAllNotifications,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.notifications.all,
+      });
+    },
+  });
+}
+
+export function useBulkApproveOverridesMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: bulkApproveOverrides,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.workflow.all,
+      });
+    },
+  });
+}
+
 export interface OverrideRequestFilter {
   status?: string;
   mine?: boolean;
@@ -1371,6 +1645,39 @@ export function useRejectOverrideMutation() {
         queryKey: queryKeys.workflow.all,
       });
     },
+  });
+}
+
+export type { AcademicIntelligenceDto };
+
+export function useAcademicIntelligenceQuery(
+  enabled: boolean,
+  periodId?: string | null,
+  sectionId?: string | null,
+) {
+  return useQuery({
+    queryKey: [
+      "academics",
+      "intelligence",
+      periodId ?? "active",
+      sectionId ?? "all",
+    ],
+    queryFn: async ({ signal }): Promise<AcademicIntelligenceDto> => {
+      const res = await api.getAcademicIntelligence({
+        query: {
+          ...(periodId ? { period_id: periodId } : {}),
+          ...(sectionId && sectionId !== "all"
+            ? { section_id: sectionId }
+            : {}),
+        },
+        signal,
+        throwOnError: true,
+      });
+      return extractData<AcademicIntelligenceDto>(res);
+    },
+    enabled,
+    staleTime: STALE_TIME,
+    gcTime: GC_TIME,
   });
 }
 

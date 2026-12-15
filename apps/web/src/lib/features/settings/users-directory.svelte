@@ -7,7 +7,8 @@ import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { toast } from "@orbis/ui";
 import { localizeHref, getLocale } from "$lib/paraglide/runtime";
-import { formatDate, l } from "$lib/core/i18n";
+import { formatDate, formatNumber, l } from "$lib/core/i18n";
+import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import { Search, Refresh, ShieldCheck, UserPlus } from "@orbis/icons";
 
 import type { User, AccountProvisioningResultDto } from "$lib/api";
@@ -36,6 +37,8 @@ let { orgId }: { orgId: string } = $props();
 // ── State ──────────────────────────────────────────────────────────────
 let searchQuery = $state("");
 let selectedRole = $state("all");
+let selectedIds = $state<Set<string>>(new Set());
+let isBulkProcessing = $state(false);
 let activeFilter = $state<UniversalFilter>({
   logic: "AND",
   conditions: [],
@@ -164,8 +167,9 @@ const gridSource = $derived(
   users.map((u, i) => ({
     ...u,
     __idx: i + 1,
+    __selected: selectedIds.has(u.id),
     avatar_url: resolvedAvatarUrls[u.id] || undefined,
-    full_name: l(u.name_ar, u.full_name) || u.full_name || "—",
+    full_name: l(u.full_name_ar, u.full_name) || u.full_name || "—",
     role: u.roles?.[0] || "staff",
     status: u.is_deleted
       ? "inactive"
@@ -183,6 +187,19 @@ const gridSource = $derived(
 
 // ── Columns ─────────────────────────────────────────────────────────────
 const columns: OrbisColumnDef[] = [
+  {
+    id: "__selected",
+    prop: "__selected",
+    header: "",
+    name: "",
+    width: 44,
+    minWidth: 44,
+    type: "boolean",
+    readonly: true,
+    pin: "left",
+    align: "center",
+    flex: 0,
+  },
   {
     id: "__idx",
     prop: "__idx",
@@ -289,9 +306,77 @@ const columns: OrbisColumnDef[] = [
 ];
 
 // ── Handlers ───────────────────────────────────────────────────────────
+async function bulkRunUserAction(
+  action: "unlock" | "revoke_sessions" | "delete",
+) {
+  const ids = [...selectedIds];
+  if (ids.length === 0 || isBulkProcessing) return;
+
+  if (action !== "unlock") {
+    const label = `${formatNumber(ids.length)} ${m.settings_nav_users()}`;
+    if (!(await confirmUserAction(action, label))) return;
+  }
+
+  isBulkProcessing = true;
+  try {
+    const results = await Promise.allSettled(
+      ids.map((userId) => userAction.mutateAsync({ action, orgId, userId })),
+    );
+    const failedIds = new Set<string>();
+    let firstError: unknown;
+    for (let i = 0; i < results.length; i += 1) {
+      const res = results[i]!;
+      if (res.status === "fulfilled") continue;
+      failedIds.add(ids[i]!);
+      if (firstError === undefined) firstError = res.reason;
+    }
+    selectedIds = failedIds;
+    if (failedIds.size === 0) {
+      if (action === "unlock") {
+        toast.success(m.settings_user_unlock_success());
+      } else if (action === "revoke_sessions") {
+        toast.success(
+          m.settings_user_revoked_sessions_short({ count: ids.length }),
+        );
+      } else {
+        toast.success(m.settings_ui_user_deleted());
+      }
+    } else {
+      toast.error(extractErrorMessage(firstError));
+    }
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
+  } finally {
+    isBulkProcessing = false;
+  }
+}
+
 async function handleAction(event: GridActionEvent) {
   const user = event.row as User;
   const action = event.actionId;
+  if (action === "toggle-select" || action === "select") {
+    if (!user?.id) return;
+    const next = new Set(selectedIds);
+    if (
+      event.selected === false ||
+      (event.selected === undefined && next.has(user.id))
+    ) {
+      next.delete(user.id);
+    } else {
+      next.add(user.id);
+    }
+    selectedIds = next;
+    return;
+  }
+  if (action === "select-all") {
+    const next = new Set(selectedIds);
+    for (const id of event.selectedIds ?? []) {
+      if (event.selected) next.add(id);
+      else next.delete(id);
+    }
+    selectedIds = next;
+    return;
+  }
   if (action === "edit" || action === "dblclick") {
     tabsStore.markNextNavigationAsNewTab();
     await goto(localizeHref(`/${orgId}/settings/users/${user.id}`));
@@ -306,7 +391,7 @@ async function handleAction(event: GridActionEvent) {
   )
     return;
 
-  const name = user.full_name || user.email || user.id;
+  const name = l(user.full_name_ar, user.full_name) || user.email || user.id;
   if (action !== "unlock" && !(await confirmUserAction(action, name))) return;
   if (userAction.isPending) return;
   if (action === "reset_password") activeUserName = name;
@@ -400,6 +485,7 @@ async function handleAction(event: GridActionEvent) {
     <OrbisGrid
       {columns}
       source={gridSource}
+      selectedRowIds={selectedIds}
       loading={isLoading}
       clientQuery
       toolbar={false}
@@ -428,4 +514,58 @@ async function handleAction(event: GridActionEvent) {
       userName={activeUserName}
     />
   {/if}
+
+  <SettingsBottomBar
+    visible={selectedIds.size > 0}
+    isDirty={selectedIds.size > 0}
+    isSaving={isBulkProcessing}
+    showReset={false}
+    statusVariant="primary"
+    message={`${formatNumber(selectedIds.size)} ${m.settings_nav_users()}`}
+  >
+    {#snippet actions()}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="h-7 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+        onclick={() => (selectedIds = new Set())}
+      >
+        {m.common_action_cancel()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={isBulkProcessing}
+        onclick={() => void bulkRunUserAction("unlock")}
+      >
+        {m.settings_user_unlock_action()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={isBulkProcessing}
+        onclick={() => void bulkRunUserAction("revoke_sessions")}
+      >
+        {m.settings_user_revoke_all_button()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={isBulkProcessing}
+        onclick={() => void bulkRunUserAction("delete")}
+      >
+        {m.common_action_delete()}
+      </Button>
+    {/snippet}
+  </SettingsBottomBar>
 </div>

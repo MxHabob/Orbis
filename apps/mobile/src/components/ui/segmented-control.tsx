@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import { View, Pressable, StyleSheet, type ViewStyle } from "react-native";
+import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
 import { Text } from "@/components/ui/text";
 
 export interface SegmentOption<T extends string = string> {
@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string = string>({
             accessibilityRole="button"
             accessibilityState={{ selected: isSelected }}
             onPress={() => onChange(option.value)}
-            className={`flex-1 flex-row items-center justify-center gap-one rounded-md px-two py-two ${isSelected ? "border border-card-border bg-card-elevated" : ""}`}
+            className={`flex-1 flex-row items-center justify-center gap-one rounded-md px-two py-two active:scale-[0.98] ${isSelected ? "border border-card-border bg-card-elevated" : ""}`}
             style={isSelected ? styles.selectedElevation : undefined}
           >
             {option.icon && (

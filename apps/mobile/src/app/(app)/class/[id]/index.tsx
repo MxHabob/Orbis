@@ -1,221 +1,406 @@
 /**
  * @module @orbis/mobile/app/(app)/class/[id]/index
  *
- * Class Hub & Roster Dashboard for Teachers in Orbis Mobile.
- * Features class metadata metrics, quick action launcher for roll call/grades,
- * and roster directory.
+ * Desktop-aligned Class Hub (`section-details.svelte` + `academics-overview.svelte`):
+ * - Uses true server-side infinite scroll (`useClassRosterInfiniteQuery`, 25/page)
+ *   plus lightweight metadata (`useTeacherClassMetaQuery`)
+ * - Interactive Class Hero with animated status ticker & section color
+ * - Direct Action Buttons (Attendance, Record Grades, Class Schedule)
+ * - Teacher-scoped Subjects with backend colors
+ * - Direct Student DataTable with server-side search
  */
 
-import { useEffectiveContext } from "@/providers/effective-context";
-import { View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { StudentRecordLayout } from "@/components/student-record-layout";
-import { Card } from "@/components/ui/card";
+import { FLOATING_HEADER_OFFSET, Header } from "@/components/header";
+import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { Badge } from "@/components/ui/badge";
-import { Avatar } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ListItem } from "@/components/ui/list-item";
-import { useTeacherClassDataQuery } from "@/hooks/use-api-queries";
-import type { TeacherRosterEntry } from "@/hooks/use-api-queries";
-import { useI18n, formatNumber } from "@/lib/i18n";
-import { useTheme } from "@/hooks/use-theme";
-import {
-  Users,
-  ClipboardDocumentCheck,
-  ChartBar,
-  Calendar,
-} from "@orbis/icons/native";
+import { ErrorState } from "@/components/ui/error-state";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
+import { SearchInput } from "@/components/ui/search-input";
+import { SkeletonClassOverview } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
+import {
+  useClassRosterInfiniteQuery,
+  useClassScheduleQuery,
+  useTeacherClassMetaQuery,
+} from "@/hooks/use-api-queries";
+import { useTheme } from "@/hooks/use-theme";
+import { useI18n } from "@/lib/i18n";
+import { useEffectiveContext } from "@/providers/effective-context";
+import {
+  AcademicCap,
+  Calendar,
+  ClipboardDocumentCheck,
+  Pencil,
+} from "@orbis/icons/native";
+import type { StudentDto } from "@orbis/sdk";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  View,
+} from "react-native";
+import Animated, {
+  FadeInDown,
+  FadeOutUp,
+  useReducedMotion,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+const TICK_INTERVAL_MS = 4500;
 
 export default function ClassIndexScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const classId = typeof id === "string" ? id : undefined;
-  const classQuery = useTeacherClassDataQuery(classId);
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const theme = useTheme();
-  const { t, isArabic } = useI18n();
-  const { hasPermission } = useEffectiveContext();
+  const reduceMotion = useReducedMotion();
+  const { t, isArabic, formatNumber } = useI18n();
+  const { hasAnyPermission } = useEffectiveContext();
 
-  const classItem = classQuery.data?.classItem;
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [tickerIdx, setTickerIdx] = useState(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchInput), 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const metaQuery = useTeacherClassMetaQuery(classId);
+  const rosterQuery = useClassRosterInfiniteQuery(classId, debouncedSearch);
+  const scheduleQuery = useClassScheduleQuery(classId);
+
+  const classItem = metaQuery.data?.classItem;
   const className = classItem
     ? isArabic
       ? classItem.name_ar || classItem.name
       : classItem.name
     : t("teacher_class_roster");
 
-  const roster = classQuery.data?.roster ?? [];
+  const accentColor =
+    classItem?.color && classItem.color.startsWith("#")
+      ? classItem.color
+      : theme.primary;
+
+  const roster = useMemo(
+    () => rosterQuery.data?.pages.flatMap((page) => page.items) ?? [],
+    [rosterQuery.data?.pages],
+  );
+  const totalStudentsCount =
+    rosterQuery.data?.pages[0]?.totalCount ?? roster.length;
+  const subjects = useMemo(
+    () => metaQuery.data?.subjects ?? [],
+    [metaQuery.data?.subjects],
+  );
+  const scheduleCount = scheduleQuery.data?.length ?? 0;
+
+  const tickerItems = useMemo(() => {
+    const items: string[] = [
+      t("class_students_count", { count: formatNumber(totalStudentsCount) }),
+    ];
+    if (scheduleCount > 0) {
+      items.push(`${formatNumber(scheduleCount)} ${t("home_action_schedule")}`);
+    }
+    if (subjects.length > 0) {
+      items.push(
+        `${formatNumber(subjects.length)} ${t("class_subjects_title")}`,
+      );
+    }
+    return items;
+  }, [formatNumber, scheduleCount, subjects.length, t, totalStudentsCount]);
+
+  useEffect(() => {
+    if (tickerItems.length <= 1) return;
+    const timer = setInterval(() => {
+      setTickerIdx((prev) => (prev + 1) % tickerItems.length);
+    }, TICK_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [tickerItems.length]);
+
+  const handleScrollNearBottom = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (!rosterQuery.hasNextPage || rosterQuery.isFetchingNextPage) return;
+      const { layoutMeasurement, contentOffset, contentSize } =
+        event.nativeEvent;
+      if (
+        layoutMeasurement.height + contentOffset.y >=
+        contentSize.height - 200
+      ) {
+        void rosterQuery.fetchNextPage();
+      }
+    },
+    [rosterQuery],
+  );
+
+  const canMarkAttendance = hasAnyPermission([
+    "attendance:write",
+    "academics:attendance:write",
+    "*",
+  ]);
+  const canRecordGrades = hasAnyPermission([
+    "grade:write",
+    "grades:write",
+    "academics:grade:write",
+    "*",
+  ]);
+
+  const columns = useMemo<DataTableColumn<StudentDto>[]>(
+    () => [
+      {
+        key: "index",
+        title: "#",
+        width: 36,
+        align: "center",
+        render: (_item, idx) => (
+          <Text className="font-mono text-xs text-muted-foreground">
+            {formatNumber(idx + 1)}
+          </Text>
+        ),
+      },
+      {
+        key: "name",
+        title: t("student_profile"),
+        flex: 2,
+        render: (student) => (
+          <Text
+            numberOfLines={1}
+            className="text-start text-sm font-medium text-foreground"
+          >
+            {isArabic
+              ? student.name_ar || student.full_name
+              : student.display_name || student.full_name}
+          </Text>
+        ),
+      },
+      {
+        key: "number",
+        title: "#",
+        flex: 1,
+        align: isArabic ? "left" : "right",
+        render: (student) => (
+          <Text
+            numberOfLines={1}
+            className="font-mono text-xs text-muted-foreground"
+          >
+            {student.student_number || "—"}
+          </Text>
+        ),
+      },
+    ],
+    [formatNumber, isArabic, t],
+  );
+
+  const activeTickerText =
+    tickerItems[tickerIdx % Math.max(1, tickerItems.length)] ?? "";
+
+  const isPending =
+    metaQuery.isInScope && (metaQuery.isPending || rosterQuery.isPending);
+  const isError =
+    !metaQuery.isInScope || metaQuery.isError || rosterQuery.isError;
 
   return (
-    <StudentRecordLayout
-      title={className}
-      showBack={true}
-      isPending={classQuery.isInScope && classQuery.isPending}
-      isError={!classQuery.isInScope || classQuery.isError}
-      canRetry={classQuery.isInScope}
-      errorDescription={
-        classQuery.isInScope ? undefined : t("class_access_denied")
-      }
-      onRetry={() => void classQuery.refetch()}
-    >
-      {classQuery.data ? (
-        <>
-          {/* 1. Class Metric Banner */}
-          <Card variant="default" padding="four">
-            <View className="flex-row items-center justify-between">
-              <View className="gap-half">
-                <Text className="text-xl font-extrabold text-foreground">
-                  {className}
-                </Text>
-                <Text className="text-xs font-medium text-muted-foreground">
-                  {t("home_class_level")} {classItem?.level}
-                </Text>
+    <View className="flex-1 bg-background">
+      <Header
+        floating
+        title={t("teacher_class_roster")}
+        showBack
+        onBack={() => router.back()}
+      />
+
+      <ScreenScrollView
+        edges={["bottom", "left", "right"]}
+        horizontalPadding="four"
+        refreshing={metaQuery.isRefetching || rosterQuery.isRefetching}
+        onRefresh={
+          metaQuery.isInScope
+            ? () => {
+                void metaQuery.refetch();
+                void rosterQuery.refetch();
+                void scheduleQuery.refetch();
+              }
+            : undefined
+        }
+        scrollViewProps={{
+          onScroll: handleScrollNearBottom,
+        }}
+        contentContainerStyle={{
+          width: "100%",
+          maxWidth: 680,
+          alignSelf: "center",
+          paddingTop: insets.top + FLOATING_HEADER_OFFSET,
+          paddingBottom: Math.max(insets.bottom, 16) + 96,
+          gap: 16,
+        }}
+      >
+        {isPending ? (
+          <SkeletonClassOverview rows={6} />
+        ) : isError ? (
+          <ErrorState
+            title={t("common_error")}
+            description={
+              metaQuery.isInScope ? undefined : t("class_access_denied")
+            }
+            onRetry={
+              metaQuery.isInScope
+                ? () => {
+                    void metaQuery.refetch();
+                    void rosterQuery.refetch();
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <>
+            {/* Desktop SectionDetails / AcademicsOverview Side-by-Side Hero */}
+            <View className="flex-row items-center gap-3.5 pt-1">
+              <View
+                className="h-14 w-14 shrink-0 items-center justify-center rounded-md border"
+                style={{
+                  borderColor: accentColor,
+                  backgroundColor: `${accentColor}16`,
+                }}
+              >
+                <AcademicCap size={28} color={accentColor} />
               </View>
 
-              <Badge
-                variant="secondary"
-                className="flex-row items-center gap-one px-three py-one"
-              >
-                <Users size={14} color={theme.primary} />
-                <Text className="text-xs font-bold text-primary">
-                  {formatNumber(roster.length)}{" "}
-                  {t("teacher_students_count_short") || "Students"}
+              <View className="min-w-0 flex-1 items-start gap-1">
+                <View className="flex-row flex-wrap items-center gap-2">
+                  <Text
+                    numberOfLines={1}
+                    className="text-start text-xl font-bold tracking-tight text-foreground"
+                  >
+                    {className}
+                  </Text>
+                  {classItem?.level ? (
+                    <Badge variant="outline" size="sm">
+                      {classItem.level}
+                    </Badge>
+                  ) : null}
+                </View>
+
+                <View className="min-h-5 justify-center overflow-hidden">
+                  <Animated.View
+                    key={`${tickerIdx}-${activeTickerText}`}
+                    entering={
+                      reduceMotion ? undefined : FadeInDown.duration(160)
+                    }
+                    exiting={reduceMotion ? undefined : FadeOutUp.duration(140)}
+                    className="flex-row items-center gap-1.5"
+                  >
+                    <View
+                      className="h-1.5 w-1.5 rounded-sm"
+                      style={{ backgroundColor: accentColor }}
+                    />
+                    <Text className="text-start text-xs font-medium text-muted-foreground">
+                      {activeTickerText}
+                    </Text>
+                  </Animated.View>
+                </View>
+              </View>
+            </View>
+
+            {/* Direct Action Buttons */}
+            {classId ? (
+              <View className="flex-row flex-wrap items-center gap-2">
+                {canMarkAttendance ? (
+                  <Button
+                    title={t("home_action_attendance")}
+                    icon={
+                      <ClipboardDocumentCheck
+                        size={15}
+                        color={theme.primaryForeground}
+                      />
+                    }
+                    onPress={() =>
+                      router.push(`/(app)/class/${classId}/attendance`)
+                    }
+                    size="sm"
+                  />
+                ) : null}
+                {canRecordGrades ? (
+                  <Button
+                    title={t("teacher_record_grades")}
+                    icon={<Pencil size={15} color={theme.foreground} />}
+                    variant="outline"
+                    onPress={() =>
+                      router.push(`/(app)/class/${classId}/grades`)
+                    }
+                    size="sm"
+                  />
+                ) : null}
+                <Button
+                  title={t("home_action_schedule")}
+                  icon={<Calendar size={15} color={theme.foreground} />}
+                  variant="outline"
+                  onPress={() =>
+                    router.push(`/(app)/class/${classId}/schedule`)
+                  }
+                  size="sm"
+                />
+              </View>
+            ) : null}
+
+            {/* Teacher-scoped Subjects */}
+            {subjects.length > 0 ? (
+              <View className="gap-1.5">
+                <Text className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {t("class_subjects_title")}
                 </Text>
-              </Badge>
-            </View>
-          </Card>
-
-          {/* 2. Teacher Quick Actions (3 buttons) */}
-          <View className="gap-two">
-            <Text className="text-base font-bold text-foreground">
-              {t("home_services") || "Class Actions"}
-            </Text>
-
-            <View className="flex-row gap-three">
-              {hasPermission("attendance:write") ? (
-                <Card
-                  variant="interactive"
-                  padding="four"
-                  accessibilityRole="button"
-                  accessibilityLabel={t("teacher_mark_attendance")}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/(app)/class/[id]/attendance",
-                      params: { id: classQuery.data.classItem.id },
-                    })
-                  }
-                  className="min-h-24 flex-1 items-center justify-center gap-two"
-                >
-                  <ClipboardDocumentCheck size={24} color={theme.primary} />
-                  <Text className="text-center text-xs font-bold text-primary">
-                    {t("teacher_mark_attendance")}
-                  </Text>
-                </Card>
-              ) : null}
-
-              {hasPermission("grade:write") ? (
-                <Card
-                  variant="interactive"
-                  padding="four"
-                  accessibilityRole="button"
-                  accessibilityLabel={t("teacher_record_grades")}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/(app)/class/[id]/grades",
-                      params: { id: classQuery.data.classItem.id },
-                    })
-                  }
-                  className="min-h-24 flex-1 items-center justify-center gap-two"
-                >
-                  <ChartBar size={24} color={theme.foreground} />
-                  <Text className="text-center text-xs font-bold text-foreground">
-                    {t("teacher_record_grades")}
-                  </Text>
-                </Card>
-              ) : null}
-
-              {hasPermission("schedule:read") ? (
-                <Card
-                  variant="interactive"
-                  padding="four"
-                  accessibilityRole="button"
-                  accessibilityLabel={t("teacher_class_schedule")}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/(app)/class/[id]/schedule",
-                      params: { id: classQuery.data.classItem.id },
-                    })
-                  }
-                  className="min-h-24 flex-1 items-center justify-center gap-two"
-                >
-                  <Calendar size={24} color={theme.foreground} />
-                  <Text className="text-center text-xs font-bold text-foreground">
-                    {t("teacher_class_schedule")}
-                  </Text>
-                </Card>
-              ) : null}
-            </View>
-          </View>
-
-          {/* 3. Student Roster Directory */}
-          <View className="gap-three pt-two">
-            <View className="flex-row items-center justify-between">
-              <Text className="text-base font-bold text-foreground">
-                {t("teacher_class_roster")}
-              </Text>
-              <Text className="text-xs font-semibold text-muted-foreground">
-                {formatNumber(roster.length)}{" "}
-                {t("teacher_students_count_short") || "Enrolled"}
-              </Text>
-            </View>
-
-            {roster.length === 0 ? (
-              <EmptyState title={t("teacher_no_students")} />
-            ) : (
-              <Card variant="default" padding="one">
-                {roster.map(
-                  (
-                    { student, enrollment }: TeacherRosterEntry,
-                    index: number,
-                  ) => {
-                    const studentName = isArabic
-                      ? student.name_ar || student.full_name
-                      : student.display_name || student.full_name;
-
+                <View className="flex-row flex-wrap gap-1.5">
+                  {subjects.map((sub) => {
+                    const subColor =
+                      sub.color && sub.color.startsWith("#")
+                        ? sub.color
+                        : accentColor;
                     return (
-                      <View key={student.id}>
-                        {index > 0 ? (
-                          <View className="mx-three h-px bg-border" />
-                        ) : null}
-                        <ListItem
-                          title={studentName}
-                          subtitle={
-                            enrollment.student_number ||
-                            `ID: #${student.id.slice(0, 6)}`
-                          }
-                          left={
-                            <Avatar
-                              fallback={(studentName || "S").charAt(0)}
-                              size="sm"
-                              className="bg-primary/10"
-                            />
-                          }
-                          chevron
-                          onPress={() =>
-                            router.push({
-                              pathname: "/(app)/student/[id]",
-                              params: { id: student.id },
-                            })
-                          }
+                      <View
+                        key={sub.id}
+                        className="flex-row items-center gap-1.5 rounded-sm border border-border bg-card px-2.5 py-1"
+                      >
+                        <View
+                          className="h-2 w-2 rounded-xs"
+                          style={{ backgroundColor: subColor }}
                         />
+                        <Text className="text-xs font-medium text-foreground">
+                          {isArabic ? sub.name_ar || sub.name : sub.name}
+                        </Text>
                       </View>
                     );
-                  },
-                )}
-              </Card>
-            )}
-          </View>
-        </>
-      ) : null}
-    </StudentRecordLayout>
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Server-side Roster Search */}
+            <SearchInput
+              value={searchInput}
+              onChangeText={setSearchInput}
+              loading={rosterQuery.isFetching && Boolean(debouncedSearch)}
+              placeholder={t("class_search_students")}
+            />
+
+            {/* Direct Student DataTable */}
+            <DataTable
+              data={roster}
+              columns={columns}
+              keyExtractor={(item) => String(item.id)}
+              onRowPress={(item) => router.push(`/(app)/student/${item.id}`)}
+              emptyComponent={<EmptyState title={t("teacher_no_students")} />}
+            />
+
+            {rosterQuery.isFetchingNextPage ? (
+              <View className="items-center py-2">
+                <LoadingIndicator size="sm" />
+              </View>
+            ) : null}
+          </>
+        )}
+      </ScreenScrollView>
+    </View>
   );
 }

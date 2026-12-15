@@ -38,6 +38,7 @@ import Animated, {
   runOnJS,
   type SharedValue,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -75,17 +76,21 @@ export function useDrawer() {
 export interface DrawerProps {
   visible: boolean;
   onClose: () => void;
+  onClosed?: () => void;
   children: ReactNode;
   disableContentDrag?: boolean;
   snapPoints?: readonly number[];
+  onSnapChange?: (index: number) => void;
 }
 
 export function Drawer({
   visible,
   onClose,
+  onClosed,
   children,
   disableContentDrag = true,
   snapPoints,
+  onSnapChange,
 }: DrawerProps) {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
@@ -93,6 +98,7 @@ export function Drawer({
   const { isArabic, t } = useI18n();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
   const { height: keyboardHeight, progress: keyboardProgress } =
     useReanimatedKeyboardAnimation();
   const isKeyboardVisible = useRef(false);
@@ -102,11 +108,18 @@ export function Drawer({
   const normalizedSnapPoints = useMemo(() => {
     if (!snapPoints?.length) return null;
     const points = [...new Set(snapPoints)]
-      .filter((point) => Number.isFinite(point) && point > 0 && point <= 0.92)
+      .filter((point) => Number.isFinite(point) && point > 0 && point <= 1)
       .sort((left, right) => left - right);
     return points.length ? points : null;
   }, [snapPoints]);
-  const isSnapping = normalizedSnapPoints !== null;
+  const hasFixedHeight =
+    normalizedSnapPoints !== null && normalizedSnapPoints.length === 1;
+  const isFullHeight = hasFixedHeight && (normalizedSnapPoints[0] ?? 0) >= 0.99;
+  const fixedSheetHeight = hasFixedHeight
+    ? (normalizedSnapPoints[0] ?? 0.92) * height
+    : 0;
+  const isSnapping =
+    normalizedSnapPoints !== null && normalizedSnapPoints.length > 1;
   const minSheetHeight = isSnapping
     ? (normalizedSnapPoints[0] ?? 0) * height
     : 0;
@@ -116,15 +129,14 @@ export function Drawer({
 
   const [shouldRender, setShouldRender] = useState(visible);
   const [hasCloseButton, setHasCloseButton] = useState(false);
+  const snapCount = normalizedSnapPoints?.length ?? 1;
 
   if (visible && !shouldRender) {
     setShouldRender(true);
   }
 
-  const translateY = useSharedValue(visible && !isSnapping ? 0 : closedOffset);
-  const sheetHeight = useSharedValue(
-    visible && isSnapping ? minSheetHeight : 0,
-  );
+  const translateY = useSharedValue(closedOffset);
+  const sheetHeight = useSharedValue(0);
   const dragStart = useSharedValue(0);
 
   useEffect(() => {
@@ -143,36 +155,42 @@ export function Drawer({
 
   useEffect(() => {
     if (visible) {
+      if (reduceMotion) {
+        if (isSnapping) sheetHeight.value = minSheetHeight;
+        else translateY.value = 0;
+        return;
+      }
       if (isSnapping) {
-        sheetHeight.value = withSpring(minSheetHeight, {
-          damping: 32,
-          stiffness: 380,
-          mass: 0.5,
-          overshootClamping: true,
+        sheetHeight.value = withTiming(minSheetHeight, {
+          duration: 220,
+          easing: Easing.out(Easing.cubic),
         });
       } else {
-        translateY.value = withSpring(0, {
-          damping: 32,
-          stiffness: 380,
-          mass: 0.5,
-          overshootClamping: true,
+        translateY.value = withTiming(0, {
+          duration: 220,
+          easing: Easing.out(Easing.cubic),
         });
       }
     } else {
+      const closeDuration = reduceMotion ? 0 : 160;
+      const finishClose = () => {
+        setShouldRender(false);
+        onClosed?.();
+      };
       if (isSnapping) {
         sheetHeight.value = withTiming(
           0,
-          { duration: 180, easing: Easing.out(Easing.cubic) },
+          { duration: closeDuration, easing: Easing.out(Easing.cubic) },
           (finished) => {
-            if (finished) runOnJS(setShouldRender)(false);
+            if (finished) runOnJS(finishClose)();
           },
         );
       } else {
         translateY.value = withTiming(
           closedOffset,
-          { duration: 180, easing: Easing.out(Easing.cubic) },
+          { duration: closeDuration, easing: Easing.out(Easing.cubic) },
           (finished) => {
-            if (finished) runOnJS(setShouldRender)(false);
+            if (finished) runOnJS(finishClose)();
           },
         );
       }
@@ -181,6 +199,8 @@ export function Drawer({
     closedOffset,
     isSnapping,
     minSheetHeight,
+    onClosed,
+    reduceMotion,
     sheetHeight,
     translateY,
     visible,
@@ -192,7 +212,7 @@ export function Drawer({
       : Math.max(0, 1 - Math.min(1, translateY.value / height));
     const opacity = progress * 0.52;
     return { opacity };
-  }, [height, isSnapping]);
+  });
 
   const animatedSheetStyle = useAnimatedStyle(() => {
     const androidResizeOffset =
@@ -207,6 +227,7 @@ export function Drawer({
       0,
       modalHeight.value + keyboardOffset - insets.top,
     );
+    const keyboardLift = Math.max(0, -keyboardOffset);
     return isSnapping
       ? {
           height: Math.min(
@@ -216,11 +237,27 @@ export function Drawer({
           ),
           transform: [{ translateY: keyboardOffset }],
         }
-      : {
-          maxHeight: Math.min(height * 0.92, availableHeight),
-          transform: [{ translateY: translateY.value + keyboardOffset }],
-        };
-  }, [height, insets.top, isSnapping, keyboardProgress, modalHeight]);
+      : isFullHeight
+        ? {
+            flex: 1,
+            marginTop: insets.top,
+            paddingBottom: keyboardLift,
+            transform: [{ translateY: translateY.value }],
+          }
+        : hasFixedHeight
+          ? {
+              height: Math.min(
+                fixedSheetHeight,
+                Math.max(0, modalHeight.value - insets.top),
+              ),
+              paddingBottom: keyboardLift,
+              transform: [{ translateY: translateY.value }],
+            }
+          : {
+              maxHeight: Math.min(height * 0.92, availableHeight),
+              transform: [{ translateY: translateY.value + keyboardOffset }],
+            };
+  });
 
   const createPanGesture = useCallback(
     () =>
@@ -234,7 +271,7 @@ export function Drawer({
         .onUpdate((event) => {
           if (isSnapping) {
             sheetHeight.value = Math.max(
-              minSheetHeight,
+              0,
               Math.min(maxSheetHeight, dragStart.value - event.translationY),
             );
           } else {
@@ -247,7 +284,7 @@ export function Drawer({
             const shouldClose =
               (nextHeight < minSheetHeight - height * 0.14 &&
                 event.translationY > 0) ||
-              (dragStart.value <= minSheetHeight + 1 && event.velocityY > 900);
+              (dragStart.value <= minSheetHeight + 2 && event.velocityY > 650);
             if (shouldClose) {
               sheetHeight.value = withTiming(
                 0,
@@ -264,6 +301,9 @@ export function Drawer({
               nextHeight < middleHeight ? minSheetHeight : maxSheetHeight;
             if (event.velocityY > 350) targetHeight = minSheetHeight;
             if (event.velocityY < -350) targetHeight = maxSheetHeight;
+            const nextIndex =
+              targetHeight === maxSheetHeight ? snapCount - 1 : 0;
+            if (onSnapChange) runOnJS(onSnapChange)(nextIndex);
             sheetHeight.value = withSpring(targetHeight, {
               damping: 32,
               stiffness: 380,
@@ -298,7 +338,9 @@ export function Drawer({
       maxSheetHeight,
       minSheetHeight,
       onClose,
+      onSnapChange,
       sheetHeight,
+      snapCount,
       translateY,
     ],
   );
@@ -310,10 +352,10 @@ export function Drawer({
     <Animated.View
       style={[
         styles.sheetContainer,
-        {
-          maxHeight: height * 0.92,
-        },
-        isSnapping ? styles.snappingSheetContainer : undefined,
+        isSnapping || hasFixedHeight ? undefined : { maxHeight: height * 0.92 },
+        isSnapping || hasFixedHeight
+          ? styles.snappingSheetContainer
+          : undefined,
         animatedSheetStyle,
       ]}
     >
@@ -330,7 +372,7 @@ export function Drawer({
         theme,
         isDark,
         createPanGesture,
-        isSnapping,
+        isSnapping: isSnapping || hasFixedHeight,
         hasCloseButton,
         setHasCloseButton,
       }}
@@ -389,11 +431,13 @@ export function Drawer({
 export interface DrawerContentProps {
   children: ReactNode;
   showDragHandle?: boolean;
+  borderless?: boolean;
 }
 
 export function DrawerContent({
   children,
   showDragHandle = true,
+  borderless = false,
 }: DrawerContentProps) {
   const { theme, hasCloseButton, createPanGesture, isSnapping } = useDrawer();
   const insets = useSafeAreaInsets();
@@ -411,6 +455,15 @@ export function DrawerContent({
     <View
       style={[
         styles.menuWrapper,
+        borderless
+          ? {
+              borderTopWidth: 0,
+              borderLeftWidth: 0,
+              borderRightWidth: 0,
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+            }
+          : undefined,
         isSnapping ? styles.snappingMenuWrapper : undefined,
         {
           borderColor: theme.border,
@@ -456,16 +509,81 @@ export function DrawerFooter({ children }: { children: ReactNode }) {
   );
 }
 
-export function DrawerScrollView({ children, ...props }: ScrollViewProps) {
+export function DrawerScrollView({
+  children,
+  onScroll,
+  ...props
+}: ScrollViewProps) {
+  const { translateY, onClose } = useDrawer();
+  const { height } = useWindowDimensions();
+  const scrollY = useSharedValue(0);
+  const draggingSheet = useSharedValue(false);
+
+  const composedGesture = useMemo(() => {
+    const nativeScroll = Gesture.Native();
+    const pullDownToClose = Gesture.Pan()
+      .activeOffsetY(10)
+      .failOffsetX([-20, 20])
+      .onStart(() => {
+        draggingSheet.set(scrollY.value <= 2);
+      })
+      .onUpdate((event) => {
+        if (
+          !draggingSheet.value &&
+          scrollY.value <= 2 &&
+          event.translationY > 0
+        ) {
+          draggingSheet.set(true);
+        }
+        if (draggingSheet.value && event.translationY > 0) {
+          translateY.set(event.translationY);
+        }
+      })
+      .onEnd((event) => {
+        if (!draggingSheet.value) return;
+        draggingSheet.set(false);
+        if (event.translationY > height * 0.18 || event.velocityY > 650) {
+          translateY.set(
+            withTiming(
+              height,
+              { duration: 160, easing: Easing.in(Easing.cubic) },
+              (finished) => {
+                if (finished) runOnJS(onClose)();
+              },
+            ),
+          );
+        } else {
+          translateY.set(
+            withSpring(0, {
+              damping: 32,
+              stiffness: 380,
+              mass: 0.5,
+              overshootClamping: true,
+            }),
+          );
+        }
+      });
+
+    return Gesture.Simultaneous(nativeScroll, pullDownToClose);
+  }, [draggingSheet, height, onClose, scrollY, translateY]);
+
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      showsVerticalScrollIndicator={false}
-      {...props}
-    >
-      {children}
-    </ScrollView>
+    <GestureDetector gesture={composedGesture}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        overScrollMode="never"
+        scrollEventThrottle={16}
+        onScroll={(event) => {
+          scrollY.set(event.nativeEvent.contentOffset.y);
+          onScroll?.(event);
+        }}
+        {...props}
+      >
+        {children}
+      </ScrollView>
+    </GestureDetector>
   );
 }
 
@@ -623,7 +741,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   description: {
-    ...{ fontSize: 11, lineHeight: 14, fontWeight: "500" },
+    ...{ fontSize: 12, lineHeight: 14, fontWeight: "500" },
     marginTop: 2,
     textAlign: "center",
   },

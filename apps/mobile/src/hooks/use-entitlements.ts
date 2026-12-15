@@ -20,7 +20,14 @@ export function useEntitlements() {
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const response = await api.getMyEntitlements({ throwOnError: true });
-      return response.data ?? null;
+      const raw = response.data as
+        | OrganizationEntitlementsDto
+        | { data?: OrganizationEntitlementsDto }
+        | undefined;
+      if (raw && "data" in raw && raw.data) {
+        return raw.data;
+      }
+      return (raw as OrganizationEntitlementsDto | undefined) ?? null;
     },
   });
 

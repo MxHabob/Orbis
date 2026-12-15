@@ -1,11 +1,17 @@
 import type { AuthRecoveryContext } from "@orbis/sdk";
 import React, { useEffect, useState } from "react";
-import { Modal, Pressable, View } from "react-native";
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  TouchableWithoutFeedback,
+  View,
+} from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { Lock } from "@orbis/icons/native";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { KeyboardAwareView } from "@/components/ui/keyboard-aware-view";
 import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/api";
@@ -114,18 +120,17 @@ export function MobileReauthModal() {
   };
 
   return (
-    <Modal
-      visible={Boolean(pending)}
-      transparent
-      animationType="fade"
-      onRequestClose={() => {}}
-    >
-      <View className="flex-1 justify-center bg-black/60 px-five">
-        <KeyboardAwareView
-          style={{ flex: 0 }}
-          contentContainerStyle={{ justifyContent: "center" }}
-        >
-          <Card padding="five" className="gap-four">
+    <Dialog visible={Boolean(pending)} onClose={() => {}}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        style={{
+          width: "100%",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+          <DialogContent style={{ gap: 16 }}>
             <View className="flex-row items-center gap-three">
               <View className="h-10 w-10 items-center justify-center rounded-md bg-primary/15">
                 <Lock size={18} color={theme.primary} />
@@ -210,9 +215,9 @@ export function MobileReauthModal() {
                 {isArabic ? "تسجيل الخروج" : "Sign out"}
               </Text>
             </Pressable>
-          </Card>
-        </KeyboardAwareView>
-      </View>
-    </Modal>
+          </DialogContent>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
+    </Dialog>
   );
 }

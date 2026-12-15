@@ -13,7 +13,11 @@ export function isModuleEnabled(
   if (moduleId === "core") {
     return true;
   }
-  if (!entitlements) {
+  if (
+    !entitlements ||
+    !Array.isArray(entitlements.compiled_modules) ||
+    !Array.isArray(entitlements.enabled_modules)
+  ) {
     return false;
   }
   const isCompiled = entitlements.compiled_modules.some(
@@ -31,7 +35,11 @@ export function isModuleEnabled(
 export function getEnabledModuleIds(
   entitlements: OrganizationEntitlementsDto | null | undefined,
 ): OrbisModuleId[] {
-  if (!entitlements) {
+  if (
+    !entitlements ||
+    !Array.isArray(entitlements.compiled_modules) ||
+    !Array.isArray(entitlements.enabled_modules)
+  ) {
     return ["core"];
   }
   const compiledIds = new Set(entitlements.compiled_modules.map((m) => m.id));

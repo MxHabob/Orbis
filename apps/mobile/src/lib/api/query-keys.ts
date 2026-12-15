@@ -89,7 +89,8 @@ export const queryKeys = {
   // ── Assessment ──────────────────────────────────────────────
   assessment: {
     all: ["assessment"] as const,
-    schemes: () => [...queryKeys.assessment.all, "schemes"] as const,
+    schemes: (orgId?: string) =>
+      [...queryKeys.assessment.all, "schemes", orgId ?? "current"] as const,
     scheme: (id: string) =>
       [...queryKeys.assessment.all, "scheme", id] as const,
     grades: (filter?: { studentId?: string; classSubjectId?: string }) =>

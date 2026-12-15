@@ -6,6 +6,7 @@
 
 import React from "react";
 import {
+  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -13,7 +14,6 @@ import {
 } from "react-native";
 import { useTheme } from "@/hooks/use-theme";
 import { LoadingIndicator } from "./loading-indicator";
-import { AnimatedPressable, useTactilePress } from "./tactile-press";
 import { Text } from "@/components/ui/text";
 
 export interface FloatingActionButtonProps {
@@ -45,11 +45,6 @@ export const FloatingActionButton = React.memo<FloatingActionButtonProps>(
     const theme = useTheme();
     const { width: screenWidth } = useWindowDimensions();
     const isDisabled = disabled || loading;
-    const tactilePress = useTactilePress(
-      true,
-      isDisabled,
-      theme.btnShadowPrimary,
-    );
 
     // FAB icon-only size is w-14 (56px); half = 28px for centering offset
     const FAB_ICON_HALF_WIDTH = 28;
@@ -65,19 +60,15 @@ export const FloatingActionButton = React.memo<FloatingActionButtonProps>(
     };
 
     return (
-      <AnimatedPressable
+      <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         disabled={isDisabled}
         onPress={isDisabled ? undefined : onPress}
-        onPressIn={tactilePress.onPressIn}
-        onPressOut={tactilePress.onPressOut}
-        className={`absolute z-[90] items-center justify-center border border-b-[3px] border-primary border-b-btn-shadow-primary bg-primary ${label ? "h-12 rounded-full px-four" : "h-14 w-14 rounded-full"}`}
+        className={`absolute z-[90] items-center justify-center border border-primary bg-primary ${!isDisabled ? "active:opacity-85 active:scale-95" : ""} ${label ? "h-12 rounded-full px-four" : "h-14 w-14 rounded-full"}`}
         style={[
           styles.elevation,
           positionStyle,
-          tactilePress.shadowStyle,
-          tactilePress.style,
           {
             opacity: isDisabled ? 0.6 : 1,
           },
@@ -100,7 +91,7 @@ export const FloatingActionButton = React.memo<FloatingActionButtonProps>(
             ) : null}
           </View>
         )}
-      </AnimatedPressable>
+      </Pressable>
     );
   },
 );

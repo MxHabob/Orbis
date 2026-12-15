@@ -15,7 +15,15 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import Animated, { ZoomIn } from "react-native-reanimated";
+import Animated, {
+  Easing,
+  runOnJS,
+  type SharedValue,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/lib/i18n";
 import { useColorScheme } from "@/hooks/use-color-scheme";
@@ -27,6 +35,7 @@ interface DialogContextValue {
   onClose: () => void;
   theme: ReturnType<typeof useTheme>;
   isDark: boolean;
+  progress: SharedValue<number>;
 }
 
 const DialogContext = createContext<DialogContextValue | null>(null);
@@ -54,36 +63,56 @@ export function Dialog({ visible, onClose, children }: DialogProps) {
   const { isArabic, t } = useI18n();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === "dark";
+  const reduceMotion = useReducedMotion();
   const [shouldRender, setShouldRender] = useState(visible);
+  const progress = useSharedValue(0);
 
-  // Synchronize render status to prevent 1-frame React delay when mounting
   if (visible && !shouldRender) {
     setShouldRender(true);
   }
 
   useEffect(() => {
-    if (!visible) {
-      const timer = setTimeout(() => {
-        setShouldRender(false);
-      }, 200);
-      return () => clearTimeout(timer);
+    if (visible) {
+      progress.value = withTiming(1, {
+        duration: reduceMotion ? 0 : 160,
+        easing: Easing.out(Easing.cubic),
+      });
+    } else if (shouldRender) {
+      progress.value = withTiming(
+        0,
+        {
+          duration: reduceMotion ? 0 : 120,
+          easing: Easing.in(Easing.cubic),
+        },
+        (finished) => {
+          if (finished) runOnJS(setShouldRender)(false);
+        },
+      );
     }
-  }, [visible]);
+  }, [progress, reduceMotion, shouldRender, visible]);
+
+  const backdropAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+  }));
 
   if (!shouldRender && !visible) return null;
 
   return (
-    <DialogContext.Provider value={{ onClose, theme, isDark }}>
+    <DialogContext.Provider value={{ onClose, theme, isDark, progress }}>
       <Modal
-        visible={visible}
+        visible={shouldRender}
         transparent
-        animationType="fade"
+        animationType="none"
         statusBarTranslucent
         onRequestClose={onClose}
       >
-        <View
+        <Animated.View
           className={isDark ? "dark" : undefined}
-          style={[styles.backdrop, { direction: isArabic ? "rtl" : "ltr" }]}
+          style={[
+            styles.backdrop,
+            { direction: isArabic ? "rtl" : "ltr" },
+            backdropAnimatedStyle,
+          ]}
         >
           <Pressable
             accessibilityRole="button"
@@ -92,7 +121,7 @@ export function Dialog({ visible, onClose, children }: DialogProps) {
             onPress={onClose}
           />
           {children}
-        </View>
+        </Animated.View>
       </Modal>
     </DialogContext.Provider>
   );
@@ -106,17 +135,22 @@ export interface DialogContentProps {
 }
 
 export function DialogContent({ children, style }: DialogContentProps) {
-  const { theme } = useDialog();
+  const { theme, progress } = useDialog();
+
+  const contentAnimatedStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: [{ scale: 0.95 + progress.value * 0.05 }],
+  }));
 
   return (
     <Animated.View
-      entering={ZoomIn.duration(180)}
       style={[
         styles.container,
         {
-          backgroundColor: theme.card,
+          backgroundColor: theme.backgroundElement ?? theme.background,
           borderColor: theme.border,
         },
+        contentAnimatedStyle,
         style,
       ]}
     >
@@ -208,21 +242,21 @@ export function DialogClose({ children }: DialogCloseProps) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.52)",
+    backgroundColor: "rgba(0, 0, 0, 0.62)",
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
   },
   container: {
     width: "100%",
-    maxWidth: 380,
-    borderRadius: 16,
+    maxWidth: 340,
+    borderRadius: 10,
     borderWidth: 1,
-    padding: 24,
+    padding: 20,
     shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.16,
-    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
     elevation: 8,
   },
   header: {
@@ -230,19 +264,18 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   title: {
-    ...{ fontSize: 18, lineHeight: 24, fontWeight: "700" },
+    fontSize: 18,
     fontWeight: "700",
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
   description: {
-    ...{ fontSize: 14, lineHeight: 20, fontWeight: "400" },
+    fontSize: 14,
     lineHeight: 20,
   },
   footer: {
     flexDirection: "row",
     justifyContent: "flex-end",
-    alignItems: "center",
-    gap: 12,
-    marginTop: 24,
+    gap: 10,
+    marginTop: 20,
   },
 });

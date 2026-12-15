@@ -64,8 +64,21 @@ export const Input = React.memo<InputProps>(
       props.keyboardType === "numeric" ||
       props.keyboardType === "number-pad" ||
       props.keyboardType === "decimal-pad";
+    const hasValue = Boolean(props.value && String(props.value).length > 0);
     const writingDirection =
-      inputDirection ?? (isStructured || !isArabic ? "ltr" : "rtl");
+      hasValue && (inputDirection || isStructured)
+        ? (inputDirection ?? "ltr")
+        : isArabic
+          ? "rtl"
+          : "ltr";
+    const resolvedTextAlign =
+      hasValue && inputDirection
+        ? inputDirection === "rtl"
+          ? "right"
+          : "left"
+        : isArabic
+          ? "right"
+          : "left";
 
     return (
       <View className="w-full gap-1" style={containerStyle}>
@@ -100,7 +113,7 @@ export const Input = React.memo<InputProps>(
               {
                 backgroundColor: "transparent",
                 writingDirection,
-                textAlign: writingDirection === "rtl" ? "right" : "left",
+                textAlign: resolvedTextAlign,
               },
               style,
             ]}

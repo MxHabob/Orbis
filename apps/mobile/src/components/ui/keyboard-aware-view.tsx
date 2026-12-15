@@ -27,6 +27,7 @@ interface KeyboardAwareViewProps {
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   keyboardVerticalOffset?: number;
+  bottomOffset?: number;
   scrollable?: boolean;
 }
 
@@ -36,6 +37,7 @@ export const KeyboardAwareView = React.memo<KeyboardAwareViewProps>(
     style,
     contentContainerStyle,
     keyboardVerticalOffset = 0,
+    bottomOffset = 84,
     scrollable = true,
   }) => {
     const defaultOffset =
@@ -70,7 +72,7 @@ export const KeyboardAwareView = React.memo<KeyboardAwareViewProps>(
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
-        bottomOffset={defaultOffset}
+        bottomOffset={bottomOffset}
       >
         {children}
       </KeyboardAwareScrollView>

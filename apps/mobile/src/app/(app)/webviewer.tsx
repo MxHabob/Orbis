@@ -74,6 +74,10 @@ export default function WebViewerScreen() {
               __DEV__ ? ["https://*", "http://*"] : ["https://*"]
             }
             mixedContentMode="never"
+            allowFileAccess={false}
+            allowFileAccessFromFileURLs={false}
+            allowUniversalAccessFromFileURLs={false}
+            javaScriptCanOpenWindowsAutomatically={false}
             onLoadStart={() => {
               setIsLoading(true);
               setLoadProgress(0.05);

@@ -2,11 +2,12 @@ import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import * as m from "$lib/paraglide/messages";
 import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatDate, l } from "$lib/core/i18n";
+import { formatDate, formatNumber, l } from "$lib/core/i18n";
 import { api, extractErrorMessage } from "$lib/api";
 import type { EmployeeDetailDto } from "$lib/api/types";
 import { buildExportFilename, exportToExcel } from "$lib/shared/utils/export";
 import { confirmStore } from "$lib/stores";
+import { openPrintDialog } from "$lib/stores/print.svelte";
 import { toast } from "@orbis/ui";
 import type {
   ActionItem,
@@ -30,6 +31,7 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
   let sheetMode = $state<"create" | "edit">("create");
   let selectedEmployee = $state<EmployeeDetailDto | null>(null);
   let sheetLoad = 0;
+  let isBulkProcessing = $state(false);
 
   const filterInput = $derived({
     query: searchQuery.trim() || undefined,
@@ -136,11 +138,143 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
     }
   }
 
-  function toggleSelect(id: string) {
+  function toggleSelect(id: string, forcedSelected?: boolean) {
     const next = new Set(selectedIds);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
+    if (
+      forcedSelected === false ||
+      (forcedSelected === undefined && next.has(id))
+    ) {
+      next.delete(id);
+    } else {
+      next.add(id);
+    }
     selectedIds = next;
+  }
+
+  function clearSelection() {
+    selectedIds = new Set();
+  }
+
+  const selectedLabels = $derived(
+    [...selectedIds].map((id) => {
+      const emp = employees.find((item) => item.id === id);
+      return (
+        l(emp?.full_name_ar, emp?.full_name) ||
+        (emp ? `${emp.first_name} ${emp.last_name}`.trim() : "") ||
+        emp?.employee_number ||
+        m.export_entity_employees()
+      );
+    }),
+  );
+
+  function openDocumentPrint() {
+    const ids = Array.from(selectedIds);
+    openPrintDialog("employee", ids, selectedLabels, {
+      scopes: [
+        ...(ids.length
+          ? [
+              {
+                id: "selected",
+                label: m.common_print_multi_up_records_selected(),
+                entityIds: ids,
+                entityLabels: selectedLabels,
+              },
+            ]
+          : []),
+        {
+          id: "filtered",
+          label: m.common_print_scope(),
+          entityIds: [],
+          entityLabels: [],
+          parameters: {
+            employee_filter: filterInput,
+          },
+        },
+      ],
+    });
+  }
+
+  async function bulkUpdateStatus(targetStatus: string) {
+    const ids = [...selectedIds];
+    if (ids.length === 0 || isBulkProcessing) return;
+
+    const confirmed = await confirmStore.prompt({
+      title: m.ui_copy_confirm_status_change_7af3a189(),
+      description: `${formatNumber(ids.length)} — ${getStatusLabel(targetStatus)}`,
+      confirmText: m.ui_copy_confirm_change_6cd511d4(),
+      cancelText: m.common_action_cancel(),
+      variant:
+        targetStatus === "suspended" || targetStatus === "terminated"
+          ? "destructive"
+          : "default",
+    });
+    if (!confirmed) return;
+
+    isBulkProcessing = true;
+    try {
+      const results = await Promise.allSettled(
+        ids.map((id) =>
+          statusMutation.mutateAsync({ id, status: targetStatus }),
+        ),
+      );
+      const failedIds = new Set<string>();
+      let firstError: unknown;
+      for (let i = 0; i < results.length; i += 1) {
+        const res = results[i]!;
+        if (res.status === "fulfilled") continue;
+        failedIds.add(ids[i]!);
+        if (firstError === undefined) firstError = res.reason;
+      }
+      selectedIds = failedIds;
+      if (failedIds.size === 0) {
+        toast.success(m.employees_status_updated());
+      } else {
+        toast.error(extractErrorMessage(firstError));
+      }
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      isBulkProcessing = false;
+    }
+  }
+
+  async function bulkDeleteEmployees() {
+    const ids = [...selectedIds];
+    if (ids.length === 0 || isBulkProcessing) return;
+
+    const confirmed = await confirmStore.prompt({
+      title: m.ui_copy_delete_employee_record_0b2d4552(),
+      description: `${formatNumber(ids.length)} ${m.export_entity_employees()}`,
+      confirmText: m.ui_copy_delete_681d59c5(),
+      cancelText: m.common_action_cancel(),
+      variant: "destructive",
+    });
+    if (!confirmed) return;
+
+    isBulkProcessing = true;
+    try {
+      const results = await Promise.allSettled(
+        ids.map((id) => deleteMutation.mutateAsync(id)),
+      );
+      const failedIds = new Set<string>();
+      let firstError: unknown;
+      for (let i = 0; i < results.length; i += 1) {
+        const res = results[i]!;
+        if (res.status === "fulfilled") continue;
+        failedIds.add(ids[i]!);
+        if (firstError === undefined) firstError = res.reason;
+      }
+      selectedIds = failedIds;
+      if (failedIds.size === 0) {
+        toast.success(m.ui_copy_employee_deleted_successfully_d6f925d3());
+      } else {
+        toast.error(extractErrorMessage(firstError));
+      }
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      isBulkProcessing = false;
+    }
   }
 
   async function promptStatusChange(
@@ -488,7 +622,14 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
     if (!emp) return;
 
     if (event.actionId === "toggle-select" || event.actionId === "select") {
-      toggleSelect(emp.id);
+      toggleSelect(emp.id, event.selected);
+    } else if (event.actionId === "select-all") {
+      const next = new Set(selectedIds);
+      for (const id of event.selectedIds ?? []) {
+        if (event.selected) next.add(id);
+        else next.delete(id);
+      }
+      selectedIds = next;
     } else if (event.actionId === "person_details") {
       openPersonSheet(emp.person_id);
     } else if (
@@ -515,6 +656,13 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
     get selectedIds() {
       return selectedIds;
     },
+    get isBulkProcessing() {
+      return isBulkProcessing;
+    },
+    clearSelection,
+    openDocumentPrint,
+    bulkUpdateStatus,
+    bulkDeleteEmployees,
     get sheetOpen() {
       return sheetOpen;
     },

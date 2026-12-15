@@ -1,15 +1,15 @@
 import React from "react";
 import { View } from "react-native";
 import Animated, {
-  FadeInDown,
-  FadeOutDown,
+  FadeInUp,
+  FadeOutUp,
   useReducedMotion,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Cloud } from "@orbis/icons/native";
-import { useI18n } from "@/lib/i18n";
-import { useTheme } from "@/hooks/use-theme";
 import { Text } from "@/components/ui/text";
+import { useTheme } from "@/hooks/use-theme";
+import { useI18n } from "@/lib/i18n";
 
 type OfflineStatusBannerProps = {
   visible: boolean;
@@ -31,16 +31,23 @@ export function OfflineStatusBanner({ visible }: OfflineStatusBannerProps) {
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
       accessibilityLabel={`${title}. ${description}`}
-      entering={reduceMotion ? undefined : FadeInDown.duration(180)}
-      exiting={reduceMotion ? undefined : FadeOutDown.duration(150)}
+      entering={reduceMotion ? undefined : FadeInUp.duration(180)}
+      exiting={reduceMotion ? undefined : FadeOutUp.duration(150)}
       pointerEvents="none"
-      className="w-full flex-row items-center justify-center gap-two bg-foreground px-four pt-two"
       style={{
-        paddingBottom: Math.max(insets.bottom, 8),
+        position: "absolute",
+        top: insets.top + 56,
+        left: 0,
+        right: 0,
+        zIndex: 1100,
+        alignItems: "center",
       }}
     >
-      <View className="flex-row items-center gap-two">
-        <Cloud size={15} strokeWidth={2} color={theme.background} />
+      <View
+        className="flex-row items-center gap-2 rounded-full border border-border px-3.5 py-1.5"
+        style={{ backgroundColor: theme.foreground }}
+      >
+        <Cloud size={14} strokeWidth={2} color={theme.background} />
         <Text
           numberOfLines={1}
           className="text-xs font-medium leading-4 text-background"

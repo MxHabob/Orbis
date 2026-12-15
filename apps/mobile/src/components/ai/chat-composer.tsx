@@ -1,37 +1,50 @@
+/**
+ * @module @orbis/mobile/components/ai/chat-composer
+ *
+ * Reusable Notion-AI-style 2-row rounded composer inside the sheet.
+ */
+
 import React from "react";
-import { TextInput, View } from "react-native";
-import { ArrowLeft, ArrowRight } from "@orbis/icons/native";
-import { IconButton } from "@/components/ui/icon-button";
-import { useColorScheme } from "@/hooks/use-color-scheme";
+import { Pressable, TextInput, View } from "react-native";
+import { ArrowRight, Plus, ShieldCheck } from "@orbis/icons/native";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
+import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/lib/i18n";
 
-interface ChatComposerProps {
+export interface ChatComposerProps {
   value: string;
   onChangeText: (text: string) => void;
   onSend: () => void;
   placeholder: string;
   sendLabel: string;
   isSending: boolean;
+  modeLabel?: string;
+  onAddPress?: () => void;
+  leftActions?: React.ReactNode;
 }
 
 export const ChatComposer = React.memo<ChatComposerProps>(
-  ({ value, onChangeText, onSend, placeholder, sendLabel, isSending }) => {
+  ({
+    value,
+    onChangeText,
+    onSend,
+    placeholder,
+    sendLabel,
+    isSending,
+    modeLabel = "Auto",
+    onAddPress,
+    leftActions,
+  }) => {
     const theme = useTheme();
-    const isDark = useColorScheme() === "dark";
     const { isArabic } = useI18n();
     const canSend = value.trim().length > 0 && !isSending;
-    const SendIcon = isArabic ? ArrowLeft : ArrowRight;
 
     return (
-      <View className="border-t border-border bg-card px-four py-2.5">
-        <View
-          className={`min-h-12 flex-row items-end gap-two rounded-md border border-border px-3 py-1.5 ${
-            isDark ? "bg-background-element" : "bg-background"
-          }`}
-        >
+      <View className="bg-card px-four pb-2.5 pt-1">
+        <View className="rounded-[22px] border border-border bg-card px-4 pb-2.5 pt-3">
           <TextInput
-            className="max-h-28 flex-1 py-2 text-[15px] leading-5 text-foreground"
+            className="min-h-[36px] max-h-28 text-[15px] leading-5 text-foreground"
             style={{ textAlign: isArabic ? "right" : "left" }}
             placeholder={placeholder}
             placeholderTextColor={theme.textMuted}
@@ -45,14 +58,61 @@ export const ChatComposer = React.memo<ChatComposerProps>(
               if (canSend) onSend();
             }}
           />
-          <IconButton
-            icon={<SendIcon size={18} color={theme.primaryForeground} />}
-            accessibilityLabel={sendLabel}
-            onPress={onSend}
-            disabled={!canSend}
-            loading={isSending}
-            size="md"
-          />
+
+          <View className="mt-2 flex-row items-center justify-between">
+            <View className="flex-row items-center gap-3">
+              {leftActions ?? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!onAddPress}
+                    onPress={onAddPress}
+                    hitSlop={8}
+                    className="h-7 w-7 items-center justify-center rounded-full active:opacity-70"
+                  >
+                    <Plus size={19} color={theme.mutedForeground} />
+                  </Pressable>
+                  <View className="h-7 w-7 items-center justify-center">
+                    <ShieldCheck size={18} color={theme.mutedForeground} />
+                  </View>
+                </>
+              )}
+            </View>
+
+            <View className="flex-row items-center gap-2.5">
+              {modeLabel ? (
+                <Text className="text-xs font-medium text-muted-foreground">
+                  {modeLabel}
+                </Text>
+              ) : null}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={sendLabel}
+                disabled={!canSend}
+                onPress={onSend}
+                className="h-8 w-8 items-center justify-center rounded-full active:scale-95"
+                style={{
+                  backgroundColor: canSend ? theme.primary : theme.muted,
+                }}
+              >
+                {isSending ? (
+                  <LoadingIndicator size="sm" />
+                ) : (
+                  <View style={{ transform: [{ rotate: "-90deg" }] }}>
+                    <ArrowRight
+                      size={16}
+                      color={
+                        canSend
+                          ? theme.primaryForeground
+                          : theme.mutedForeground
+                      }
+                    />
+                  </View>
+                )}
+              </Pressable>
+            </View>
+          </View>
         </View>
       </View>
     );

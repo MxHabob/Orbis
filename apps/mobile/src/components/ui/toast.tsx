@@ -1,8 +1,7 @@
 /**
  * @module @orbis/mobile/components/ui/toast
  *
- * S.C.R.A.P.S. Notification Toast for Orbis Mobile.
- * Features variant icons, theme reactivity, and safe-area placement.
+ * Calm centered pill Toast for Orbis Mobile, matching Authen's exact design & Reanimated motion.
  */
 
 import React, {
@@ -13,14 +12,16 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CheckCircle, InfoCircle, Sparkles } from "@orbis/icons/native";
-import { useTheme } from "@/hooks/use-theme";
-import { Text } from "@/components/ui/text";
-
-const FLOATING_TAB_BAR_HEIGHT = 48;
-const TOAST_TAB_BAR_GAP = 16;
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, {
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -65,10 +66,13 @@ interface ToastItem {
 }
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
-  const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const isDark = useColorScheme() === "dark";
+  const reduceMotion = useReducedMotion();
   const [current, setCurrent] = useState<ToastItem | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const opacity = useSharedValue(0);
+  const scale = useSharedValue(0.92);
 
   useEffect(
     () => () => {
@@ -79,34 +83,69 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const showToast = useCallback((payload: string | ToastPayload) => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
+  const dismiss = useCallback(() => {
+    const duration = reduceMotion ? 0 : 130;
+    opacity.set(
+      withTiming(0, {
+        duration,
+        easing: Easing.out(Easing.ease),
+      }),
+    );
+    scale.set(
+      withTiming(
+        0.92,
+        { duration, easing: Easing.out(Easing.ease) },
+        (finished) => {
+          if (finished) runOnJS(setCurrent)(null);
+        },
+      ),
+    );
+  }, [opacity, reduceMotion, scale]);
 
-    const message = typeof payload === "string" ? payload : payload.message;
-    const variant =
-      typeof payload === "string" ? "default" : payload.variant || "default";
-    const duration =
-      typeof payload === "string" ? 2600 : (payload.duration ?? 2600);
+  const showToast = useCallback(
+    (payload: string | ToastPayload) => {
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
 
-    setCurrent({
-      id: Date.now().toString(),
-      message,
-      variant,
-      action: typeof payload === "string" ? undefined : payload.action,
-    });
+      const message = typeof payload === "string" ? payload : payload.message;
+      const variant =
+        typeof payload === "string" ? "default" : payload.variant || "default";
+      const duration =
+        typeof payload === "string" ? 2200 : (payload.duration ?? 2200);
 
-    timeoutRef.current = setTimeout(() => {
-      setCurrent(null);
-      timeoutRef.current = null;
-    }, duration);
-  }, []);
+      setCurrent({
+        id: Date.now().toString(),
+        message,
+        variant,
+        action: typeof payload === "string" ? undefined : payload.action,
+      });
+
+      const enterDuration = reduceMotion ? 0 : 180;
+      opacity.set(
+        withTiming(1, {
+          duration: enterDuration,
+          easing: Easing.out(Easing.ease),
+        }),
+      );
+      scale.set(
+        withTiming(1, {
+          duration: enterDuration,
+          easing: Easing.out(Easing.ease),
+        }),
+      );
+
+      timeoutRef.current = setTimeout(() => {
+        timeoutRef.current = null;
+        dismiss();
+      }, duration);
+    },
+    [dismiss, opacity, reduceMotion, scale],
+  );
 
   const toastHandler = React.useMemo(() => {
     const handler = (payload: string | ToastPayload) => showToast(payload);
-    // This function is deferred as a consumer event handler, not invoked during render.
     // eslint-disable-next-line react-hooks/refs
     return Object.assign(handler, {
       success: (message: string, duration?: number) =>
@@ -120,35 +159,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     });
   }, [showToast]);
 
-  const getVariantIcon = (variant: ToastVariant) => {
-    switch (variant) {
-      case "success":
-        return <CheckCircle size={18} color={theme.success} />;
-      case "error":
-        return <InfoCircle size={18} color={theme.error} />;
-      case "warning":
-        return <InfoCircle size={18} color={theme.warning} />;
-      case "info":
-        return <InfoCircle size={18} color={theme.info} />;
-      default:
-        return <Sparkles size={18} color={theme.primary} />;
-    }
-  };
-
-  const getVariantIconBackground = (variant: ToastVariant) => {
-    switch (variant) {
-      case "success":
-        return "bg-success/10";
-      case "error":
-        return "bg-destructive/10";
-      case "warning":
-        return "bg-warning/10";
-      case "info":
-        return "bg-info/10";
-      default:
-        return "bg-primary/10";
-    }
-  };
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ scale: scale.value }],
+  }));
 
   return (
     <ToastContext.Provider value={{ toast: toastHandler }}>
@@ -156,59 +170,88 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {current && (
         <View
           pointerEvents={current.action ? "box-none" : "none"}
-          className="absolute left-0 right-0 z-[99999] items-center justify-center px-four"
-          style={{
-            bottom:
-              Math.max(insets.bottom, 12) +
-              FLOATING_TAB_BAR_HEIGHT +
-              TOAST_TAB_BAR_GAP,
-          }}
+          style={styles.container}
         >
-          <View
+          <Animated.View
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
-            className="w-full max-w-[420px] flex-row items-center gap-three rounded-md border px-four py-three"
-            style={{
-              backgroundColor: theme.cardElevated,
-              borderColor: theme.cardBorder,
-              shadowColor: "#000000",
-              shadowOffset: { width: 0, height: 4 },
-              shadowOpacity: 0.16,
-              shadowRadius: 12,
-              elevation: 6,
-            }}
+            style={[
+              styles.toast,
+              {
+                backgroundColor: isDark
+                  ? "rgba(35, 35, 35, 0.95)"
+                  : "rgba(15, 15, 15, 0.92)",
+              },
+              animatedStyle,
+            ]}
           >
-            <View
-              className={`h-9 w-9 shrink-0 items-center justify-center rounded-md ${getVariantIconBackground(current.variant)}`}
-            >
-              {getVariantIcon(current.variant)}
-            </View>
-            <Text
-              className="flex-1 font-sans text-sm leading-5 font-medium"
-              style={{ color: theme.cardForeground }}
-            >
-              {current.message}
-            </Text>
-            {current.action && (
+            <Text style={styles.message}>{current.message}</Text>
+            {current.action ? (
               <Pressable
                 accessibilityRole="button"
-                className="shrink-0 justify-center min-h-11"
                 onPress={() => {
                   const action = current.action;
                   if (timeoutRef.current) clearTimeout(timeoutRef.current);
                   timeoutRef.current = null;
-                  setCurrent(null);
+                  dismiss();
                   action?.onPress();
                 }}
+                style={styles.actionBtn}
               >
-                <Text className="text-sm font-semibold text-primary">
-                  {current.action.label}
-                </Text>
+                <Text style={styles.actionText}>{current.action.label}</Text>
               </Pressable>
-            )}
-          </View>
+            ) : null}
+          </Animated.View>
         </View>
       )}
     </ToastContext.Provider>
   );
 }
+
+// ─── Styles ──────────────────────────────────────────────────────────────────
+
+const styles = StyleSheet.create({
+  container: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 99999,
+    elevation: 99999,
+    paddingHorizontal: 32,
+  },
+  toast: {
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    maxWidth: "80%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  message: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "500",
+    textAlign: "center",
+    lineHeight: 18,
+  },
+  actionBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+  },
+  actionText: {
+    color: "#93c5fd",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+});

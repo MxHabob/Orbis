@@ -38,6 +38,29 @@ export type AcademicContextResponse = {
   periods: Array<AcademicPeriodDto>;
 };
 
+export type AcademicIntelligenceDto = {
+  at_risk_students_count: number;
+  attendance_rate?: number | null;
+  attendance_records_count: number;
+  attendance_trend: Array<unknown>;
+  average_score?: number | null;
+  behavior_health_rate?: number | null;
+  behavior_negative_count: number;
+  behavior_net_points: number;
+  behavior_positive_count: number;
+  behavior_records_count: number;
+  excellence_rate?: number | null;
+  excellence_threshold: number;
+  gender_distribution: unknown;
+  grade_distribution: unknown;
+  graded_records_count: number;
+  graded_students_count: number;
+  pass_rate?: number | null;
+  passing_threshold: number;
+  period_id?: string | null;
+  section_id?: string | null;
+};
+
 export type AcademicPeriodDto = {
   assessment_role?: string | null;
   assessment_scheme_id?: string | null;
@@ -104,7 +127,7 @@ export type AcademicPolicyProfileConfig = {
    */
   gpa_honors_threshold?: string;
   gpa_warning_threshold?: string;
-  grace_marks_policy?: unknown;
+  grace_marks_policy?: GraceMarksPolicy;
   /**
    * Configurable grade bands (Arabic & English labels + GPA points).
    */
@@ -136,7 +159,7 @@ export type AcademicPolicyProfileConfig = {
    * Whether resit / second-round / compensatory exams are supported.
    */
   resit_enabled?: boolean;
-  resit_policy?: unknown;
+  resit_policy?: ResitPolicy;
   rounding_mode?: RoundingMode;
   /**
    * Whether tied ranks show "مكرر" (e.g. "الأول مكرر") on reports/certificates.
@@ -146,7 +169,7 @@ export type AcademicPolicyProfileConfig = {
    * Per-subject or per-stage/grade-level policy overrides.
    */
   subject_overrides?: Array<SubjectPolicyOverride>;
-  term_aggregation_strategy?: unknown;
+  term_aggregation_strategy?: TermAggregationStrategy;
   tie_policy?: TiePolicy;
 };
 
@@ -293,6 +316,13 @@ export type AdmissionPolicyDto = {
   sibling_priority_enabled: boolean;
 };
 
+export type AiAttachment = {
+  data_base64?: string | null;
+  document_id?: string | null;
+  file_name?: string | null;
+  mime_type?: string | null;
+};
+
 export type AiChatRequest = {
   academic_context?: AcademicAiContext | null;
   agent_type?: string | null;
@@ -329,7 +359,7 @@ export type AiCustomReportResponse = {
 };
 
 export type AiMessage = {
-  attachments?: Array<unknown>;
+  attachments?: Array<AiAttachment>;
   content: string;
   created_at?: string | null;
   role: string;
@@ -935,6 +965,30 @@ export type BulkAssignGroupRequest = {
   user_ids: Array<string>;
 };
 
+export type BulkFeeRequest = {
+  enrollment_ids?: Array<string> | null;
+  job_id?: string | null;
+  level?: string | null;
+  section_id?: string | null;
+  template_id: string;
+  template_revision: string;
+};
+
+export type BulkFeeResponse =
+  | {
+      enrollment_ids: Array<string>;
+    }
+  | {
+      job_id: string;
+    };
+
+export type BulkFeeSection = {
+  id: string;
+  level?: string | null;
+  name: string;
+  name_ar?: string | null;
+};
+
 export type BulkGradeCountDto = {
   count: number;
 };
@@ -1141,6 +1195,16 @@ export type CategoryProgressDto = {
 export type ChangeStudyModeRequest = {
   new_mode: string;
   reason?: string | null;
+};
+
+/**
+ * Hosted checkout link returned by a payment gateway for online/QR collection.
+ */
+export type CheckoutLinkResult = {
+  checkout_url: string;
+  external_reference: string;
+  payment_id: string;
+  provider_id: string;
 };
 
 export type ClientPlatform = "web" | "desktop" | "mobile";
@@ -2245,6 +2309,29 @@ export type GoogleAuthRequest = {
   id_token: string;
 };
 
+/**
+ * Configurable automatic grace / borderline marks policy (درجات الرأفة والجبر).
+ */
+export type GraceMarksPolicy = {
+  enabled?: boolean;
+  /**
+   * Maximum grace marks that may be added to a single subject (e.g. 10).
+   */
+  max_grace_per_subject?: string;
+  /**
+   * Maximum number of subjects per student that may receive grace marks.
+   */
+  max_subjects_eligible?: number;
+  /**
+   * Maximum total grace marks across all subjects for a single student.
+   */
+  max_total_grace_per_student?: string;
+  /**
+   * Minimum subject percentage eligible for borderline grace (e.g. 40%).
+   */
+  min_eligible_percentage?: string;
+};
+
 export type GradeBand = {
   code: string;
   label: string;
@@ -2617,6 +2704,64 @@ export type MfaEnrollResponse = {
 export type MfaVerifyEnrollmentRequest = {
   code: string;
   factor_id: string;
+};
+
+export type MobileCheckoutRequest = {
+  cancel_url?: string | null;
+  fee_id: string;
+  method: string;
+  student_id: string;
+  success_url?: string | null;
+};
+
+export type MobilePaymentMethodDto = {
+  display_name: string;
+  display_name_ar?: string | null;
+  id: string;
+  provider_id: string;
+  supports_checkout_link: boolean;
+};
+
+export type MobileStudentFeeItemDto = {
+  balance_due: string;
+  created_at: string;
+  discount_amount: string;
+  due_date: string;
+  enrollment_id?: string | null;
+  fee_category?: string | null;
+  fee_template_id: string;
+  fee_template_name?: string | null;
+  fee_template_name_ar?: string | null;
+  id: string;
+  net_amount: string;
+  org_id: string;
+  original_amount: string;
+  paid_amount: string;
+  period_id: string;
+  status: string;
+  student_id: string;
+  subtotal_amount: string;
+  tax_amount: string;
+  tax_rate: string;
+  updated_at: string;
+};
+
+export type MobileStudentPaymentDto = {
+  amount: string;
+  currency_code: string;
+  fee_id?: string | null;
+  id: string;
+  method: string;
+  paid_at: string;
+  payer_name?: string | null;
+  receipt_number?: string | null;
+  reference?: string | null;
+  status: string;
+};
+
+export type MobileStudentStatementDto = {
+  fees: Array<MobileStudentFeeItemDto>;
+  payments: Array<MobileStudentPaymentDto>;
 };
 
 export type MulverseConnectionDto = {
@@ -3498,6 +3643,24 @@ export type ReportParameterDto = {
   required: boolean;
 };
 
+/**
+ * Policy for second-round / October resit exams and university course carryover.
+ */
+export type ResitPolicy = {
+  /**
+   * Whether students failing within `max_carryover_subjects` promote while carrying failed courses.
+   */
+  allow_carryover?: boolean;
+  /**
+   * Maximum number of failed subjects that can be carried over to the next level.
+   */
+  max_carryover_subjects?: number;
+  /**
+   * Optional percentage cap applied to passing resit scores (e.g. 50 or 60; None = uncapped).
+   */
+  score_cap_percentage?: string | null;
+};
+
 export type ResolveOverrideRequest = {
   notes?: string | null;
 };
@@ -4050,6 +4213,16 @@ export type StudentSortSettingsDto = {
   then_by?: Array<StudentSortCriterion>;
 };
 
+export type StudyMode =
+  | "regular"
+  | "homeschooled"
+  | "auditor"
+  | "visiting"
+  | "distance_learning"
+  | "part_time"
+  | "exchange"
+  | "special_needs";
+
 export type SubjectDto = {
   code: string;
   color?: string | null;
@@ -4188,6 +4361,14 @@ export type TemplateVersionDto = {
 };
 
 /**
+ * Strategy controlling how a term aggregates coursework and exam grades.
+ */
+export type TermAggregationStrategy =
+  | "sub_periods_average"
+  | "direct_components"
+  | "hybrid";
+
+/**
  * Weight configuration for a single term in annual aggregation.
  */
 export type TermWeightConfig = {
@@ -4243,6 +4424,20 @@ export type TimeSlotDto = {
   slot_index: number;
   start_time: string;
   updated_at: string;
+};
+
+/**
+ * Persisted organization-level timetable solver rules, quality preferences,
+ * employment-type quotas, and per-teacher constraints.
+ */
+export type TimetableRulesSettings = {
+  employment_type_rules?: Array<unknown>;
+  exam_solver_preferences?: unknown | null;
+  solver_preferences?: unknown | null;
+  teacher_constraints?: {
+    [key: string]: unknown;
+  };
+  unavailable_slots?: Array<unknown>;
 };
 
 export type ToggleIntegrationRequest = {
@@ -4466,6 +4661,17 @@ export type UpdateOrgUnitRequest = {
   sort_order?: number | null;
   unit_type?: string | null;
 };
+
+export type UpdatePaymentRequest =
+  | {
+      operation: "reference";
+      reason: string;
+      reference: string;
+    }
+  | {
+      operation: "reverse";
+      reason: string;
+    };
 
 export type UpdatePeriodRequest = {
   assessment_scheme_id?: string | null;
@@ -4765,6 +4971,17 @@ export type ValidationResultDto = {
 export type WeightedItem = {
   node: AstNode;
   weight: string;
+};
+
+export type WorkflowApprovalSettings = {
+  /**
+   * Per-override-type approval chain rules (keyed by override_type string,
+   * e.g. "admission_approval", "grade_change", "capacity_override").
+   * Missing or empty entries fall back to the built-in system policy.
+   */
+  policies?: {
+    [key: string]: unknown;
+  };
 };
 
 export type ListPeriodTypesData = {
@@ -5206,8 +5423,11 @@ export type GetAcademicIntelligenceData = {
 };
 
 export type GetAcademicIntelligenceResponses = {
-  200: unknown;
+  200: AcademicIntelligenceDto;
 };
+
+export type GetAcademicIntelligenceResponse =
+  GetAcademicIntelligenceResponses[keyof GetAcademicIntelligenceResponses];
 
 export type ListAccountsData = {
   body?: never;
@@ -8592,6 +8812,50 @@ export type UpdateMyEntitlementResponses = {
 export type UpdateMyEntitlementResponse =
   UpdateMyEntitlementResponses[keyof UpdateMyEntitlementResponses];
 
+export type ListMobilePaymentMethodsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/mobile/payment-methods";
+};
+
+export type ListMobilePaymentMethodsResponses = {
+  200: Array<MobilePaymentMethodDto>;
+};
+
+export type ListMobilePaymentMethodsResponse =
+  ListMobilePaymentMethodsResponses[keyof ListMobilePaymentMethodsResponses];
+
+export type CreateMobileCheckoutData = {
+  body: MobileCheckoutRequest;
+  path?: never;
+  query?: never;
+  url: "/api/v1/mobile/payments/checkout";
+};
+
+export type CreateMobileCheckoutResponses = {
+  200: unknown;
+};
+
+export type GetMobileStudentStatementData = {
+  body?: never;
+  path: {
+    /**
+     * Student ID
+     */
+    student_id: string;
+  };
+  query?: never;
+  url: "/api/v1/mobile/students/{student_id}/statement";
+};
+
+export type GetMobileStudentStatementResponses = {
+  200: MobileStudentStatementDto;
+};
+
+export type GetMobileStudentStatementResponse =
+  GetMobileStudentStatementResponses[keyof GetMobileStudentStatementResponses];
+
 export type ListNotificationsData = {
   body?: never;
   path?: never;
@@ -9389,7 +9653,7 @@ export type DeletePaymentResponse =
   DeletePaymentResponses[keyof DeletePaymentResponses];
 
 export type UpdatePaymentData = {
-  body: unknown;
+  body: UpdatePaymentRequest;
   path: {
     /**
      * Payment ID
@@ -10415,23 +10679,25 @@ export type BulkFeeSectionsData = {
 };
 
 export type BulkFeeSectionsResponses = {
-  200: Array<unknown>;
+  200: Array<BulkFeeSection>;
 };
 
 export type BulkFeeSectionsResponse =
   BulkFeeSectionsResponses[keyof BulkFeeSectionsResponses];
 
 export type BulkFeeData = {
-  body: unknown;
+  body: BulkFeeRequest;
   path?: never;
   query?: never;
   url: "/api/v1/student-fees/bulk";
 };
 
 export type BulkFeeResponses = {
-  200: unknown;
-  202: unknown;
+  200: BulkFeeResponse;
+  202: BulkFeeResponse;
 };
+
+export type BulkFeeResponse2 = BulkFeeResponses[keyof BulkFeeResponses];
 
 export type SummarizeStudentFeesData = {
   body?: never;

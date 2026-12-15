@@ -113,7 +113,7 @@ export default function StudentAttendanceScreen() {
               <Text className="text-xs font-bold text-foreground">
                 {formatNumber(presentCount)}
               </Text>
-              <Text className="text-[10px] text-muted-foreground">
+              <Text className="text-xs text-muted-foreground">
                 {t("student_attendance_present")}
               </Text>
             </View>
@@ -127,7 +127,7 @@ export default function StudentAttendanceScreen() {
               <Text className="text-xs font-bold text-foreground">
                 {formatNumber(absentCount)}
               </Text>
-              <Text className="text-[10px] text-muted-foreground">
+              <Text className="text-xs text-muted-foreground">
                 {t("student_attendance_absent")}
               </Text>
             </View>
@@ -141,7 +141,7 @@ export default function StudentAttendanceScreen() {
               <Text className="text-xs font-bold text-foreground">
                 {formatNumber(lateCount)}
               </Text>
-              <Text className="text-[10px] text-muted-foreground">
+              <Text className="text-xs text-muted-foreground">
                 {t("student_attendance_late")}
               </Text>
             </View>
@@ -211,7 +211,7 @@ export default function StudentAttendanceScreen() {
                     }`}
                   >
                     <Text
-                      className={`text-[10px] font-bold ${
+                      className={`text-xs font-bold ${
                         isAbsent
                           ? "text-destructive-foreground"
                           : isLate

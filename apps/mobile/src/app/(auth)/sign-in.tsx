@@ -1,25 +1,26 @@
 /**
  * @module @orbis/mobile/app/(auth)/sign-in
  *
- * Sign in with email/password, optional MFA, and supported account links.
+ * Headerless, centered Sign-In screen with ChatGPT-style animated tagline
+ * and dynamic institution branding.
  */
 
 import { createLoginInputSchema } from "@orbis/schemas";
+import { Image } from "expo-image";
+import { Redirect, useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Pressable, View } from "react-native";
-import { Redirect, useRouter } from "expo-router";
 import { Screen } from "@/components/layout/screen";
+import { AnimatedBrandText } from "@/components/ui/animated-greeting";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { KeyboardAwareView } from "@/components/ui/keyboard-aware-view";
-import { LanguageToggle } from "@/components/ui/language-toggle";
+import { Text } from "@/components/ui/text";
+import { useToast } from "@/components/ui/toast";
 import { useFormValidation } from "@/hooks/use-form-validation";
 import { useAuth } from "@/lib/api";
 import { requestPasswordRecovery } from "@/lib/api/client";
-import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/lib/i18n";
-import { Text } from "@/components/ui/text";
 
 export default function SignInScreen() {
   const router = useRouter();
@@ -56,6 +57,11 @@ export default function SignInScreen() {
   if (!selectedInstitution) {
     return <Redirect href="/institution-select" />;
   }
+
+  const institutionName =
+    isArabic && selectedInstitution.name_ar
+      ? selectedInstitution.name_ar
+      : selectedInstitution.name;
 
   const handleSignIn = async () => {
     if (!validateAll()) {
@@ -112,34 +118,38 @@ export default function SignInScreen() {
     <Screen edges={["top", "bottom", "left", "right"]}>
       <KeyboardAwareView
         style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1 }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          paddingHorizontal: 24,
+          paddingVertical: 24,
+        }}
       >
-        <View className="w-full max-w-[480px] flex-1 gap-six self-center px-five pb-five pt-three">
-          <View className="min-h-12 flex-row items-center gap-three">
-            <Text
-              accessibilityRole="header"
-              className="flex-1 text-start text-2xl font-bold"
-            >
-              {t("auth_sign_in")}
-            </Text>
-            <LanguageToggle />
+        <View className="w-full max-w-[420px] flex-1 justify-center gap-5 self-center">
+          {/* Centered Institution Identity + ChatGPT-style Animated Text */}
+          <View className="items-center gap-3">
+            {selectedInstitution.logo_url ? (
+              <View className="h-14 w-14 items-center justify-center overflow-hidden rounded-xl border border-border bg-card">
+                <Image
+                  source={{ uri: selectedInstitution.logo_url }}
+                  contentFit="contain"
+                  style={{ width: 42, height: 42 }}
+                />
+              </View>
+            ) : null}
+
+            <AnimatedBrandText
+              text={[
+                institutionName,
+                t("auth_signin_phrase_1"),
+                t("auth_signin_phrase_2"),
+              ]}
+              className="text-center text-3xl font-bold tracking-tight"
+            />
           </View>
 
-          <Card padding="four" className="gap-four">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityHint={t("auth_institution_switch")}
-              onPress={() => router.push("/institution-select")}
-              hitSlop={8}
-              className="min-h-11 justify-center border-b border-border-subtle pb-two"
-            >
-              <Text className="text-start text-sm font-semibold text-primary">
-                {isArabic && selectedInstitution.name_ar
-                  ? selectedInstitution.name_ar
-                  : selectedInstitution.name}
-              </Text>
-            </Pressable>
-
+          {/* Centered Form */}
+          <View className="w-full gap-4">
             <Input
               inputDirection="ltr"
               label={t("auth_username_or_email")}
@@ -172,9 +182,9 @@ export default function SignInScreen() {
               <Pressable
                 accessibilityRole="button"
                 onPress={showRecoveryToast}
-                className="min-h-11 self-end justify-center"
+                className="min-h-10 self-end justify-center"
               >
-                <Text className="text-sm font-semibold text-primary">
+                <Text className="text-xs font-semibold text-primary">
                   {t("auth_forgot_password")}
                 </Text>
               </Pressable>
@@ -183,7 +193,7 @@ export default function SignInScreen() {
             {formError ? (
               <Text
                 accessibilityRole="alert"
-                className="text-start text-xs leading-4 font-medium text-destructive"
+                className="text-center text-xs font-medium leading-4 text-destructive"
               >
                 {formError}
               </Text>
@@ -198,19 +208,33 @@ export default function SignInScreen() {
               size="lg"
             />
 
-            <View className="items-center pt-one">
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.push("/(auth)/explore")}
-                hitSlop={8}
-                className="min-h-11 justify-center"
-              >
-                <Text className="text-sm text-muted-foreground">
-                  {t("visitor_explore")}
-                </Text>
-              </Pressable>
+            {/* Divider */}
+            <View className="my-1 flex-row items-center gap-3">
+              <View className="h-px flex-1 bg-border" />
+              <Text className="text-xs text-muted-foreground">
+                {selectedInstitution.slug}
+              </Text>
+              <View className="h-px flex-1 bg-border" />
             </View>
-          </Card>
+
+            <Button
+              title={t("visitor_explore")}
+              variant="outline"
+              onPress={() => router.push("/(auth)/explore")}
+              fullWidth
+              size="lg"
+            />
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push("/institution-select")}
+              className="min-h-10 items-center justify-center"
+            >
+              <Text className="text-xs font-semibold text-primary">
+                {t("auth_institution_switch")}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </KeyboardAwareView>
     </Screen>

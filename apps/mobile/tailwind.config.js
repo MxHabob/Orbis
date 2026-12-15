@@ -31,8 +31,8 @@ module.exports = {
     extend: {
       colors,
       fontFamily: {
-        sans: ["System", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "IBM Plex Mono", "monospace"],
+        sans: ["IBMPlexSansArabic_400Regular", "System", "sans-serif"],
+        mono: ["JetBrainsMono_400Regular", "monospace"],
       },
       spacing: {
         half: "2px",

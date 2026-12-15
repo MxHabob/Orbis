@@ -8,10 +8,11 @@
 
 import React, { type ReactNode } from "react";
 import { View } from "react-native";
-import { Header } from "@/components/header";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FLOATING_HEADER_OFFSET, Header } from "@/components/header";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
-import { EmptyState } from "@/components/ui/empty-state";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ErrorState } from "@/components/ui/error-state";
+import { SkeletonList, SkeletonStatsCard } from "@/components/ui/skeleton";
 import { useI18n } from "@/lib/i18n";
 import { useRouter } from "expo-router";
 
@@ -29,6 +30,7 @@ interface StudentRecordLayoutProps {
   onRetry: () => void;
   refreshing?: boolean;
   onRefresh?: () => void;
+  loadingSkeleton?: ReactNode;
   children: ReactNode;
   contentContainerClassName?: string;
 }
@@ -47,10 +49,12 @@ export function StudentRecordLayout({
   onRetry,
   refreshing,
   onRefresh,
+  loadingSkeleton,
   children,
   contentContainerClassName = "gap-five pb-[120px] px-four",
 }: StudentRecordLayoutProps) {
   const { t } = useI18n();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
 
   const handleBack = onBack ?? (() => router.back());
@@ -59,6 +63,7 @@ export function StudentRecordLayout({
     <View className="flex-1 bg-background">
       {showBack && (
         <Header
+          floating
           title={title}
           subtitle={subtitle}
           showBack={true}
@@ -68,31 +73,37 @@ export function StudentRecordLayout({
       )}
 
       <ScreenScrollView
-        edges={["bottom", "left", "right"]}
+        edges={
+          showBack
+            ? ["bottom", "left", "right"]
+            : ["top", "bottom", "left", "right"]
+        }
         refreshing={refreshing}
         onRefresh={onRefresh}
         contentContainerStyle={{
-          paddingTop: 12,
+          width: "100%",
+          maxWidth: 680,
+          alignSelf: "center",
+          paddingTop: showBack ? insets.top + FLOATING_HEADER_OFFSET : 12,
         }}
         scrollViewProps={{
           contentContainerClassName,
         }}
       >
         {isPending ? (
-          <View className="gap-four pt-two">
-            <Skeleton width="100%" height={112} borderRadius={6} />
-            <Skeleton width="100%" height={176} borderRadius={6} />
-            <Skeleton width="100%" height={128} borderRadius={6} />
-          </View>
+          (loadingSkeleton ?? (
+            <View className="gap-four pt-two">
+              <SkeletonStatsCard />
+              <SkeletonList rows={4} />
+            </View>
+          ))
         ) : isError ? (
           <View className="flex-1 items-center justify-center py-twelve">
-            <EmptyState
+            <ErrorState
               title={errorTitle ?? t("common_error")}
-              description={
-                errorDescription ?? (canRetry ? t("common_retry") : undefined)
-              }
-              actionTitle={canRetry ? t("common_retry") : undefined}
-              onAction={canRetry ? onRetry : undefined}
+              description={errorDescription}
+              retryTitle={t("common_retry")}
+              onRetry={canRetry ? onRetry : undefined}
             />
           </View>
         ) : (

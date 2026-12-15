@@ -1,9 +1,10 @@
-import { type ReactNode } from "react";
+import React, { type ReactNode } from "react";
 import { View } from "react-native";
-import { Card } from "@/components/ui/card";
+import { Divider } from "@/components/layout/divider";
+import { ListItem } from "@/components/ui/list-item";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { HomeTileData } from "./types";
 import { Text } from "@/components/ui/text";
+import type { HomeTileData } from "./types";
 
 export function HomeSection({
   title,
@@ -13,49 +14,34 @@ export function HomeSection({
   children: ReactNode;
 }) {
   return (
-    <View className="gap-three">
-      <View className="gap-one">
-        <Text
-          accessibilityRole="header"
-          className="text-start text-lg font-semibold text-foreground"
-        >
-          {title}
-        </Text>
-      </View>
+    <View className="gap-two">
+      <Text
+        accessibilityRole="header"
+        className="px-one text-start text-xs font-semibold uppercase tracking-wider text-muted-foreground"
+      >
+        {title}
+      </Text>
       {children}
     </View>
   );
 }
 
 export function HomeTileGrid({ items }: { items: HomeTileData[] }) {
+  if (items.length === 0) return null;
+
   return (
-    <View className="gap-two">
-      {items.map((item) => (
-        <Card
-          key={item.id}
-          variant="interactive"
-          padding="three"
-          onPress={item.onPress}
-          accessibilityRole="button"
-          accessibilityState={{ selected: item.selected }}
-          className={item.selected ? "border-ring" : undefined}
-        >
-          <View className="min-h-10 flex-row items-center gap-three">
-            <View className="h-10 w-10 items-center justify-center rounded-md bg-primary/10">
-              {item.icon}
-            </View>
-            <View className="min-w-0 flex-1 gap-half">
-              <Text className="text-start text-sm font-semibold text-foreground">
-                {item.title}
-              </Text>
-              {item.subtitle ? (
-                <Text className="text-start text-xs text-muted-foreground">
-                  {item.subtitle}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        </Card>
+    <View className="overflow-hidden rounded-md border border-border bg-card">
+      {items.map((item, idx) => (
+        <React.Fragment key={item.id}>
+          {idx > 0 ? <Divider /> : null}
+          <ListItem
+            title={item.title}
+            subtitle={item.subtitle}
+            left={item.icon}
+            chevron
+            onPress={item.onPress}
+          />
+        </React.Fragment>
       ))}
     </View>
   );
@@ -63,9 +49,9 @@ export function HomeTileGrid({ items }: { items: HomeTileData[] }) {
 
 export function HomeTileSkeletonGrid() {
   return (
-    <View className="gap-two">
-      <Skeleton width="100%" height={60} borderRadius={8} />
-      <Skeleton width="100%" height={60} borderRadius={8} />
+    <View className="overflow-hidden rounded-md border border-border bg-card p-three gap-three">
+      <Skeleton width="100%" height={40} borderRadius={6} />
+      <Skeleton width="100%" height={40} borderRadius={6} />
     </View>
   );
 }

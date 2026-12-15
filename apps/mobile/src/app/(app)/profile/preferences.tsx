@@ -122,7 +122,7 @@ export default function PreferencesScreen() {
               <Text className="text-sm font-medium text-foreground">
                 {t("pref_notifications")}
               </Text>
-              <Text className="text-[11px] leading-4 text-muted-foreground">
+              <Text className="text-xs leading-4 text-muted-foreground">
                 {t("home_notifications_description")}
               </Text>
             </View>
