@@ -47,6 +47,68 @@ pub struct ServerConfig {
     pub jwt_secret: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mfa_encryption_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_cert_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_fingerprint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TlsConfig {
+    pub cert_path: PathBuf,
+    pub key_path: PathBuf,
+    pub fingerprint: Option<String>,
+}
+
+/// Resolve TLS certificate paths and optional SHA-256 fingerprint from env or `server.json`.
+pub fn resolve_tls_config() -> Option<TlsConfig> {
+    let env_enabled = std::env::var("TLS_ENABLED")
+        .ok()
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+    let env_cert = std::env::var("TLS_CERT_PATH")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    let env_key = std::env::var("TLS_KEY_PATH")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    let env_fp = std::env::var("TLS_FINGERPRINT")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+
+    let file_cfg = server_config_path()
+        .ok()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|raw| serde_json::from_str::<ServerConfig>(&raw).ok());
+
+    let enabled = env_enabled.or_else(|| file_cfg.as_ref().and_then(|c| c.tls_enabled));
+    if enabled == Some(false) {
+        return None;
+    }
+
+    let cert = env_cert.or_else(|| file_cfg.as_ref().and_then(|c| c.tls_cert_path.clone()))?;
+    let key = env_key.or_else(|| file_cfg.as_ref().and_then(|c| c.tls_key_path.clone()))?;
+    if enabled != Some(true) {
+        return None;
+    }
+
+    let cert_path = PathBuf::from(cert);
+    let key_path = PathBuf::from(key);
+    if !cert_path.exists() || !key_path.exists() {
+        return None;
+    }
+
+    Some(TlsConfig {
+        cert_path,
+        key_path,
+        fingerprint: env_fp.or_else(|| file_cfg.and_then(|c| c.tls_fingerprint)),
+    })
 }
 
 fn resolve_database_url_from_config(path: &Path) -> Result<String, String> {

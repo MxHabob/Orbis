@@ -470,33 +470,60 @@ pub fn start_or_recreate_api(
         let port_map = format!("{bind_host}:{port}:3000");
         let cfg_vol = format!("{CONFIG_VOLUME}:/etc/orbis");
         let lic_vol = format!("{LICENSE_VOLUME}:/var/lib/orbis/license");
-        run_docker(&[
-            "run",
-            "-d",
-            "--name",
-            container,
-            "--network",
-            network,
-            "--restart",
-            "unless-stopped",
-            "--add-host",
-            "host.docker.internal:host-gateway",
-            "-p",
-            &port_map,
-            "-v",
-            &cfg_vol,
-            "-v",
-            &lic_vol,
-            "-e",
-            "BIND_HOST=0.0.0.0",
-            "-e",
-            "PORT=3000",
-            "-e",
-            "ORBIS_SERVER_CONFIG_FILE=/etc/orbis/server.json",
-            "-e",
-            "ORBIS_LICENSE_DATA_DIR=/var/lib/orbis/license",
-            image,
-        ])?;
+        let tls = orbis_infra::config::resolve_tls_config();
+        let certs_vol = format!(
+            "{}:/etc/orbis/certs:ro",
+            crate::core::tls::certs_dir().display()
+        );
+
+        let mut args = vec![
+            "run".to_string(),
+            "-d".to_string(),
+            "--name".to_string(),
+            container.to_string(),
+            "--network".to_string(),
+            network.to_string(),
+            "--restart".to_string(),
+            "unless-stopped".to_string(),
+            "--add-host".to_string(),
+            "host.docker.internal:host-gateway".to_string(),
+            "-p".to_string(),
+            port_map,
+            "-v".to_string(),
+            cfg_vol,
+            "-v".to_string(),
+            lic_vol,
+            "-e".to_string(),
+            "BIND_HOST=0.0.0.0".to_string(),
+            "-e".to_string(),
+            "PORT=3000".to_string(),
+            "-e".to_string(),
+            "ORBIS_SERVER_CONFIG_FILE=/etc/orbis/server.json".to_string(),
+            "-e".to_string(),
+            "ORBIS_LICENSE_DATA_DIR=/var/lib/orbis/license".to_string(),
+        ];
+
+        if let Some(tls_cfg) = tls {
+            args.extend([
+                "-v".to_string(),
+                certs_vol,
+                "-e".to_string(),
+                "TLS_ENABLED=true".to_string(),
+                "-e".to_string(),
+                "TLS_CERT_PATH=/etc/orbis/certs/server.crt".to_string(),
+                "-e".to_string(),
+                "TLS_KEY_PATH=/etc/orbis/certs/server.key".to_string(),
+            ]);
+            if let Some(fp) = tls_cfg.fingerprint {
+                args.extend(["-e".to_string(), format!("TLS_FINGERPRINT={fp}")]);
+            }
+        } else {
+            args.extend(["-e".to_string(), "TLS_ENABLED=false".to_string()]);
+        }
+
+        args.push(image.to_string());
+        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        run_docker(&arg_refs)?;
     } else if !container_running(container) {
         run_docker(&["start", container])?;
     } else {

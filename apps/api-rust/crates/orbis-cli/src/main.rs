@@ -46,6 +46,11 @@ pub enum Commands {
         #[command(subcommand)]
         action: Option<commands::start::WebCommand>,
     },
+    /// Manage offline Local HTTPS (TLS) certificates and SHA-256 fingerprint
+    Tls {
+        #[command(subcommand)]
+        action: Option<commands::tls::TlsCommand>,
+    },
     /// Show API URLs, endpoints, LAN/Mobile connection guide, and Desktop link status
     Info,
     /// Run comprehensive diagnostics on API, database, and license
@@ -81,6 +86,7 @@ enum MenuChoice {
     Doctor,
     Backup,
     Web,
+    Tls,
     LaunchDesktop,
     ResetPassword,
     SelfUpdate,
@@ -109,42 +115,10 @@ async fn handle_command(command: &Commands) -> Result<()> {
         Commands::Upgrade { image } => commands::start::upgrade(image.clone()).await,
         Commands::License { action } => commands::license::execute(action.clone()).await,
         Commands::Web { action } => commands::start::web(action.clone()).await,
+        Commands::Tls { action } => commands::tls::execute(action.clone()).await,
         Commands::Doctor => commands::doctor::execute().await,
         Commands::Modules => {
-            let mut registry = orbis_entitlements::ModuleRegistry::new();
-            registry.register(orbis_entitlements::ModuleDescriptor {
-                id: orbis_entitlements::ModuleId::Autopilot,
-                display_name: "Orbis Autopilot",
-                route_prefix: "/api/v1/autopilot",
-                mandatory: false,
-            });
-            registry.register(orbis_entitlements::ModuleDescriptor {
-                id: orbis_entitlements::ModuleId::Learning,
-                display_name: "Orbis Learning",
-                route_prefix: "/api/v1/learning",
-                mandatory: false,
-            });
-            registry.register(orbis_entitlements::ModuleDescriptor {
-                id: orbis_entitlements::ModuleId::Live,
-                display_name: "Orbis Live",
-                route_prefix: "/api/v1/live",
-                mandatory: false,
-            });
-            println!("Orbis Modular Architecture Registry:");
-            for m in registry.list() {
-                let kind = if m.mandatory {
-                    "Core (Mandatory)"
-                } else {
-                    "Optional"
-                };
-                println!(
-                    "  - {:<12} {:<18} {} [{}]",
-                    m.id.as_str(),
-                    kind,
-                    m.display_name,
-                    m.route_prefix
-                );
-            }
+            print_modules_registry();
             Ok(())
         }
         Commands::Backup => commands::backup::execute().await,
@@ -181,6 +155,7 @@ fn build_menu(
         push("Run Diagnostics (Doctor)", MenuChoice::Doctor);
         push("Backup Database", MenuChoice::Backup);
         push("Manage Web UI (Docker)", MenuChoice::Web);
+        push("Local HTTPS / TLS Certificates", MenuChoice::Tls);
         push("Launch Desktop App", MenuChoice::LaunchDesktop);
         if status.has_admin {
             push("Reset Admin Password", MenuChoice::ResetPassword);
@@ -254,6 +229,7 @@ async fn main() -> Result<()> {
             MenuChoice::Doctor => commands::doctor::execute().await,
             MenuChoice::Backup => commands::backup::execute().await,
             MenuChoice::Web => commands::start::web(None).await,
+            MenuChoice::Tls => commands::tls::execute(None).await,
             MenuChoice::LaunchDesktop => commands::start::launch_desktop(),
             MenuChoice::ResetPassword => commands::reset_password::execute(None, false).await,
             MenuChoice::SelfUpdate => core::r2::self_update_cli().await,
@@ -269,4 +245,41 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn print_modules_registry() {
+    let mut registry = orbis_entitlements::ModuleRegistry::new();
+    registry.register(orbis_entitlements::ModuleDescriptor {
+        id: orbis_entitlements::ModuleId::Autopilot,
+        display_name: "Orbis Autopilot",
+        route_prefix: "/api/v1/autopilot",
+        mandatory: false,
+    });
+    registry.register(orbis_entitlements::ModuleDescriptor {
+        id: orbis_entitlements::ModuleId::Learning,
+        display_name: "Orbis Learning",
+        route_prefix: "/api/v1/learning",
+        mandatory: false,
+    });
+    registry.register(orbis_entitlements::ModuleDescriptor {
+        id: orbis_entitlements::ModuleId::Live,
+        display_name: "Orbis Live",
+        route_prefix: "/api/v1/live",
+        mandatory: false,
+    });
+    println!("Orbis Modular Architecture Registry:");
+    for m in registry.list() {
+        let kind = if m.mandatory {
+            "Core (Mandatory)"
+        } else {
+            "Optional"
+        };
+        println!(
+            "  - {:<12} {:<18} {} [{}]",
+            m.id.as_str(),
+            kind,
+            m.display_name,
+            m.route_prefix
+        );
+    }
 }

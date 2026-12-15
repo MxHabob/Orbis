@@ -414,8 +414,22 @@ pub fn launch_desktop() -> Result<()> {
 }
 
 async fn wait_for_health(base_url: &str) -> Result<()> {
-    let url = format!("{base_url}/api/v1/health");
-    let client = crate::core::config::http_client();
+    let tls_enabled = orbis_infra::config::resolve_tls_config().is_some();
+    let effective_base = if tls_enabled && base_url.starts_with("http://") {
+        base_url.replacen("http://", "https://", 1)
+    } else {
+        base_url.to_string()
+    };
+    let url = format!("{effective_base}/api/v1/health");
+    let client = if tls_enabled {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(2))
+            .danger_accept_invalid_certs(true)
+            .build()
+            .unwrap_or_else(|_| crate::core::config::http_client().clone())
+    } else {
+        crate::core::config::http_client().clone()
+    };
 
     output::print_progress_pending(&format!("Waiting for API health at {url}..."));
     for _ in 0..20 {
@@ -500,13 +514,15 @@ pub fn install_native_autostart(state: &CliState) -> Result<()> {
 
 /// Prints API endpoints, LAN/Mobile URLs, and Internet exposure instructions.
 pub fn print_api_guide(state: &CliState) {
-    let local_url = state.api_base_url();
+    let tls = orbis_infra::config::resolve_tls_config();
+    let api_scheme = if tls.is_some() { "https" } else { "http" };
+    let local_url = format!("{api_scheme}://127.0.0.1:{}", state.api_port);
     let lan_ip = crate::core::config::detect_lan_ip();
     let lan_url = if state.bind_host == "0.0.0.0" {
         lan_ip
             .as_ref()
-            .map(|ip| format!("http://{ip}:{}", state.api_port))
-            .unwrap_or_else(|| format!("http://<YOUR-LAN-IP>:{}", state.api_port))
+            .map(|ip| format!("{api_scheme}://{ip}:{}", state.api_port))
+            .unwrap_or_else(|| format!("{api_scheme}://<YOUR-LAN-IP>:{}", state.api_port))
     } else {
         "Disabled (bound to 127.0.0.1 only)".to_string()
     };
