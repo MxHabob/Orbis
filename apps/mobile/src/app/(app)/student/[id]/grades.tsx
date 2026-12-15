@@ -1,62 +1,87 @@
 /**
  * @module @orbis/mobile/app/(app)/student/[id]/grades
  *
- * Academic Grades & Assessment Performance for Students.
- * Shows overall score average, letter grade badges, progress indicators,
- * and individual assessment breakdowns.
+ * Full Student Grades screen with Academic Year & Period/Month filters,
+ * displaying subject-grouped ERP grade breakdowns.
  */
 
-import React from "react";
-import { View } from "react-native";
+import React, { useMemo, useState } from "react";
+import { Pressable, ScrollView, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { StudentRecordLayout } from "@/components/student-record-layout";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { EmptyState } from "@/components/ui/empty-state";
-import { useGradesQuery, useLinkedStudentId } from "@/hooks/use-api-queries";
-import { useI18n, formatNumber } from "@/lib/i18n";
-import { useTheme } from "@/hooks/use-theme";
-import { ChartBar, AcademicCap } from "@orbis/icons/native";
+import { StudentGradesSection } from "@/components/student/student-sections";
 import { Text } from "@/components/ui/text";
+import {
+  useAcademicContextQuery,
+  useLinkedStudentId,
+  useStudentGradesMatrixQuery,
+} from "@/hooks/use-api-queries";
+import { useI18n } from "@/lib/i18n";
 
 export default function StudentGradesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const theme = useTheme();
-  const { t, formatDate } = useI18n();
+  const { t, isArabic } = useI18n();
 
   const requestedStudentId = typeof id === "string" ? id : undefined;
   const { studentId, isLinked, isResolving, identityMissing, retryIdentity } =
     useLinkedStudentId(requestedStudentId);
 
-  const gradesQuery = useGradesQuery({ studentId });
-  const rawGrades = gradesQuery.data ?? [];
-  const grades = [...rawGrades].sort((a, b) =>
-    b.created_at.localeCompare(a.created_at),
+  const academicContext = useAcademicContextQuery();
+  const gradesMatrixQuery = useStudentGradesMatrixQuery(studentId);
+
+  const [selectedYearId, setSelectedYearId] = useState<string>("all");
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>("all");
+
+  const years = useMemo(
+    () => academicContext.data?.all_years ?? [],
+    [academicContext.data?.all_years],
+  );
+  const allPeriods = useMemo(
+    () => academicContext.data?.periods ?? [],
+    [academicContext.data?.periods],
   );
 
-  // Compute average percentage
-  let validPercentSum = 0;
-  let validPercentCount = 0;
-  grades.forEach((g) => {
-    const s = Number(g.score);
-    const m = Number(g.max_score);
-    if (Number.isFinite(s) && Number.isFinite(m) && m > 0) {
-      validPercentSum += (s / m) * 100;
-      validPercentCount += 1;
-    }
-  });
+  const filteredPeriods = useMemo(() => {
+    if (selectedYearId === "all") return allPeriods;
+    return allPeriods.filter((p) => p.year_id === selectedYearId);
+  }, [allPeriods, selectedYearId]);
 
-  const overallAverage =
-    validPercentCount > 0
-      ? Math.round(validPercentSum / validPercentCount)
-      : null;
+  const filteredMatrixData = useMemo(() => {
+    const raw = gradesMatrixQuery.data;
+    if (!raw) return undefined;
+
+    let grades = raw.grades;
+    if (selectedPeriodId !== "all") {
+      grades = grades.filter((g) => g.period_id === selectedPeriodId);
+    } else if (selectedYearId !== "all") {
+      const yearPeriodIds = new Set(
+        allPeriods.filter((p) => p.year_id === selectedYearId).map((p) => p.id),
+      );
+      grades = grades.filter((g) => yearPeriodIds.has(g.period_id));
+    }
+
+    return {
+      ...raw,
+      grades,
+    };
+  }, [allPeriods, gradesMatrixQuery.data, selectedPeriodId, selectedYearId]);
+
+  const isPending =
+    isResolving ||
+    (isLinked && (gradesMatrixQuery.isPending || academicContext.isPending));
+  const isError = !isResolving && (!isLinked || gradesMatrixQuery.isError);
+
+  const refreshAll = () => {
+    void gradesMatrixQuery.refetch();
+    void academicContext.refetch();
+  };
 
   return (
     <StudentRecordLayout
-      title={t("student_grades") || "Grades"}
-      showBack={true}
-      isPending={isResolving || (isLinked && gradesQuery.isPending)}
-      isError={!isResolving && (!isLinked || gradesQuery.isError)}
+      title={t("student_grades")}
+      showBack
+      isPending={isPending}
+      isError={isError}
       canRetry={isLinked}
       errorTitle={identityMissing ? t("student_profile_missing") : undefined}
       errorDescription={
@@ -64,119 +89,138 @@ export default function StudentGradesScreen() {
           ? undefined
           : t("student_access_denied")
       }
-      onRetry={() => void (isLinked ? gradesQuery.refetch() : retryIdentity())}
+      refreshing={gradesMatrixQuery.isRefetching}
+      onRefresh={isLinked ? refreshAll : undefined}
+      onRetry={() => void (isLinked ? refreshAll() : retryIdentity())}
     >
-      {/* 1. Academic Performance Summary Widget */}
-      {overallAverage !== null ? (
-        <Card variant="default" padding="four">
-          <View className="flex-row items-center justify-between">
-            <View className="gap-half">
-              <Text className="text-xs font-semibold text-muted-foreground">
-                {t("academic_average_label") || "Academic Average"}
-              </Text>
-              <View className="flex-row items-baseline gap-two">
-                <Text className="text-3xl font-extrabold text-primary">
-                  {formatNumber(overallAverage)}%
-                </Text>
-                <Text className="text-xs font-medium text-muted-foreground">
-                  ({grades.length} {t("assessments_count") || "Assessments"})
-                </Text>
-              </View>
-            </View>
-
-            <View className="h-12 w-12 items-center justify-center rounded-md bg-primary/10">
-              <AcademicCap size={28} color={theme.primary} />
-            </View>
-          </View>
-        </Card>
-      ) : null}
-
-      {/* 2. Grades List */}
-      {grades.length === 0 ? (
-        <View className="py-ten">
-          <EmptyState
-            title={t("student_no_grades")}
-            icon={<ChartBar size={32} color={theme.mutedForeground} />}
-          />
-        </View>
-      ) : (
-        <View className="gap-three">
-          {grades.map((grade) => {
-            const score = Number(grade.score);
-            const maxScore = Number(grade.max_score);
-            const scoreText =
-              Number.isFinite(score) && Number.isFinite(maxScore)
-                ? `${formatNumber(score)} / ${formatNumber(maxScore)}`
-                : grade.score;
-
-            const percent =
-              Number.isFinite(score) &&
-              Number.isFinite(maxScore) &&
-              maxScore > 0
-                ? Math.round((score / maxScore) * 100)
-                : null;
-
-            const letter =
-              grade.letter_grade ||
-              (percent !== null
-                ? percent >= 90
-                  ? "A"
-                  : percent >= 80
-                    ? "B"
-                    : percent >= 70
-                      ? "C"
-                      : "D"
-                : "—");
-
-            return (
-              <Card
-                key={grade.id}
-                variant="outline"
-                padding="four"
-                className="gap-two"
+      <View className="gap-4">
+        {/* Academic Year Filter */}
+        {years.length > 0 ? (
+          <View className="gap-1.5">
+            <Text className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("student_grades_year_filter")}
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerClassName="gap-2"
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedYearId === "all" }}
+                onPress={() => {
+                  setSelectedYearId("all");
+                  setSelectedPeriodId("all");
+                }}
+                className={`min-h-9 justify-center rounded-md border px-3 ${
+                  selectedYearId === "all"
+                    ? "border-primary bg-primary"
+                    : "border-border bg-card"
+                }`}
               >
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center gap-two">
-                    <Badge variant="secondary" className="px-two py-half">
-                      <Text className="text-xs font-bold text-primary">
-                        {letter}
-                      </Text>
-                    </Badge>
-                    <Text className="text-sm font-bold text-foreground">
-                      {grade.letter_grade || t("student_grade_score")}
+                <Text
+                  className={`text-xs font-semibold ${
+                    selectedYearId === "all"
+                      ? "text-primary-foreground"
+                      : "text-foreground"
+                  }`}
+                >
+                  {t("student_grades_all_years")}
+                </Text>
+              </Pressable>
+              {years.map((year) => {
+                const active = selectedYearId === year.id;
+                return (
+                  <Pressable
+                    key={year.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      setSelectedYearId(year.id);
+                      setSelectedPeriodId("all");
+                    }}
+                    className={`min-h-9 justify-center rounded-md border px-3 ${
+                      active
+                        ? "border-primary bg-primary"
+                        : "border-border bg-card"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-semibold ${
+                        active ? "text-primary-foreground" : "text-foreground"
+                      }`}
+                    >
+                      {isArabic ? year.name_ar || year.name : year.name}
                     </Text>
-                  </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
 
-                  {percent !== null ? (
-                    <Text className="text-sm font-extrabold text-primary">
-                      {formatNumber(percent)}%
+        {/* Period / Month Filter */}
+        {filteredPeriods.length > 0 ? (
+          <View className="gap-1.5">
+            <Text className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {t("student_grades_period_filter")}
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerClassName="gap-2"
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedPeriodId === "all" }}
+                onPress={() => setSelectedPeriodId("all")}
+                className={`min-h-9 justify-center rounded-md border px-3 ${
+                  selectedPeriodId === "all"
+                    ? "border-primary bg-primary/15"
+                    : "border-border bg-card"
+                }`}
+              >
+                <Text
+                  className={`text-xs font-semibold ${
+                    selectedPeriodId === "all"
+                      ? "text-primary"
+                      : "text-foreground"
+                  }`}
+                >
+                  {t("student_grades_all_periods")}
+                </Text>
+              </Pressable>
+              {filteredPeriods.map((period) => {
+                const active = selectedPeriodId === period.id;
+                return (
+                  <Pressable
+                    key={period.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setSelectedPeriodId(period.id)}
+                    className={`min-h-9 justify-center rounded-md border px-3 ${
+                      active
+                        ? "border-primary bg-primary/15"
+                        : "border-border bg-card"
+                    }`}
+                  >
+                    <Text
+                      className={`text-xs font-semibold ${
+                        active ? "text-primary" : "text-foreground"
+                      }`}
+                    >
+                      {isArabic ? period.name_ar || period.name : period.name}
                     </Text>
-                  ) : null}
-                </View>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
 
-                {/* Score Ratio Progress Bar */}
-                {percent !== null ? (
-                  <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary my-one">
-                    <View
-                      style={{ width: `${Math.min(percent, 100)}%` }}
-                      className="h-full rounded-full bg-primary"
-                    />
-                  </View>
-                ) : null}
-
-                <View className="flex-row items-center justify-between border-t border-border/40 pt-two">
-                  <Text className="text-xs font-medium text-muted-foreground">
-                    {scoreText}
-                  </Text>
-                  <Text className="text-xs text-muted-foreground">
-                    {formatDate(grade.created_at)}
-                  </Text>
-                </View>
-              </Card>
-            );
-          })}
-        </View>
-      )}
+        {/* Subject-grouped ERP Grades */}
+        <StudentGradesSection data={filteredMatrixData} showAllSubjects />
+      </View>
     </StudentRecordLayout>
   );
 }

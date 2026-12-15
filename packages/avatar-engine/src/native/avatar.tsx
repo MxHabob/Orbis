@@ -28,6 +28,7 @@ export interface NativeAvatarProps {
   label?: string;
   faceColor?: string;
   featureColor?: string;
+  borderColor?: string;
   autoBlink?: boolean;
   onPress?: () => void;
   accessibilityHint?: string;
@@ -44,6 +45,7 @@ export function Avatar({
   label = "Orbis avatar",
   faceColor = "#f1f5f9",
   featureColor = "#18181b",
+  borderColor,
   autoBlink = true,
   onPress,
   accessibilityHint,
@@ -65,8 +67,15 @@ export function Avatar({
   const rotate = useRef(new Animated.Value(0)).current;
   const resolvedHat = useMemo(() => resolveAvatarHat(hat), [hat]);
   const markup = useMemo(
-    () => renderAvatarSvg({ hat: resolvedHat, state, faceColor, featureColor }),
-    [resolvedHat, state, faceColor, featureColor],
+    () =>
+      renderAvatarSvg({
+        hat: resolvedHat,
+        state,
+        faceColor,
+        featureColor,
+        borderColor,
+      }),
+    [resolvedHat, state, faceColor, featureColor, borderColor],
   );
   const animatedRotate = useMemo(
     () =>

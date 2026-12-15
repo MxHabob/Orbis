@@ -110,7 +110,7 @@ export function DrawerOptionRow({
             {label}
           </Text>
           {sublabel && (
-            <Text className="text-[11px] leading-[14px] font-medium text-muted-foreground">
+            <Text className="text-xs leading-[14px] font-medium text-muted-foreground">
               {sublabel}
             </Text>
           )}

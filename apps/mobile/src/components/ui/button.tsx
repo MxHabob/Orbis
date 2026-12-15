@@ -5,10 +5,9 @@
  */
 
 import React from "react";
-import { type TextStyle, View, type ViewStyle } from "react-native";
+import { Pressable, type TextStyle, View, type ViewStyle } from "react-native";
 import { useTheme } from "@/hooks/use-theme";
 import { LoadingIndicator } from "./loading-indicator";
-import { AnimatedPressable, useTactilePress } from "./tactile-press";
 import { Text } from "@/components/ui/text";
 
 export type ButtonVariant =
@@ -46,6 +45,7 @@ export interface ButtonProps {
   textStyle?: TextStyle;
   fullWidth?: boolean;
   className?: string;
+  accessibilityLabel?: string;
   children?: React.ReactNode;
 }
 
@@ -54,27 +54,23 @@ const variantClasses: Record<
   { container: string; text: string }
 > = {
   default: {
-    container:
-      "border border-primary border-b-[2.5px] border-b-btn-shadow-primary bg-primary",
+    container: "border border-primary bg-primary",
     text: "font-semibold text-primary-foreground",
   },
   secondary: {
-    container:
-      "border border-border border-b-2 border-b-btn-shadow-secondary bg-secondary",
+    container: "border border-border bg-secondary",
     text: "font-semibold text-secondary-foreground",
   },
   outline: {
-    container: "border border-border border-b-[2.5px] border-b-border bg-card",
+    container: "border border-border bg-card",
     text: "font-semibold text-foreground",
   },
   destructive: {
-    container:
-      "border border-destructive border-b-[2.5px] border-b-btn-shadow-destructive bg-destructive",
+    container: "border border-destructive bg-destructive",
     text: "font-bold text-destructive-foreground",
   },
   lime: {
-    container:
-      "border border-brand-lime border-b-[2.5px] border-b-btn-shadow-lime bg-brand-lime",
+    container: "border border-brand-lime bg-brand-lime",
     text: "font-bold text-brand-lime-foreground",
   },
   ghost: {
@@ -98,60 +94,60 @@ const sizeClasses: Record<
   }
 > = {
   xs: {
-    container: "h-[26px] gap-1 rounded-sm px-2",
+    container: "h-8 gap-1 rounded-sm px-2.5",
     contentGap: "gap-1",
-    text: "text-[11px]",
-    iconOnly: false,
-    hitSlop: 9,
-  },
-  sm: {
-    container: "h-8 gap-[5px] rounded-sm px-3",
-    contentGap: "gap-[5px]",
     text: "text-xs",
     iconOnly: false,
     hitSlop: 6,
   },
+  sm: {
+    container: "h-9 gap-1.5 rounded-sm px-3",
+    contentGap: "gap-1.5",
+    text: "text-[13px]",
+    iconOnly: false,
+    hitSlop: 4,
+  },
   default: {
     container: "h-11 gap-1.5 rounded-md px-four",
     contentGap: "gap-1.5",
-    text: "text-sm",
+    text: "text-[15px]",
     iconOnly: false,
     hitSlop: 0,
   },
   md: {
     container: "h-11 gap-1.5 rounded-md px-four",
     contentGap: "gap-1.5",
-    text: "text-sm",
+    text: "text-[15px]",
     iconOnly: false,
     hitSlop: 0,
   },
   lg: {
     container: "h-12 gap-2 rounded-md px-five",
     contentGap: "gap-2",
-    text: "text-[15px]",
+    text: "text-base",
     iconOnly: false,
     hitSlop: 0,
   },
   icon: {
-    container: "h-[38px] w-[38px] rounded-md",
+    container: "h-10 w-10 rounded-md",
     contentGap: "gap-0",
     text: "text-sm",
     iconOnly: true,
-    hitSlop: 3,
+    hitSlop: 2,
   },
   "icon-xs": {
-    container: "h-[26px] w-[26px] rounded-sm",
-    contentGap: "gap-0",
-    text: "text-[11px]",
-    iconOnly: true,
-    hitSlop: 9,
-  },
-  "icon-sm": {
     container: "h-8 w-8 rounded-sm",
     contentGap: "gap-0",
     text: "text-xs",
     iconOnly: true,
     hitSlop: 6,
+  },
+  "icon-sm": {
+    container: "h-9 w-9 rounded-sm",
+    contentGap: "gap-0",
+    text: "text-[13px]",
+    iconOnly: true,
+    hitSlop: 4,
   },
   "icon-lg": {
     container: "h-[46px] w-[46px] rounded-md",
@@ -176,6 +172,7 @@ export const Button = React.memo<ButtonProps>(
     textStyle,
     fullWidth = false,
     className,
+    accessibilityLabel,
     children,
   }) => {
     const theme = useTheme();
@@ -188,17 +185,6 @@ export const Button = React.memo<ButtonProps>(
     const variantStyle = variantClasses[normalizedVariant];
     const sizeStyle = sizeClasses[size];
     const isDisabled = disabled || loading;
-    const isTactile =
-      normalizedVariant !== "ghost" && normalizedVariant !== "link";
-    const shadowColor =
-      normalizedVariant === "destructive"
-        ? theme.btnShadowDestructive
-        : normalizedVariant === "lime"
-          ? theme.btnShadowLime
-          : normalizedVariant === "secondary" || normalizedVariant === "outline"
-            ? theme.btnShadowSecondary
-            : theme.btnShadowPrimary;
-    const tactilePress = useTactilePress(isTactile, isDisabled, shadowColor);
     const indicatorColor =
       normalizedVariant === "secondary"
         ? theme.secondaryForeground
@@ -216,21 +202,19 @@ export const Button = React.memo<ButtonProps>(
     const hitSlop = sizeStyle.hitSlop;
 
     return (
-      <AnimatedPressable
+      <Pressable
         accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? title}
         accessibilityState={{ disabled: isDisabled, busy: loading }}
         onPress={isDisabled ? undefined : onPress}
-        onPressIn={tactilePress.onPressIn}
-        onPressOut={tactilePress.onPressOut}
         disabled={isDisabled}
         hitSlop={hitSlop}
         className={`flex-row items-center justify-center ${sizeStyle.container} ${variantStyle.container} ${fullWidth ? "w-full" : ""} ${className ?? ""}`}
-        style={[
+        style={({ pressed }) => [
           {
-            opacity: isDisabled ? 0.45 : 1,
+            opacity: isDisabled ? 0.45 : pressed ? 0.8 : 1,
+            transform: [{ scale: !isDisabled && pressed ? 0.985 : 1 }],
           },
-          tactilePress.shadowStyle,
-          tactilePress.style,
           style,
         ]}
       >
@@ -271,7 +255,7 @@ export const Button = React.memo<ButtonProps>(
             )}
           </View>
         )}
-      </AnimatedPressable>
+      </Pressable>
     );
   },
 );

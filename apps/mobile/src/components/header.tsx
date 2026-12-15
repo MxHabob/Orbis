@@ -9,9 +9,16 @@
  * actions. The container itself is transparent so content can scroll beneath.
  */
 
-import { AppNotification } from "@orbis/icons/native";
+import {
+  AppNotification,
+  Bell,
+  Calendar,
+  ClipboardCheck,
+  Home,
+} from "@orbis/icons/native";
 import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import type React from "react";
 import {
@@ -26,17 +33,51 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "@/components/ui/avatar";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/api";
+import { getRoleWorkspace } from "@/lib/api/roles";
 import { useI18n } from "@/lib/i18n";
 import { useUnreadCountQuery } from "@/hooks/use-api-queries";
+import { useEffectiveContext } from "@/providers/effective-context";
 import { Text } from "@/components/ui/text";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
+const HEADER_LOCATIONS = [0.0, 0.12, 0.28, 0.48, 0.7, 0.88, 1.0] as const;
+
+function buildHeaderOverlayColors(hex: string): [string, string, ...string[]] {
+  const clean = hex.startsWith("#") ? hex.slice(1) : "fcfcfc";
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map((c) => c + c)
+          .join("")
+      : clean.length === 6
+        ? clean
+        : "fcfcfc";
+  return [
+    `#${full}ff`,
+    `#${full}f2`,
+    `#${full}d9`,
+    `#${full}a6`,
+    `#${full}66`,
+    `#${full}26`,
+    `#${full}00`,
+  ];
+}
+
+export const FLOATING_HEADER_OFFSET = 64;
+
+export type HeaderTabRoute = "index" | "behavior";
+
 type HeaderProps = {
   title?: string;
   subtitle?: string;
+
+  /** When set, renders the Notion-style dynamic header with real role/entitlement page shortcuts. */
+  activeTabRoute?: HeaderTabRoute;
+  onSelectTab?: (route: HeaderTabRoute) => void;
 
   showBack?: boolean;
   onBack?: () => void;
@@ -63,6 +104,11 @@ type HeaderProps = {
   /** Show crown on the right. */
   showCrown?: boolean;
 
+  /** Float header with gradient overlay so scroll content passes smoothly underneath. */
+  floating?: boolean;
+  /** Optional explicit content height (excluding safe area top inset), matching Authen's Header. */
+  height?: number;
+
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 };
@@ -74,6 +120,8 @@ type HeaderProps = {
 export function Header({
   title,
   subtitle,
+  activeTabRoute,
+  onSelectTab,
 
   showBack = false,
   onBack,
@@ -88,6 +136,8 @@ export function Header({
 
   showTitle = true,
   showCrown = false,
+  floating = false,
+  height,
 
   style,
   children,
@@ -95,9 +145,21 @@ export function Header({
   const router = useRouter();
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, effectiveContext } = useAuth();
   const { t, isArabic } = useI18n();
   const useNativeGlass = Platform.OS === "ios" && isLiquidGlassAvailable();
+
+  const overlayColors = buildHeaderOverlayColors(theme.background);
+  const floatingWrapperStyle: ViewStyle | undefined = floating
+    ? {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        zIndex: 1000,
+        ...(Platform.OS === "android" ? { elevation: 1000 } : {}),
+      }
+    : undefined;
 
   const sideSize = 44;
 
@@ -129,22 +191,223 @@ export function Header({
   };
 
   const { data: unreadCount } = useUnreadCountQuery();
+  const { activeRole, selectedDependent, selectedClassId, targetStudentId } =
+    useEffectiveContext();
   const leftLabel = showBack ? t("header_back") : t("header_profile");
+
+  if (activeTabRoute && onSelectTab) {
+    const workspace = getRoleWorkspace(activeRole);
+    const studentRouteId =
+      workspace === "student"
+        ? targetStudentId
+          ? "me"
+          : undefined
+        : workspace === "guardian"
+          ? selectedDependent?.student_id
+          : undefined;
+    const sections = effectiveContext?.teaching_classes ?? [];
+    const activeSection =
+      sections.find(({ section_id }) => section_id === selectedClassId) ??
+      sections[0];
+
+    const activeMeta =
+      activeTabRoute === "behavior"
+        ? { label: t("tab_behavior_ai"), Icon: ClipboardCheck }
+        : { label: t("tab_home"), Icon: Home };
+    const ActiveIcon = activeMeta.Icon;
+
+    const pageActions: {
+      id: string;
+      label: string;
+      Icon: React.ComponentType<{
+        size?: number;
+        color?: string;
+        strokeWidth?: number;
+      }>;
+      badge?: boolean;
+      onPress: () => void;
+    }[] = [];
+
+    if (activeTabRoute !== "index") {
+      pageActions.push({
+        id: "home",
+        label: t("tab_home"),
+        Icon: Home,
+        onPress: () => onSelectTab("index"),
+      });
+    } else if (
+      (workspace === "student" || workspace === "guardian") &&
+      studentRouteId
+    ) {
+      pageActions.push({
+        id: "schedule",
+        label: t("student_schedule"),
+        Icon: Calendar,
+        onPress: () =>
+          router.push({
+            pathname: "/(app)/student/[id]/schedule",
+            params: { id: studentRouteId },
+          }),
+      });
+    } else if (workspace === "teacher" && activeSection) {
+      pageActions.push({
+        id: "class-schedule",
+        label: t("student_schedule"),
+        Icon: Calendar,
+        onPress: () =>
+          router.push({
+            pathname: "/(app)/class/[id]/schedule",
+            params: { id: activeSection.section_id },
+          }),
+      });
+    }
+
+    pageActions.push({
+      id: "notifications",
+      label: t("home_notifications"),
+      Icon: Bell,
+      badge: Boolean(unreadCount && unreadCount > 0),
+      onPress: () => router.push("/(app)/notifications"),
+    });
+
+    if (children && !showBack && !title && !leftAction && !rightAction) {
+      const totalHeight = height ? height + insets.top : undefined;
+      return (
+        <View
+          pointerEvents="box-none"
+          style={[
+            floatingWrapperStyle ?? { position: "relative" },
+            totalHeight !== undefined ? { height: totalHeight } : undefined,
+            style,
+          ]}
+        >
+          <LinearGradient
+            pointerEvents="none"
+            colors={overlayColors}
+            locations={[...HEADER_LOCATIONS]}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            pointerEvents="box-none"
+            style={{
+              flex: totalHeight !== undefined ? 1 : undefined,
+              paddingTop: insets.top,
+            }}
+          >
+            {children}
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <View
+        pointerEvents="box-none"
+        className="w-full px-four pb-four"
+        style={[floatingWrapperStyle, { paddingTop: insets.top + 6 }, style]}
+      >
+        <LinearGradient
+          pointerEvents="none"
+          colors={overlayColors}
+          locations={[...HEADER_LOCATIONS]}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          pointerEvents="box-none"
+          className="min-h-11 flex-row items-center gap-2"
+        >
+          {/* Wide Active Tab Pill (Notion-style) */}
+          <View className="h-11 min-w-0 flex-1 flex-row items-center justify-center gap-2 rounded-full bg-secondary px-4">
+            <ActiveIcon size={21} color={theme.foreground} strokeWidth={2.2} />
+            <Text
+              numberOfLines={1}
+              className="shrink text-[15px] font-semibold text-foreground"
+            >
+              {activeMeta.label}
+            </Text>
+          </View>
+
+          {/* End: 44x44 Circular Real-Page Buttons */}
+          <View className="flex-row items-center gap-2">
+            {pageActions
+              .slice(0, 2)
+              .map(({ id, label, Icon, badge, onPress }) => (
+                <Pressable
+                  key={id}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  onPress={onPress}
+                  className="relative h-11 w-11 shrink-0 items-center justify-center rounded-full bg-secondary active:opacity-75"
+                >
+                  <Icon
+                    size={22}
+                    color={theme.mutedForeground}
+                    strokeWidth={1.9}
+                  />
+                  {badge ? (
+                    <View
+                      className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full"
+                      style={{ backgroundColor: theme.destructive }}
+                    />
+                  ) : null}
+                </Pressable>
+              ))}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  if (children && !showBack && !title && !leftAction && !rightAction) {
+    const totalHeight = height ? height + insets.top : undefined;
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[
+          floatingWrapperStyle ?? { position: "relative" },
+          totalHeight !== undefined ? { height: totalHeight } : undefined,
+          style,
+        ]}
+      >
+        <LinearGradient
+          pointerEvents="none"
+          colors={overlayColors}
+          locations={[...HEADER_LOCATIONS]}
+          style={StyleSheet.absoluteFill}
+        />
+        <View
+          pointerEvents="box-none"
+          style={{
+            flex: totalHeight !== undefined ? 1 : undefined,
+            paddingTop: insets.top,
+          }}
+        >
+          {children}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View
       pointerEvents="box-none"
-      className="w-full bg-background"
+      className="w-full"
       style={[
+        floatingWrapperStyle ?? { position: "relative" },
         {
-          position: "relative",
           paddingTop: insets.top + 4,
           paddingHorizontal: 16,
-          paddingBottom: 4,
+          paddingBottom: floating ? 16 : 6,
         },
         style,
       ]}
     >
+      <LinearGradient
+        pointerEvents="none"
+        colors={overlayColors}
+        locations={[...HEADER_LOCATIONS]}
+        style={StyleSheet.absoluteFill}
+      />
       <View
         pointerEvents="box-none"
         className="min-h-11 w-full flex-row items-center justify-between"
@@ -182,30 +445,20 @@ export function Header({
                 <GlassView
                   pointerEvents="none"
                   glassEffectStyle="regular"
-                  tintColor={theme.cardElevated}
-                  style={[
-                    StyleSheet.absoluteFill,
-                    styles.glassSurface,
-                    { borderColor: theme.cardBorder },
-                  ]}
+                  tintColor={theme.secondary}
+                  style={[StyleSheet.absoluteFill, { borderRadius: 9999 }]}
                 />
               ) : showBack ? (
                 <View
                   pointerEvents="none"
-                  style={[
-                    StyleSheet.absoluteFill,
-                    styles.glassSurface,
-                    {
-                      backgroundColor: theme.cardElevated,
-                      borderColor: theme.cardBorder,
-                    },
-                  ]}
+                  className="bg-secondary"
+                  style={[StyleSheet.absoluteFill, { borderRadius: 9999 }]}
                 />
               ) : null}
               {showBack ? (
                 <NavigationChevron
                   toward="start"
-                  size={26}
+                  size={22}
                   color={theme.foreground}
                 />
               ) : (

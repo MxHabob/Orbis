@@ -1,27 +1,39 @@
-import React, { useState } from "react";
-import { Linking, Pressable, View } from "react-native";
-import { useRouter } from "expo-router";
-import Constants from "expo-constants";
+/**
+ * @module @orbis/mobile/app/(app)/profile/index
+ *
+ * Unified Settings & Profile hub matching Authen's exact architecture:
+ * Floating gradient Header, centered SettingsProfileHeader, grouped
+ * SettingsSectionCard rows, and destructive sign-out action.
+ */
+
 import {
   AppNotification,
   ArrowUpCircle,
   BuildingOffice,
   CheckCircle,
-  ChevronLeft,
-  ChevronRight,
   Cog6,
   GlobeAlt,
   Headphone,
   InfoCircle,
   LockClosed,
 } from "@orbis/icons/native";
-
-import { Header } from "@/components/header";
+import Constants from "expo-constants";
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import { Linking, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FLOATING_HEADER_OFFSET, Header } from "@/components/header";
+import { LinkedInstitutionsSheet } from "@/components/institutions/linked-institutions-sheet";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
+import {
+  SettingsActionButton,
+  SettingsRow,
+  SettingsSectionCard,
+  SettingsSectionLabel,
+} from "@/components/settings/settings-primitives";
+import { SettingsProfileHeader } from "@/components/settings/settings-profile-header";
 import { SupportDrawer } from "@/components/support-drawer";
-import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -30,16 +42,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { SettingsPanelDivider } from "@/components/ui/settings-panel";
-import { useToast } from "@/components/ui/toast";
-import { useTheme } from "@/hooks/use-theme";
-import { useCurrentOrgQuery } from "@/hooks/use-api-queries";
-import { useAuth } from "@/lib/api";
-import { useI18n } from "@/lib/i18n";
-import { checkForMobileAppUpdate } from "@/lib/app-updates";
-import { getOrganizationWebsite } from "@/lib/web-urls";
-import type { TranslationKey } from "@/lib/i18n/types";
 import { Text } from "@/components/ui/text";
+import { useToast } from "@/components/ui/toast";
+import { useCurrentOrgQuery } from "@/hooks/use-api-queries";
+import { useTheme } from "@/hooks/use-theme";
+import { useAuth } from "@/lib/api";
+import { checkForMobileAppUpdate } from "@/lib/app-updates";
+import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n/types";
+import { getOrganizationWebsite, normalizeWebUrl } from "@/lib/web-urls";
 
 const roleKeys: Record<string, TranslationKey> = {
   teacher: "auth_role_teacher",
@@ -49,24 +60,17 @@ const roleKeys: Record<string, TranslationKey> = {
   admin: "auth_role_admin",
 };
 
-type ProfileMenuItem = {
-  id: string;
-  title: string;
-  subtitle?: string;
-  icon: React.ReactNode;
-  trailingText?: string;
-  busy?: boolean;
-  onPress: () => void;
-};
-
-export default function ProfileScreen() {
+export default function ProfileSettingsScreen() {
   const router = useRouter();
   const theme = useTheme();
   const toast = useToast();
+  const insets = useSafeAreaInsets();
   const { user, logout, institutions, selectedInstitution } = useAuth();
   const { t, isArabic, locale } = useI18n();
   const organizationQuery = useCurrentOrgQuery();
+
   const [isSupportDrawerVisible, setIsSupportDrawerVisible] = useState(false);
+  const [institutionsSheetOpen, setInstitutionsSheetOpen] = useState(false);
   const [activeDialog, setActiveDialog] = useState<"signOut" | "update" | null>(
     null,
   );
@@ -74,259 +78,226 @@ export default function ProfileScreen() {
     version: string;
     url: string;
   } | null>(null);
-  const DirectionChevron = isArabic ? ChevronLeft : ChevronRight;
-  const organizationWebsite = getOrganizationWebsite(organizationQuery.data);
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
+
+  const organizationWebsite = getOrganizationWebsite(organizationQuery.data);
   const appVersion =
-    Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "—";
+    Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "1.0.0";
 
   const displayName = user
     ? isArabic
       ? user.full_name_ar || user.full_name
       : user.full_name
     : t("profile_user_default");
+
   const roles = (user?.roles ?? []).map((role) => {
     const key = roleKeys[role.toLowerCase()];
     return key ? t(key) : role;
   });
-  const roleSummary =
-    roles.length > 0 ? roles.join(isArabic ? "، " : ", ") : t("common_unknown");
-  const linkedInstitutionCount =
-    institutions.length +
-    (selectedInstitution &&
-    !institutions.some(
-      (institution) =>
-        institution.deployment_id === selectedInstitution.deployment_id,
-    )
-      ? 1
-      : 0);
 
-  const openWebViewer = (
-    params: { page: string } | { url: string; title: string },
-  ) => {
-    router.push({
-      pathname: "/(app)/webviewer",
-      params,
-    });
-  };
+  const activeOrgName = selectedInstitution
+    ? isArabic
+      ? selectedInstitution.name_ar || selectedInstitution.name
+      : selectedInstitution.name
+    : t("auth_institution_switch");
 
-  const openOrganizationWebsite = () => {
-    if (!organizationWebsite) return;
-    openWebViewer({
-      url: organizationWebsite,
-      title: t("profile_organization_website"),
-    });
-  };
-
-  const handleSignOut = () => {
-    setActiveDialog("signOut");
-  };
-
-  const confirmSignOut = () => {
-    setActiveDialog(null);
-    void logout()
-      .then(() => router.replace("/(auth)/sign-in"))
-      .catch((error: unknown) => {
-        console.error("[Orbis Mobile Profile] Failed to sign out.", error);
-        toast.error(t("profile_logout_error"));
-      });
-  };
-
-  const handleCheckForUpdates = async () => {
+  const handleCheckUpdates = async () => {
     setIsCheckingUpdates(true);
     try {
-      if (!appVersion || appVersion === "—") {
-        throw new Error("The installed app version is unavailable.");
+      const update = await checkForMobileAppUpdate(appVersion);
+      if (update.status === "update_available") {
+        setAvailableRelease({
+          version: update.latestVersion,
+          url: update.releaseUrl,
+        });
+        setActiveDialog("update");
+      } else {
+        toast.info(`${t("profile_about_version")}: ${appVersion}`);
       }
-
-      const result = await checkForMobileAppUpdate(appVersion);
-      if (result.status === "no_mobile_release") {
-        toast.warning(t("updates_mobile_release_missing"));
-        return;
-      }
-
-      if (result.status === "up_to_date") {
-        toast.success(t("updates_none_available"));
-        return;
-      }
-
-      setAvailableRelease({
-        version: result.latestVersion,
-        url: result.releaseUrl,
-      });
-      setActiveDialog("update");
-    } catch (error: unknown) {
-      console.error(
-        "[Orbis Mobile Updates] Failed to check for updates.",
-        error,
-      );
-      toast.error(t("updates_check_error"));
+    } catch {
+      toast.error(t("common_error"));
     } finally {
       setIsCheckingUpdates(false);
     }
   };
 
-  const accountItems: ProfileMenuItem[] = [
-    {
-      id: "institutions",
-      title: t("auth_institution_linked"),
-      icon: <BuildingOffice size={20} color={theme.mutedForeground} />,
-      trailingText: String(linkedInstitutionCount),
-      onPress: () => router.push("/(app)/profile/institutions"),
-    },
-    {
-      id: "security",
-      title: t("profile_menu_security"),
-      icon: <LockClosed size={20} color={theme.mutedForeground} />,
-      onPress: () => router.push("/(app)/profile/security"),
-    },
-  ];
-  const personalizationItems: ProfileMenuItem[] = [
-    {
-      id: "preferences",
-      title: t("profile_menu_preferences"),
-      icon: <Cog6 size={20} color={theme.mutedForeground} />,
-      trailingText: locale === "ar" ? "العربية" : "English",
-      onPress: () => router.push("/(app)/profile/preferences"),
-    },
-    {
-      id: "notifications",
-      title: t("pref_notifications"),
-      icon: <AppNotification size={20} color={theme.mutedForeground} />,
-      onPress: () => router.push("/(app)/notifications"),
-    },
-    {
-      id: "approvals",
-      title: t("approvals_title"),
-      icon: <CheckCircle size={20} color={theme.mutedForeground} />,
-      onPress: () => router.push("/(app)/approvals"),
-    },
-  ];
-  const helpItems: ProfileMenuItem[] = [
-    {
-      id: "support",
-      title: t("profile_help_title"),
-      icon: <Headphone size={20} color={theme.mutedForeground} />,
-      onPress: () => setIsSupportDrawerVisible(true),
-    },
-    {
-      id: "about",
-      title: t("profile_about_title"),
-      icon: <InfoCircle size={20} color={theme.mutedForeground} />,
-      onPress: () => openWebViewer({ page: "about" }),
-    },
-    {
-      id: "mulverse",
-      title: t("profile_about_mulverse"),
-      icon: <GlobeAlt size={20} color={theme.mutedForeground} />,
-      onPress: () => openWebViewer({ page: "mulverse" }),
-    },
-  ];
-  if (organizationWebsite) {
-    helpItems.push({
-      id: "organization-website",
-      title: t("profile_organization_website"),
-      icon: <GlobeAlt size={20} color={theme.mutedForeground} />,
-      onPress: openOrganizationWebsite,
-    });
-  }
-  helpItems.push({
-    id: "updates",
-    title: t("updates_app_version"),
-    subtitle: isCheckingUpdates ? t("updates_checking") : undefined,
-    icon: <ArrowUpCircle size={20} color={theme.mutedForeground} />,
-    trailingText: appVersion,
-    busy: isCheckingUpdates,
-    onPress: () => void handleCheckForUpdates(),
-  });
-
   return (
-    <>
-      <Header
-        title={t("profile_settings_title")}
-        showBack
-        onBack={() => router.back()}
-      />
+    <View className="flex-1 bg-background">
+      <Header floating showBack showTitle={false} />
+
       <ScreenScrollView
         edges={["bottom", "left", "right"]}
-        scrollViewProps={{
-          contentContainerClassName: "gap-five px-four pb-eight",
+        contentContainerStyle={{
+          paddingTop: insets.top + FLOATING_HEADER_OFFSET + 8,
+          paddingBottom: insets.bottom + 32,
+          gap: 16,
         }}
       >
-        <ProfileMenuGroup
-          title={t("profile_account_section_title")}
-          items={accountItems}
-          directionChevron={DirectionChevron}
-          mutedForeground={theme.mutedForeground}
-          leadingContent={
-            <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${displayName}. ${roleSummary}. ${t("profile_menu_account")}`}
-                onPress={() => router.push("/(app)/profile/account")}
-                className="min-h-20 flex-row items-center gap-four px-four py-three active:bg-secondary/50"
-              >
-                <Avatar
-                  name={displayName}
-                  imageUrl={user?.avatar_url}
-                  size="xl"
-                />
-                <View className="min-w-0 flex-1 gap-half">
-                  <Text
-                    numberOfLines={2}
-                    className="text-start text-base font-semibold text-foreground"
-                  >
-                    {displayName}
-                  </Text>
-                  <Text
-                    numberOfLines={2}
-                    className="text-start text-xs text-muted-foreground"
-                  >
-                    {roleSummary}
-                  </Text>
-                </View>
-                <DirectionChevron size={17} color={theme.mutedForeground} />
-              </Pressable>
-              <SettingsPanelDivider />
-            </>
-          }
-        />
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => router.push("/(app)/profile/account")}
+          className="my-2 items-center"
+        >
+          <SettingsProfileHeader
+            displayName={displayName}
+            email={user?.email || undefined}
+            avatarUrl={user?.avatar_url}
+          />
+        </TouchableOpacity>
 
-        <ProfileMenuGroup
-          title={t("profile_personalization_title")}
-          items={personalizationItems}
-          directionChevron={DirectionChevron}
-          mutedForeground={theme.mutedForeground}
-        />
+        {/* Account Section */}
+        <View>
+          <SettingsSectionLabel>
+            {t("profile_account_section_title")}
+          </SettingsSectionLabel>
+          <SettingsSectionCard>
+            <SettingsRow
+              icon={<BuildingOffice size={20} color={theme.mutedForeground} />}
+              title={t("auth_institution_switch")}
+              value={
+                institutions.length > 1
+                  ? `${activeOrgName} (${institutions.length})`
+                  : activeOrgName
+              }
+              onPress={() => setInstitutionsSheetOpen(true)}
+            />
+            <SettingsRow
+              icon={<CheckCircle size={20} color={theme.mutedForeground} />}
+              title={t("profile_menu_account")}
+              value={roles[0] || undefined}
+              onPress={() => router.push("/(app)/profile/account")}
+            />
+            <SettingsRow
+              icon={<InfoCircle size={20} color={theme.mutedForeground} />}
+              title={t("profile_email")}
+              value={user?.email || "—"}
+              showChevron={false}
+              isLast
+            />
+          </SettingsSectionCard>
+        </View>
 
-        <ProfileMenuGroup
-          title={t("profile_help_center_title")}
-          items={helpItems}
-          directionChevron={DirectionChevron}
-          mutedForeground={theme.mutedForeground}
-        />
+        {/* General Preferences */}
+        <View>
+          <SettingsSectionLabel>
+            {t("profile_personalization_title")}
+          </SettingsSectionLabel>
+          <SettingsSectionCard>
+            <SettingsRow
+              icon={<Cog6 size={20} color={theme.mutedForeground} />}
+              title={t("profile_menu_preferences")}
+              value={locale === "ar" ? "العربية" : "English"}
+              onPress={() => router.push("/(app)/profile/preferences")}
+            />
+            <SettingsRow
+              icon={<AppNotification size={20} color={theme.mutedForeground} />}
+              title={t("home_notifications")}
+              onPress={() =>
+                router.push("/(app)/profile/notification-preferences")
+              }
+            />
+            <SettingsRow
+              icon={<LockClosed size={20} color={theme.mutedForeground} />}
+              title={t("profile_menu_security")}
+              onPress={() => router.push("/(app)/profile/security")}
+              isLast
+            />
+          </SettingsSectionCard>
+        </View>
 
-        <Button
-          title={t("profile_sign_out_button")}
-          onPress={handleSignOut}
-          variant="danger"
-          size="lg"
-          fullWidth
-        />
+        {/* Help & Support */}
+        <View>
+          <SettingsSectionLabel>
+            {t("profile_help_center_title")}
+          </SettingsSectionLabel>
+          <SettingsSectionCard>
+            <SettingsRow
+              icon={<Headphone size={20} color={theme.mutedForeground} />}
+              title={t("profile_help_title")}
+              onPress={() => setIsSupportDrawerVisible(true)}
+              isLast={!organizationWebsite}
+            />
+            {organizationWebsite ? (
+              <SettingsRow
+                icon={<GlobeAlt size={20} color={theme.mutedForeground} />}
+                title={t("profile_organization_website")}
+                onPress={() =>
+                  router.push({
+                    pathname: "/(app)/webviewer",
+                    params: {
+                      url: organizationWebsite,
+                      title: t("profile_organization_website"),
+                    },
+                  })
+                }
+                isLast
+              />
+            ) : null}
+          </SettingsSectionCard>
+        </View>
 
-        <View className="items-center gap-one px-four pb-two pt-one">
+        {/* About */}
+        <View>
+          <SettingsSectionLabel>
+            {t("profile_about_title")}
+          </SettingsSectionLabel>
+          <SettingsSectionCard>
+            <SettingsRow
+              icon={<GlobeAlt size={20} color={theme.mutedForeground} />}
+              title={t("profile_about_mulverse")}
+              onPress={() =>
+                router.push({
+                  pathname: "/(app)/webviewer",
+                  params: {
+                    url: "https://mulverse.com",
+                    title: t("profile_about_mulverse"),
+                  },
+                })
+              }
+            />
+            <SettingsRow
+              icon={<ArrowUpCircle size={20} color={theme.mutedForeground} />}
+              title={t("profile_about_title")}
+              onPress={() => void handleCheckUpdates()}
+              isLoading={isCheckingUpdates}
+              isLast
+            />
+          </SettingsSectionCard>
+        </View>
+
+        {/* Sign Out */}
+        <View className="mt-4">
+          <SettingsActionButton
+            label={t("profile_sign_out")}
+            variant="destructive"
+            onPress={() => setActiveDialog("signOut")}
+          />
+        </View>
+
+        {/* Simple Boxless App Footer */}
+        <View className="items-center gap-0.5 pt-2">
           <Text className="text-xs font-medium text-muted-foreground">
             {t("profile_footer_app_name")}
           </Text>
-          <Text className="text-center text-[11px] leading-4 text-muted-foreground">
+          <Text className="text-xs text-muted-foreground">
             {t("profile_footer_app_details", { version: appVersion })}
+          </Text>
+          <Text className="text-xs text-muted-foreground">
+            {t("profile_about_company")}
           </Text>
         </View>
       </ScreenScrollView>
+
       <SupportDrawer
         visible={isSupportDrawerVisible}
         onClose={() => setIsSupportDrawerVisible(false)}
       />
+
+      <LinkedInstitutionsSheet
+        visible={institutionsSheetOpen}
+        onClose={() => setInstitutionsSheetOpen(false)}
+      />
+
       <Dialog
         visible={activeDialog === "signOut"}
         onClose={() => setActiveDialog(null)}
@@ -345,26 +316,26 @@ export default function ProfileScreen() {
               onPress={() => setActiveDialog(null)}
             />
             <Button
-              title={t("profile_sign_out_button")}
+              title={t("profile_sign_out")}
               variant="destructive"
-              onPress={confirmSignOut}
+              onPress={() => {
+                setActiveDialog(null);
+                void logout();
+              }}
             />
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
       <Dialog
-        visible={activeDialog === "update"}
+        visible={activeDialog === "update" && Boolean(availableRelease)}
         onClose={() => setActiveDialog(null)}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("updates_available_title")}</DialogTitle>
+            <DialogTitle>{t("profile_about_title")}</DialogTitle>
             <DialogDescription>
-              {availableRelease
-                ? t("updates_available_message", {
-                    version: availableRelease.version,
-                  })
-                : null}
+              {availableRelease?.version ?? ""}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -374,102 +345,18 @@ export default function ProfileScreen() {
               onPress={() => setActiveDialog(null)}
             />
             <Button
-              title={t("updates_open_release")}
+              title={t("profile_about_version")}
               onPress={() => {
-                const releaseUrl = availableRelease?.url;
-                setActiveDialog(null);
-                if (!releaseUrl) return;
-                void Linking.openURL(releaseUrl).catch((error: unknown) => {
-                  console.error(
-                    "[Orbis Mobile Updates] Failed to open the mobile release.",
-                    error,
-                  );
-                  toast.error(t("updates_open_release_error"));
+                const safeUrl = normalizeWebUrl(availableRelease?.url, {
+                  allowHttp: __DEV__,
                 });
+                setActiveDialog(null);
+                if (safeUrl) void Linking.openURL(safeUrl);
               }}
             />
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
-  );
-}
-
-function ProfileMenuGroup({
-  title,
-  items,
-  directionChevron: DirectionChevron,
-  mutedForeground,
-  leadingContent,
-}: {
-  title: string;
-  items: ProfileMenuItem[];
-  directionChevron: typeof ChevronLeft;
-  mutedForeground: string;
-  leadingContent?: React.ReactNode;
-}) {
-  return (
-    <View className="gap-two">
-      <Text className="px-one text-sm font-medium text-muted-foreground">
-        {title}
-      </Text>
-      <Card variant="default" padding="none">
-        {leadingContent}
-        {items.map((item, index) => (
-          <React.Fragment key={item.id}>
-            {leadingContent || index > 0 ? (
-              <View style={{ marginStart: 52 }}>
-                <SettingsPanelDivider />
-              </View>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                item.subtitle ? `${item.title}. ${item.subtitle}` : item.title
-              }
-              accessibilityState={{
-                busy: Boolean(item.busy),
-                disabled: Boolean(item.busy),
-              }}
-              disabled={Boolean(item.busy)}
-              onPress={item.onPress}
-              className={`min-h-16 flex-row items-center justify-between gap-three px-four py-three active:bg-secondary/50 ${
-                item.busy ? "opacity-60" : ""
-              }`}
-            >
-              <View className="flex-1 flex-row items-center gap-three">
-                <View className="h-8 w-8 items-center justify-center">
-                  {item.icon}
-                </View>
-                <View className="min-w-0 flex-1 gap-half">
-                  <Text
-                    numberOfLines={2}
-                    className="text-sm font-medium text-foreground"
-                  >
-                    {item.title}
-                  </Text>
-                  {item.subtitle ? (
-                    <Text
-                      numberOfLines={2}
-                      className="text-xs leading-4 text-muted-foreground"
-                    >
-                      {item.subtitle}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-              <View className="flex-row items-center gap-two">
-                {item.trailingText ? (
-                  <Text className="text-xs text-muted-foreground">
-                    {item.trailingText}
-                  </Text>
-                ) : null}
-                <DirectionChevron size={17} color={mutedForeground} />
-              </View>
-            </Pressable>
-          </React.Fragment>
-        ))}
-      </Card>
     </View>
   );
 }

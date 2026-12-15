@@ -5641,6 +5641,83 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/mobile/payment-methods": {
+      "get": {
+        "tags": ["Mobile"],
+        "operationId": "list_mobile_payment_methods",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MobilePaymentMethodDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/mobile/payments/checkout": {
+      "post": {
+        "tags": ["Mobile"],
+        "operationId": "create_mobile_checkout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/MobileCheckoutRequest" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/orbis_domain.entities.integration_pipeline.CheckoutLinkResult"
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
+    "/api/v1/mobile/students/{student_id}/statement": {
+      "get": {
+        "tags": ["Mobile"],
+        "operationId": "get_mobile_student_statement",
+        "parameters": [
+          {
+            "name": "student_id",
+            "in": "path",
+            "description": "Student ID",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MobileStudentStatementDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }]
+      }
+    },
     "/api/v1/notifications": {
       "get": {
         "tags": ["Notifications"],
@@ -9563,6 +9640,73 @@
           }
         }
       },
+      "AcademicIntelligenceDto": {
+        "type": "object",
+        "required": [
+          "passing_threshold",
+          "excellence_threshold",
+          "graded_records_count",
+          "graded_students_count",
+          "at_risk_students_count",
+          "grade_distribution",
+          "gender_distribution",
+          "attendance_records_count",
+          "attendance_trend",
+          "behavior_records_count",
+          "behavior_positive_count",
+          "behavior_negative_count",
+          "behavior_net_points"
+        ],
+        "properties": {
+          "at_risk_students_count": { "type": "integer", "format": "int64" },
+          "attendance_rate": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "attendance_records_count": { "type": "integer", "format": "int64" },
+          "attendance_trend": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AttendanceTrendPointDto" }
+          },
+          "average_score": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "behavior_health_rate": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "behavior_negative_count": { "type": "integer", "format": "int64" },
+          "behavior_net_points": { "type": "integer", "format": "int64" },
+          "behavior_positive_count": { "type": "integer", "format": "int64" },
+          "behavior_records_count": { "type": "integer", "format": "int64" },
+          "excellence_rate": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "excellence_threshold": { "type": "number", "format": "double" },
+          "gender_distribution": {
+            "$ref": "#/components/schemas/GenderDistributionDto"
+          },
+          "grade_distribution": {
+            "$ref": "#/components/schemas/GradeDistributionDto"
+          },
+          "graded_records_count": { "type": "integer", "format": "int64" },
+          "graded_students_count": { "type": "integer", "format": "int64" },
+          "pass_rate": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "passing_threshold": { "type": "number", "format": "double" },
+          "period_id": { "type": "string", "format": "uuid", "nullable": true },
+          "section_id": { "type": "string", "format": "uuid", "nullable": true }
+        }
+      },
       "AcademicPeriodDto": {
         "type": "object",
         "required": [
@@ -10156,6 +10300,19 @@
           "prevent_duplicate_full_name": { "type": "boolean" },
           "requires_approval": { "type": "boolean" },
           "sibling_priority_enabled": { "type": "boolean" }
+        }
+      },
+      "AiAttachment": {
+        "type": "object",
+        "properties": {
+          "data_base64": { "type": "string", "nullable": true },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "file_name": { "type": "string", "nullable": true },
+          "mime_type": { "type": "string", "nullable": true }
         }
       },
       "AiChatRequest": {
@@ -11382,6 +11539,55 @@
           }
         }
       },
+      "BulkFeeRequest": {
+        "type": "object",
+        "required": ["template_id", "template_revision"],
+        "properties": {
+          "enrollment_ids": {
+            "type": "array",
+            "items": { "type": "string", "format": "uuid" },
+            "nullable": true
+          },
+          "job_id": { "type": "string", "format": "uuid", "nullable": true },
+          "level": { "type": "string", "nullable": true },
+          "section_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "template_id": { "type": "string", "format": "uuid" },
+          "template_revision": { "type": "string", "format": "date-time" }
+        }
+      },
+      "BulkFeeResponse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["enrollment_ids"],
+            "properties": {
+              "enrollment_ids": {
+                "type": "array",
+                "items": { "type": "string", "format": "uuid" }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["job_id"],
+            "properties": { "job_id": { "type": "string", "format": "uuid" } }
+          }
+        ]
+      },
+      "BulkFeeSection": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "level": { "type": "string", "nullable": true },
+          "name": { "type": "string" },
+          "name_ar": { "type": "string", "nullable": true }
+        }
+      },
       "BulkGradeCountDto": {
         "type": "object",
         "required": ["count"],
@@ -11796,6 +12002,22 @@
         "properties": {
           "new_mode": { "type": "string" },
           "reason": { "type": "string", "nullable": true }
+        }
+      },
+      "CheckoutLinkResult": {
+        "type": "object",
+        "description": "Hosted checkout link returned by a payment gateway for online/QR collection.",
+        "required": [
+          "payment_id",
+          "provider_id",
+          "checkout_url",
+          "external_reference"
+        ],
+        "properties": {
+          "checkout_url": { "type": "string" },
+          "external_reference": { "type": "string" },
+          "payment_id": { "type": "string", "format": "uuid" },
+          "provider_id": { "type": "string" }
         }
       },
       "ClientPlatform": {
@@ -14193,6 +14415,34 @@
           "id_token": { "type": "string" }
         }
       },
+      "GraceMarksPolicy": {
+        "type": "object",
+        "description": "Configurable automatic grace / borderline marks policy (درجات الرأفة والجبر).",
+        "properties": {
+          "enabled": { "type": "boolean", "default": false },
+          "max_grace_per_subject": {
+            "type": "string",
+            "description": "Maximum grace marks that may be added to a single subject (e.g. 10).",
+            "default": "10"
+          },
+          "max_subjects_eligible": {
+            "type": "integer",
+            "description": "Maximum number of subjects per student that may receive grace marks.",
+            "default": 2,
+            "minimum": 0
+          },
+          "max_total_grace_per_student": {
+            "type": "string",
+            "description": "Maximum total grace marks across all subjects for a single student.",
+            "default": "10"
+          },
+          "min_eligible_percentage": {
+            "type": "string",
+            "description": "Minimum subject percentage eligible for borderline grace (e.g. 40%).",
+            "default": "40"
+          }
+        }
+      },
       "GradeBand": {
         "type": "object",
         "required": ["code", "label", "minimum_score"],
@@ -14941,6 +15191,119 @@
         "properties": {
           "code": { "type": "string" },
           "factor_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "MobileCheckoutRequest": {
+        "type": "object",
+        "required": ["student_id", "fee_id", "method"],
+        "properties": {
+          "cancel_url": { "type": "string", "nullable": true },
+          "fee_id": { "type": "string", "format": "uuid" },
+          "method": { "type": "string" },
+          "student_id": { "type": "string", "format": "uuid" },
+          "success_url": { "type": "string", "nullable": true }
+        }
+      },
+      "MobilePaymentMethodDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider_id",
+          "display_name",
+          "supports_checkout_link"
+        ],
+        "properties": {
+          "display_name": { "type": "string" },
+          "display_name_ar": { "type": "string", "nullable": true },
+          "id": { "type": "string" },
+          "provider_id": { "type": "string" },
+          "supports_checkout_link": { "type": "boolean" }
+        }
+      },
+      "MobileStudentFeeItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "org_id",
+          "period_id",
+          "student_id",
+          "fee_template_id",
+          "original_amount",
+          "discount_amount",
+          "subtotal_amount",
+          "tax_rate",
+          "tax_amount",
+          "net_amount",
+          "paid_amount",
+          "balance_due",
+          "status",
+          "due_date",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "balance_due": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "discount_amount": { "type": "string" },
+          "due_date": { "type": "string", "format": "date" },
+          "enrollment_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "fee_category": { "type": "string", "nullable": true },
+          "fee_template_id": { "type": "string", "format": "uuid" },
+          "fee_template_name": { "type": "string", "nullable": true },
+          "fee_template_name_ar": { "type": "string", "nullable": true },
+          "id": { "type": "string", "format": "uuid" },
+          "net_amount": { "type": "string" },
+          "org_id": { "type": "string", "format": "uuid" },
+          "original_amount": { "type": "string" },
+          "paid_amount": { "type": "string" },
+          "period_id": { "type": "string", "format": "uuid" },
+          "status": { "type": "string" },
+          "student_id": { "type": "string", "format": "uuid" },
+          "subtotal_amount": { "type": "string" },
+          "tax_amount": { "type": "string" },
+          "tax_rate": { "type": "string" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "MobileStudentPaymentDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "amount",
+          "currency_code",
+          "method",
+          "status",
+          "paid_at"
+        ],
+        "properties": {
+          "amount": { "type": "string" },
+          "currency_code": { "type": "string" },
+          "fee_id": { "type": "string", "format": "uuid", "nullable": true },
+          "id": { "type": "string", "format": "uuid" },
+          "method": { "type": "string" },
+          "paid_at": { "type": "string", "format": "date-time" },
+          "payer_name": { "type": "string", "nullable": true },
+          "receipt_number": { "type": "string", "nullable": true },
+          "reference": { "type": "string", "nullable": true },
+          "status": { "type": "string" }
+        }
+      },
+      "MobileStudentStatementDto": {
+        "type": "object",
+        "required": ["fees", "payments"],
+        "properties": {
+          "fees": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MobileStudentFeeItemDto" }
+          },
+          "payments": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MobileStudentPaymentDto" }
+          }
         }
       },
       "MulverseConnectionDto": {
@@ -16672,6 +17035,29 @@
           "required": { "type": "boolean" }
         }
       },
+      "ResitPolicy": {
+        "type": "object",
+        "description": "Policy for second-round / October resit exams and university course carryover.",
+        "properties": {
+          "allow_carryover": {
+            "type": "boolean",
+            "description": "Whether students failing within `max_carryover_subjects` promote while carrying failed courses.",
+            "default": false
+          },
+          "max_carryover_subjects": {
+            "type": "integer",
+            "description": "Maximum number of failed subjects that can be carried over to the next level.",
+            "default": 0,
+            "minimum": 0
+          },
+          "score_cap_percentage": {
+            "type": "string",
+            "description": "Optional percentage cap applied to passing resit scores (e.g. 50 or 60; None = uncapped).",
+            "default": null,
+            "nullable": true
+          }
+        }
+      },
       "ResolveOverrideRequest": {
         "type": "object",
         "properties": { "notes": { "type": "string", "nullable": true } }
@@ -17837,6 +18223,19 @@
           }
         }
       },
+      "StudyMode": {
+        "type": "string",
+        "enum": [
+          "regular",
+          "homeschooled",
+          "auditor",
+          "visiting",
+          "distance_learning",
+          "part_time",
+          "exchange",
+          "special_needs"
+        ]
+      },
       "SubjectDto": {
         "type": "object",
         "required": [
@@ -18079,6 +18478,11 @@
           "version": { "type": "integer", "format": "int32" }
         }
       },
+      "TermAggregationStrategy": {
+        "type": "string",
+        "description": "Strategy controlling how a term aggregates coursework and exam grades.",
+        "enum": ["sub_periods_average", "direct_components", "hybrid"]
+      },
       "TermWeightConfig": {
         "type": "object",
         "description": "Weight configuration for a single term in annual aggregation.",
@@ -18149,6 +18553,41 @@
           "slot_index": { "type": "integer", "format": "int32" },
           "start_time": { "type": "string" },
           "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "TimetableRulesSettings": {
+        "type": "object",
+        "description": "Persisted organization-level timetable solver rules, quality preferences,\nemployment-type quotas, and per-teacher constraints.",
+        "properties": {
+          "employment_type_rules": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/EmploymentTypeRuleDto" },
+            "default": []
+          },
+          "exam_solver_preferences": {
+            "allOf": [
+              { "$ref": "#/components/schemas/ExamSolverPreferencesDto" }
+            ],
+            "default": null,
+            "nullable": true
+          },
+          "solver_preferences": {
+            "allOf": [{ "$ref": "#/components/schemas/SolverPreferencesDto" }],
+            "default": null,
+            "nullable": true
+          },
+          "teacher_constraints": {
+            "type": "object",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TeacherConstraintDto"
+            }
+          },
+          "unavailable_slots": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/TeacherUnavailableDto" },
+            "default": []
+          }
         }
       },
       "ToggleIntegrationRequest": {
@@ -18486,6 +18925,28 @@
           },
           "unit_type": { "type": "string", "nullable": true }
         }
+      },
+      "UpdatePaymentRequest": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["reference", "reason", "operation"],
+            "properties": {
+              "operation": { "type": "string", "enum": ["reference"] },
+              "reason": { "type": "string" },
+              "reference": { "type": "string" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["reason", "operation"],
+            "properties": {
+              "operation": { "type": "string", "enum": ["reverse"] },
+              "reason": { "type": "string" }
+            }
+          }
+        ],
+        "discriminator": { "propertyName": "operation" }
       },
       "UpdatePeriodRequest": {
         "type": "object",
@@ -19040,6 +19501,19 @@
         "properties": {
           "node": { "$ref": "#/components/schemas/AstNode" },
           "weight": { "type": "string" }
+        }
+      },
+      "WorkflowApprovalSettings": {
+        "type": "object",
+        "properties": {
+          "policies": {
+            "type": "object",
+            "description": "Per-override-type approval chain rules (keyed by override_type string,\ne.g. \"admission_approval\", \"grade_change\", \"capacity_override\").\nMissing or empty entries fall back to the built-in system policy.",
+            "default": {},
+            "additionalProperties": {
+              "$ref": "#/components/schemas/WorkflowApprovalPolicyRule"
+            }
+          }
         }
       }
     }

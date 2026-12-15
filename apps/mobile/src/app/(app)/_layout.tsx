@@ -5,8 +5,12 @@
  * Enforces session requirement and mounts primary App Stack.
  */
 
+import { useEffect, useState } from "react";
 import { MfaEnrollment } from "@/components/auth/mfa-enrollment";
-import { useI18n } from "@/lib/i18n";
+import { SupportDrawer } from "@/components/support-drawer";
+import { useCurrentOrgQuery } from "@/hooks/use-api-queries";
+import { useShakeToReport } from "@/hooks/use-shake-to-report";
+import { setFormattingConfig, useI18n } from "@/lib/i18n";
 import { Redirect, Stack } from "expo-router";
 import { View } from "react-native";
 import { LoadingIndicator } from "@/components/ui/loading-indicator";
@@ -14,11 +18,23 @@ import { useAuth } from "@/lib/api";
 import { useEffectiveContext } from "@/providers/effective-context";
 import { useNotificationsStream } from "@/hooks/use-notifications-stream";
 import { MobileReauthModal } from "@/components/auth/reauth-modal";
+import { FloatingTabBar } from "@/components/floating-tab-bar";
 
 export default function AppProtectedLayout() {
   const { isArabic } = useI18n();
   const { isAuthenticated, isInitializing, requiresMfaEnrollment } = useAuth();
   const { isReady: isContextReady } = useEffectiveContext();
+  const orgQuery = useCurrentOrgQuery(isAuthenticated);
+  const [shakeSupportVisible, setShakeSupportVisible] = useState(false);
+
+  useShakeToReport(
+    () => setShakeSupportVisible(true),
+    isAuthenticated && isContextReady && !requiresMfaEnrollment,
+  );
+
+  useEffect(() => {
+    setFormattingConfig(orgQuery.data ?? null);
+  }, [orgQuery.data]);
 
   useNotificationsStream();
 
@@ -57,12 +73,24 @@ export default function AppProtectedLayout() {
         <Stack.Screen name="student/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="class/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="profile" options={{ headerShown: false }} />
-        <Stack.Screen name="approvals" options={{ headerShown: false }} />
-        <Stack.Screen name="ai-chat" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="ai-chat"
+          options={{
+            headerShown: false,
+            presentation: "transparentModal",
+            animation: "fade",
+          }}
+        />
         <Stack.Screen name="learning" options={{ headerShown: false }} />
         <Stack.Screen name="webviewer" options={{ headerShown: false }} />
       </Stack>
       <MobileReauthModal />
+      <FloatingTabBar scope="stack" />
+      <SupportDrawer
+        visible={shakeSupportVisible}
+        onClose={() => setShakeSupportVisible(false)}
+        triggeredByShake
+      />
     </>
   );
 }

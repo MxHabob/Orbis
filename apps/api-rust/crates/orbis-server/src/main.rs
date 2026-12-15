@@ -1,9 +1,10 @@
 use axum::serve;
+use axum_server::tls_rustls::RustlsConfig;
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 use orbis_server::app_router;
 use orbis_server::state::AppState;
 use sea_orm::{ConnectOptions, Database};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -28,6 +29,7 @@ fn start_lan_discovery(
     bind_host: &str,
     port: u16,
     organization: Option<&orbis_domain::entities::organization::Organization>,
+    tls: Option<&orbis_infra::config::TlsConfig>,
 ) -> Option<ServiceDaemon> {
     if bind_host.eq_ignore_ascii_case("localhost")
         || bind_host
@@ -54,7 +56,16 @@ fn start_lan_discovery(
     let service_name = format!("Orbis-{machine_label}");
     let host_name = format!("orbis-{machine_label}.local.");
 
-    let mut properties = vec![("app", "orbis".to_string())];
+    let mut properties = vec![
+        ("app", "orbis".to_string()),
+        (
+            "scheme",
+            if tls.is_some() { "https" } else { "http" }.to_string(),
+        ),
+    ];
+    if let Some(fp) = tls.and_then(|t| t.fingerprint.as_deref()) {
+        properties.push(("cert_fingerprint", fp.to_string()));
+    }
     if let Some(organization) = organization {
         properties.push(("organization_id", organization.id.to_string()));
         properties.push(("name", organization.name.clone()));
@@ -298,14 +309,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let port = std::env::var("PORT").unwrap_or_else(|_| "3000".to_string());
     let port_number = port.parse::<u16>()?;
     let addr = format!("{}:{}", bind_host, port);
-    let listener = TcpListener::bind(&addr).await?;
-    println!("Server running on http://{}", addr);
+    let tls_config = orbis_infra::config::resolve_tls_config();
 
     // Build Axum Router
     let app = app_router(state);
-    let mdns_daemon = start_lan_discovery(&bind_host, port_number, organization.as_ref());
+    let mdns_daemon = start_lan_discovery(
+        &bind_host,
+        port_number,
+        organization.as_ref(),
+        tls_config.as_ref(),
+    );
 
-    let serve_result = serve(listener, app).await;
+    let serve_result = if let Some(tls) = tls_config {
+        let socket_addr: SocketAddr = addr.parse()?;
+        let rustls_config = RustlsConfig::from_pem_file(&tls.cert_path, &tls.key_path).await?;
+        println!("Server running on https://{}", addr);
+        axum_server::bind_rustls(socket_addr, rustls_config)
+            .serve(app.into_make_service())
+            .await
+    } else {
+        let listener = TcpListener::bind(&addr).await?;
+        println!("Server running on http://{}", addr);
+        serve(listener, app).await
+    };
     if let Some(daemon) = mdns_daemon {
         if let Err(error) = daemon.shutdown() {
             tracing::warn!(%error, "Could not stop the Orbis LAN discovery service cleanly.");

@@ -7,45 +7,45 @@ import {
   type TemplateNode,
 } from "@docforge/core";
 import { useQueries } from "@tanstack/react-query";
-import { memo, type ReactNode, useMemo } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { Image } from "expo-image";
+import { Fragment, memo, type ReactNode, useMemo } from "react";
+import { Text as NativeText, useWindowDimensions, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
-import Svg, {
-  Ellipse,
-  G,
-  Line,
-  Rect,
-  Image as SvgImage,
-  Text as SvgText,
-} from "react-native-svg";
+import Svg, { Ellipse, Line, Rect, Text as SvgText } from "react-native-svg";
+import { Text } from "@/components/ui/text";
+import { useTheme } from "@/hooks/use-theme";
 import { api } from "@/lib/api/client";
 import { queryKeys } from "@/lib/api/query-keys";
 import type { OrgDto, StudentDto, TemplateDto } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n";
-import { Text } from "@/components/ui/text";
 
 type TemplateContext = Record<string, unknown>;
 
-type QrOverlay = {
-  id: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  value: string;
-  color: string;
-  backgroundColor: string;
-  errorCorrection: "L" | "M" | "Q" | "H";
-  quietZone: number;
-  logoUrl?: string;
-};
-
 function interpolate(value: string, context: TemplateContext): string {
-  if (value.startsWith("$") && !value.includes("{{")) {
-    const resolved = resolvePath(context, value.slice(1));
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("$") && !trimmed.includes("{{")) {
+    const resolved = resolvePath(context, trimmed.slice(1));
     return resolved == null ? "" : String(resolved);
   }
-  return evaluateExpression(value, context);
+  const evaluated = evaluateExpression(value, context);
+  // Clean up unresolved `default:$...` expressions if the fallback variable was empty
+  return evaluated.replace(/\$org\.\w+/g, "").trim();
+}
+
+function resolveColor(
+  raw: unknown,
+  context: TemplateContext,
+  fallback: string,
+): string {
+  if (raw == null || raw === "") return fallback;
+  const str = String(raw);
+  const resolved =
+    str.includes("{{") || str.startsWith("$") ? interpolate(str, context) : str;
+  if (!resolved || resolved.includes("{{") || resolved.startsWith("$")) {
+    return fallback;
+  }
+  return resolved;
 }
 
 function getProps(node: TemplateNode): Record<string, unknown> {
@@ -112,13 +112,29 @@ function sortNodesForRender(nodes: TemplateNode[]): TemplateNode[] {
   });
 }
 
+function resolveTextAlign(
+  props: Record<string, unknown>,
+  context: TemplateContext,
+): "left" | "center" | "right" {
+  if (props.textAlign === "center") return "center";
+  if (props.textAlign === "right") return "right";
+  if (props.textAlign === "left") return "left";
+  const isRtl =
+    props.direction !== undefined
+      ? props.direction === "rtl"
+      : context.locale === "ar";
+  if (props.textAlign === "end") return isRtl ? "left" : "right";
+  if (props.textAlign === "start") return isRtl ? "right" : "left";
+  return isRtl ? "right" : "left";
+}
+
 function renderNode(
   node: TemplateNode,
   document: TemplateDocument,
   context: TemplateContext,
   pageWidth: number,
   pageHeight: number,
-  qrOverlays: QrOverlay[],
+  cardWidth: number,
   assets: Record<string, string>,
   parentX = 0,
   parentY = 0,
@@ -132,33 +148,46 @@ function renderNode(
   const { x, y, width, height } = getPosition(node, pageWidth, pageHeight);
   const positionX = parentX + x;
   const positionY = parentY + y;
+  const scale = cardWidth / pageWidth; // px per mm
   const opacity = node.opacity ?? 1;
   const rotation = node.rotation ?? Number(props.rotation) ?? 0;
-  const transform = rotation
-    ? `rotate(${rotation} ${width / 2} ${height / 2})`
-    : undefined;
 
-  if (node.type === "QRCode") {
-    const value = interpolate(String(props.data ?? ""), context);
-    if (value) {
-      qrOverlays.push({
-        id: node.id,
-        x: positionX,
-        y: positionY,
-        width,
-        height,
-        value,
-        color: String(props.color ?? "#000000"),
-        backgroundColor: String(props.backgroundColor ?? "#ffffff"),
-        errorCorrection:
-          (props.errorCorrection as QrOverlay["errorCorrection"]) ?? "M",
-        quietZone: Number(props.quietZone ?? 1),
-        logoUrl: props.logoAssetRef
-          ? assets[String(props.logoAssetRef)]
-          : undefined,
-      });
-    }
-    return null;
+  const boxStyle = {
+    position: "absolute" as const,
+    left: positionX * scale,
+    top: positionY * scale,
+    width: width * scale,
+    height: height * scale,
+    opacity,
+    transform: rotation ? [{ rotate: `${rotation}deg` }] : undefined,
+  };
+
+  if (node.type === "ComponentRef") {
+    const refId = String(props.componentId ?? props.componentRef ?? "");
+    const componentsMap = (
+      document as unknown as {
+        components?: Record<string, { children?: TemplateNode[] }>;
+      }
+    ).components;
+    const compChildren = refId ? componentsMap?.[refId]?.children : undefined;
+    if (!Array.isArray(compChildren)) return null;
+    return (
+      <View key={node.id} pointerEvents="none" style={boxStyle}>
+        {sortNodesForRender(compChildren).map((child) =>
+          renderNode(
+            child,
+            document,
+            context,
+            pageWidth,
+            pageHeight,
+            cardWidth,
+            assets,
+            0,
+            0,
+          ),
+        )}
+      </View>
+    );
   }
 
   if (node.type === "Conditional") {
@@ -167,7 +196,7 @@ function renderNode(
       ? node.children
       : (node.elseChildren ?? []);
     return (
-      <G key={node.id} transform={transform} opacity={opacity}>
+      <Fragment key={node.id}>
         {sortNodesForRender(branches).map((child) =>
           renderNode(
             child,
@@ -175,13 +204,13 @@ function renderNode(
             context,
             pageWidth,
             pageHeight,
-            qrOverlays,
+            cardWidth,
             assets,
             positionX,
             positionY,
           ),
         )}
-      </G>
+      </Fragment>
     );
   }
 
@@ -215,20 +244,29 @@ function renderNode(
               });
           })()
         : node.children.map((child) => ({ node: child, context }));
+
+    const bg = props.backgroundColor
+      ? resolveColor(props.backgroundColor, context, "transparent")
+      : "transparent";
+    const borderCol = props.borderColor
+      ? resolveColor(props.borderColor, context, "transparent")
+      : "transparent";
+
     return (
-      <G key={node.id} transform={transform} opacity={opacity}>
-        {node.type === "Frame" && props.backgroundColor ? (
-          <Rect
-            x={positionX}
-            y={positionY}
-            width={width}
-            height={height}
-            fill={String(props.backgroundColor)}
-            stroke={String(props.borderColor ?? "none")}
-            strokeWidth={Number(props.borderWidth ?? 0)}
-            rx={Number(props.borderRadius ?? 0)}
-          />
-        ) : null}
+      <View
+        key={node.id}
+        pointerEvents="none"
+        style={[
+          boxStyle,
+          node.type === "Frame" && {
+            backgroundColor: bg,
+            borderColor: borderCol,
+            borderWidth: Number(props.borderWidth ?? 0) * scale,
+            borderRadius: Number(props.borderRadius ?? 0) * scale,
+            overflow: "hidden",
+          },
+        ]}
+      >
         {children.map(({ node: child, context: childContext }) =>
           renderNode(
             child,
@@ -236,150 +274,366 @@ function renderNode(
             childContext,
             pageWidth,
             pageHeight,
-            qrOverlays,
+            cardWidth,
             assets,
-            positionX,
-            positionY,
+            0,
+            0,
           ),
         )}
-      </G>
+      </View>
     );
   }
 
-  return (
-    <G
-      key={node.id}
-      transform={`translate(${positionX} ${positionY})${transform ? ` ${transform}` : ""}`}
-      opacity={opacity}
-    >
-      {node.type === "Shape" ? (
-        props.shapeType === "circle" ||
-        props.shape === "circle" ||
-        props.shapeType === "ellipse" ? (
-          <Ellipse
-            cx={width / 2}
-            cy={height / 2}
-            rx={width / 2}
-            ry={height / 2}
-            fill={String(props.fill ?? props.fillColor ?? "transparent")}
-            stroke={String(props.stroke ?? props.strokeColor ?? "none")}
-            strokeWidth={Number(props.strokeWidth ?? 0)}
-          />
-        ) : props.shapeType === "line" ? (
-          <Line
-            x1={0}
-            y1={height / 2}
-            x2={width}
-            y2={height / 2}
-            stroke={String(props.stroke ?? props.strokeColor ?? "#000000")}
-            strokeWidth={Number(props.strokeWidth ?? 1)}
-          />
-        ) : (
-          <Rect
-            width={width}
-            height={height}
-            rx={Number(props.borderRadius ?? 0)}
-            fill={String(props.fill ?? props.fillColor ?? "transparent")}
-            stroke={String(props.stroke ?? props.strokeColor ?? "none")}
-            strokeWidth={Number(props.strokeWidth ?? 0)}
-          />
-        )
-      ) : null}
-      {node.type === "Text" ? (
-        <>
-          {props.backgroundColor ? (
-            <Rect
-              width={width}
-              height={height}
-              fill={String(props.backgroundColor)}
-              rx={Number(props.borderRadius ?? 0)}
-            />
-          ) : null}
-          <SvgText
-            x={
-              textAnchor(props, context) === "middle"
-                ? width / 2
-                : textAnchor(props, context) === "end"
-                  ? width
-                  : 0
-            }
-            y={Math.min(height, Number(props.fontSize ?? 12) * 0.36)}
-            fill={String(props.color ?? "#111827")}
-            fontFamily={String(props.fontFamily ?? "Rubik")}
-            fontSize={Number(props.fontSize ?? 12) * 0.3528}
-            fontWeight={String(props.fontWeight ?? "normal")}
-            fontStyle={props.fontStyle === "italic" ? "italic" : "normal"}
-            textAnchor={textAnchor(props, context)}
-            textDecoration={
-              props.textDecoration === "underline" ||
-              props.textDecoration === "line-through"
-                ? props.textDecoration
-                : "none"
-            }
-          >
-            {(() => {
-              const rawText = interpolate(String(props.content ?? ""), context);
-              if (props.textTransform === "uppercase") {
-                return rawText.toUpperCase();
-              }
-              if (props.textTransform === "lowercase") {
-                return rawText.toLowerCase();
-              }
-              return rawText;
-            })()}
-          </SvgText>
-        </>
-      ) : null}
-      {node.type === "Image"
-        ? (() => {
-            const resolvedUri =
-              (typeof props.assetRef === "string"
-                ? assets[props.assetRef]
-                : undefined) ||
-              interpolate(String(props.expression ?? props.src ?? ""), context);
-            if (!resolvedUri) return null;
-            return (
-              <SvgImage
-                x={0}
-                y={0}
-                width={width}
-                height={height}
-                href={{ uri: resolvedUri }}
-                preserveAspectRatio={
-                  props.fit === "cover"
-                    ? "xMidYMid slice"
-                    : props.fit === "fill"
-                      ? "none"
-                      : "xMidYMid meet"
-                }
-              />
-            );
-          })()
-        : null}
-      {node.type === "Separator" ? (
-        <Line
-          x1={0}
-          y1={props.direction === "vertical" ? 0 : height / 2}
-          x2={props.direction === "vertical" ? width / 2 : width}
-          y2={props.direction === "vertical" ? height : height / 2}
-          stroke={String(props.color ?? "#d1d5db")}
-          strokeWidth={Number(props.thickness ?? 0.5)}
+  if (node.type === "QRCode") {
+    const value = interpolate(String(props.data ?? ""), context);
+    if (!value) return null;
+    const qrSize = Math.max(1, Math.round(Math.min(width, height) * scale));
+    return (
+      <View
+        key={node.id}
+        pointerEvents="none"
+        style={[boxStyle, { alignItems: "center", justifyContent: "center" }]}
+      >
+        <QRCode
+          value={value}
+          size={qrSize}
+          color={resolveColor(props.color, context, "#000000")}
+          backgroundColor={resolveColor(
+            props.backgroundColor,
+            context,
+            "#ffffff",
+          )}
+          ecl={
+            (props.errorCorrection as "L" | "M" | "Q" | "H" | undefined) ?? "M"
+          }
+          quietZone={Number(props.quietZone ?? 1)}
+          logo={
+            props.logoAssetRef && assets[String(props.logoAssetRef)]
+              ? { uri: assets[String(props.logoAssetRef)] }
+              : undefined
+          }
         />
-      ) : null}
-      {node.type === "Watermark" && props.watermarkType === "text" ? (
-        <SvgText
-          x={width / 2}
-          y={height / 2}
-          fill={String(props.color ?? "#94a3b8")}
-          fillOpacity={Number(props.opacity ?? 0.15)}
-          fontSize={Number(props.fontSize ?? 12) * 0.3528}
-          textAnchor="middle"
+      </View>
+    );
+  }
+
+  if (node.type === "Shape") {
+    const fill = resolveColor(
+      props.fill ?? props.fillColor,
+      context,
+      "transparent",
+    );
+    const stroke = resolveColor(
+      props.stroke ?? props.strokeColor,
+      context,
+      "transparent",
+    );
+    const strokeWidth = Number(props.strokeWidth ?? 0) * scale;
+    const shapeType = props.shapeType ?? props.shape;
+
+    if (shapeType === "circle" || shapeType === "ellipse") {
+      return (
+        <View key={node.id} pointerEvents="none" style={boxStyle}>
+          <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
+            <Ellipse
+              cx={width / 2}
+              cy={height / 2}
+              rx={width / 2}
+              ry={height / 2}
+              fill={fill}
+              stroke={stroke}
+              strokeWidth={Number(props.strokeWidth ?? 0)}
+            />
+          </Svg>
+        </View>
+      );
+    }
+
+    if (shapeType === "line") {
+      return (
+        <View key={node.id} pointerEvents="none" style={boxStyle}>
+          <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
+            <Line
+              x1={0}
+              y1={height / 2}
+              x2={width}
+              y2={height / 2}
+              stroke={stroke === "transparent" ? "#000000" : stroke}
+              strokeWidth={Number(props.strokeWidth ?? 1)}
+            />
+          </Svg>
+        </View>
+      );
+    }
+
+    return (
+      <View
+        key={node.id}
+        pointerEvents="none"
+        style={[
+          boxStyle,
+          {
+            backgroundColor: fill,
+            borderColor: stroke,
+            borderWidth: strokeWidth,
+            borderRadius: Number(props.borderRadius ?? 0) * scale,
+          },
+        ]}
+      />
+    );
+  }
+
+  if (node.type === "Image") {
+    const resolvedUri =
+      (typeof props.assetRef === "string"
+        ? assets[props.assetRef]
+        : undefined) ||
+      interpolate(String(props.expression ?? props.src ?? ""), context);
+    if (!resolvedUri) return null;
+    const radius =
+      Number(
+        props.borderRadius ??
+          (props.rounded === "full" || props.shape === "circle"
+            ? Math.min(width, height) / 2
+            : 0),
+      ) * scale;
+    return (
+      <View
+        key={node.id}
+        pointerEvents="none"
+        style={[
+          boxStyle,
+          {
+            borderRadius: radius,
+            overflow: "hidden",
+          },
+        ]}
+      >
+        <Image
+          source={{ uri: resolvedUri }}
+          contentFit={
+            props.fit === "cover"
+              ? "cover"
+              : props.fit === "fill"
+                ? "fill"
+                : "contain"
+          }
+          style={{ width: "100%", height: "100%" }}
+        />
+      </View>
+    );
+  }
+
+  if (node.type === "Text") {
+    const rawText = interpolate(String(props.content ?? ""), context);
+    const displayText =
+      props.textTransform === "uppercase"
+        ? rawText.toUpperCase()
+        : props.textTransform === "lowercase"
+          ? rawText.toLowerCase()
+          : rawText;
+    const fontSizePt = Number(props.fontSize ?? 12);
+    const fontSizePx = Math.max(7, fontSizePt * 0.3528 * scale);
+    const lineHeightMultiplier = Number(props.lineHeight ?? 1.25);
+    const textAlign = resolveTextAlign(props, context);
+    const bgColor = props.backgroundColor
+      ? resolveColor(props.backgroundColor, context, "transparent")
+      : undefined;
+
+    const textDirection = (
+      props.direction !== undefined
+        ? props.direction === "rtl"
+        : context.locale === "ar"
+    )
+      ? "rtl"
+      : "ltr";
+    return (
+      <View
+        key={node.id}
+        pointerEvents="none"
+        style={[
+          boxStyle,
+          {
+            justifyContent: "center",
+            backgroundColor: bgColor,
+            borderRadius: Number(props.borderRadius ?? 0) * scale,
+            direction: textDirection,
+          },
+        ]}
+      >
+        <NativeText
+          style={{
+            width: "100%",
+            color: resolveColor(props.color, context, "#111827"),
+            fontSize: fontSizePx,
+            lineHeight: fontSizePx * lineHeightMultiplier,
+            fontWeight:
+              props.fontWeight === "bold" || Number(props.fontWeight) >= 700
+                ? "700"
+                : props.fontWeight === "semibold" ||
+                    Number(props.fontWeight) >= 600
+                  ? "600"
+                  : "400",
+            fontStyle: props.fontStyle === "italic" ? "italic" : "normal",
+            textAlign,
+            writingDirection: textDirection,
+            textDecorationLine:
+              props.textDecoration === "underline"
+                ? "underline"
+                : props.textDecoration === "line-through"
+                  ? "line-through"
+                  : "none",
+          }}
         >
-          {interpolate(String(props.text ?? ""), context)}
-        </SvgText>
-      ) : null}
-    </G>
-  );
+          {displayText}
+        </NativeText>
+      </View>
+    );
+  }
+
+  if (node.type === "Separator") {
+    const color = resolveColor(props.color, context, "#d1d5db");
+    const thickness = Math.max(1, Number(props.thickness ?? 0.5) * scale);
+    const isVertical = props.direction === "vertical";
+    return (
+      <View
+        key={node.id}
+        pointerEvents="none"
+        style={[
+          boxStyle,
+          {
+            justifyContent: "center",
+            alignItems: "center",
+          },
+        ]}
+      >
+        <View
+          style={{
+            backgroundColor: color,
+            width: isVertical ? thickness : "100%",
+            height: isVertical ? "100%" : thickness,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (node.type === "Barcode") {
+    const rawCode = interpolate(
+      String(props.data ?? props.value ?? ""),
+      context,
+    );
+    if (!rawCode) return null;
+    const barColor = resolveColor(props.color, context, "#000000");
+    const showLabel = props.showText !== false && props.showValue !== false;
+    const labelHeight = showLabel ? Math.min(height * 0.28, 3.5) : 0;
+    const barsHeight = Math.max(2, height - labelHeight);
+    const modules: number[] = [];
+    for (let i = 0; i < rawCode.length; i++) {
+      const code = rawCode.charCodeAt(i);
+      modules.push(
+        ((code >> 4) & 3) + 1,
+        ((code >> 2) & 3) + 1,
+        (code & 3) + 1,
+      );
+    }
+    const totalUnits = modules.reduce((sum, u) => sum + u, 0) || 1;
+    const unitW = width / totalUnits;
+    let cursorX = 0;
+    const bars: ReactNode[] = [];
+    modules.forEach((units, idx) => {
+      const w = units * unitW;
+      if (idx % 2 === 0) {
+        bars.push(
+          <Rect
+            key={`b-${idx}`}
+            x={cursorX}
+            y={0}
+            width={w}
+            height={barsHeight}
+            fill={barColor}
+          />,
+        );
+      }
+      cursorX += w;
+    });
+
+    return (
+      <View key={node.id} pointerEvents="none" style={boxStyle}>
+        <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
+          {bars}
+          {showLabel ? (
+            <SvgText
+              x={width / 2}
+              y={height - 0.5}
+              fill={barColor}
+              fontSize={Math.max(2, labelHeight * 0.78)}
+              textAnchor="middle"
+            >
+              {rawCode}
+            </SvgText>
+          ) : null}
+        </Svg>
+      </View>
+    );
+  }
+
+  if (node.type === "Watermark") {
+    const wmOpacity = Number(props.opacity ?? 0.15);
+    if (props.watermarkType === "image") {
+      const resolvedUri =
+        (typeof props.assetRef === "string"
+          ? assets[props.assetRef]
+          : undefined) ||
+        interpolate(String(props.expression ?? props.src ?? ""), context);
+      if (!resolvedUri) return null;
+      return (
+        <View
+          key={node.id}
+          pointerEvents="none"
+          style={[boxStyle, { opacity: wmOpacity }]}
+        >
+          <Image
+            source={{ uri: resolvedUri }}
+            contentFit="contain"
+            style={{ width: "100%", height: "100%" }}
+          />
+        </View>
+      );
+    }
+
+    const text = interpolate(String(props.text ?? ""), context);
+    if (!text) return null;
+    return (
+      <View
+        key={node.id}
+        pointerEvents="none"
+        style={[
+          boxStyle,
+          {
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: wmOpacity,
+          },
+        ]}
+      >
+        <Text
+          style={{
+            color: resolveColor(props.color, context, "#94a3b8"),
+            fontSize: Math.max(
+              8,
+              Number(props.fontSize ?? 12) * 0.3528 * scale,
+            ),
+            textAlign: "center",
+          }}
+        >
+          {text}
+        </Text>
+      </View>
+    );
+  }
+
+  return null;
 }
 
 function getPageDimensions(template: TemplateDto, document: TemplateDocument) {
@@ -404,34 +658,36 @@ function getPageDimensions(template: TemplateDto, document: TemplateDocument) {
   return { width, height };
 }
 
-function collectUnsupportedNodes(nodes: TemplateNode[]): number {
-  return nodes.reduce((count, node) => {
-    const unsupported =
-      node.type === "Barcode" ||
-      node.type === "Table" ||
-      (node.type === "Watermark" &&
-        "props" in node &&
-        node.props.watermarkType === "image") ||
-      node.type === "ComponentRef";
-    const children = "children" in node ? node.children : [];
-    return count + Number(unsupported) + collectUnsupportedNodes(children);
-  }, 0);
+export interface DigitalIdEmployeeProfile {
+  id?: string;
+  name: string;
+  name_ar?: string | null;
+  code?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  job_title?: string | null;
+  department?: string | null;
+  avatar_url?: string | null;
+  photo_url?: string | null;
 }
 
 export const DigitalIdTemplate = memo(function DigitalIdTemplate({
   template,
   document,
   student,
+  employee,
   organization,
   isArabic,
 }: {
   template: TemplateDto;
   document: TemplateDocument;
-  student: StudentDto;
+  student?: StudentDto;
+  employee?: DigitalIdEmployeeProfile;
   organization?: OrgDto | null;
   isArabic: boolean;
 }) {
   const { t } = useI18n();
+  const theme = useTheme();
   const { width: windowWidth } = useWindowDimensions();
   const dimensions = getPageDimensions(template, document);
   const cardWidth = Math.min(windowWidth - 40, 420);
@@ -439,6 +695,7 @@ export const DigitalIdTemplate = memo(function DigitalIdTemplate({
   const localizedOrganizationName = isArabic
     ? organization?.name_ar || organization?.name
     : organization?.name || organization?.name_ar;
+
   const referencedAssets = useMemo(
     () =>
       Object.entries(document.assets ?? {})
@@ -483,26 +740,63 @@ export const DigitalIdTemplate = memo(function DigitalIdTemplate({
     });
     return assets;
   }, [assetQueries, referencedAssets]);
+
   const context = useMemo<TemplateContext>(() => {
+    const orgRecord = (organization ?? {}) as Record<string, unknown>;
     const org = {
-      ...(organization ?? {}),
+      ...orgRecord,
       name: localizedOrganizationName ?? "",
       name_ar: organization?.name_ar ?? localizedOrganizationName ?? "",
       name_en: organization?.name ?? "",
+      primary_color:
+        (typeof orgRecord.primary_color === "string" &&
+        orgRecord.primary_color.trim()
+          ? orgRecord.primary_color
+          : undefined) ?? theme.primary,
+      logo_url:
+        (typeof orgRecord.logo_url === "string" ? orgRecord.logo_url : "") ??
+        "",
+      phone: (typeof orgRecord.phone === "string" ? orgRecord.phone : "") ?? "",
     };
     const value: TemplateContext = {
-      student: {
-        ...student,
-        name: isArabic
-          ? student.name_ar || student.full_name
-          : student.display_name || student.full_name,
-        name_ar: student.name_ar || student.full_name,
-        avatar: student.avatar_url ?? "",
-        avatarUrl: student.avatar_url ?? "",
-        studentNumber: student.student_number ?? "",
-        nationalId: student.national_id ?? "",
-      },
+      ...(student
+        ? {
+            student: {
+              ...student,
+              name: isArabic
+                ? student.name_ar || student.full_name
+                : student.display_name || student.full_name,
+              name_ar: student.name_ar || student.full_name,
+              avatar: student.avatar_url ?? "",
+              avatarUrl: student.avatar_url ?? "",
+              photo_url: student.avatar_url ?? "",
+              studentNumber: student.student_number ?? "",
+              nationalId: student.national_id ?? "",
+            },
+          }
+        : null),
+      ...(employee
+        ? {
+            employee: {
+              ...employee,
+              name: isArabic
+                ? employee.name_ar || employee.name
+                : employee.name,
+              name_ar: employee.name_ar || employee.name,
+              code: employee.code ?? "",
+              job_title: employee.job_title ?? "",
+              jobTitle: employee.job_title ?? "",
+              department: employee.department ?? "",
+              email: employee.email ?? "",
+              phone: employee.phone ?? "",
+              avatar: employee.avatar_url ?? "",
+              avatarUrl: employee.avatar_url ?? "",
+              photo_url: employee.photo_url ?? employee.avatar_url ?? "",
+            },
+          }
+        : null),
       org,
+      $org: org,
       organization: org,
       assets: resolvedAssets,
       locale: isArabic ? "ar" : "en",
@@ -518,18 +812,16 @@ export const DigitalIdTemplate = memo(function DigitalIdTemplate({
     return value;
   }, [
     document.variables,
+    employee,
     isArabic,
     localizedOrganizationName,
     organization,
     resolvedAssets,
     student,
+    theme.primary,
   ]);
+
   const pages = getPages(document);
-  const unsupportedNodeCount = pages.reduce(
-    (count, currentPage) =>
-      count + collectUnsupportedNodes(currentPage.children),
-    0,
-  );
   const assetLoadFailed = assetQueries.some(
     (query: { isError: boolean }) => query.isError,
   );
@@ -537,26 +829,14 @@ export const DigitalIdTemplate = memo(function DigitalIdTemplate({
   return (
     <View className="w-full items-center gap-four">
       {pages.map((page, pageIndex) => {
-        const qrOverlays: QrOverlay[] = [];
-        const svgNodes = sortNodesForRender(page.children).map((node) =>
-          renderNode(
-            node,
-            document,
-            context,
-            dimensions.width,
-            dimensions.height,
-            qrOverlays,
-            resolvedAssets,
-          ),
-        );
         const pageProps =
           "props" in page
             ? (page.props as Record<string, unknown> | undefined)
             : undefined;
-        const backgroundColor = String(
-          pageProps?.backgroundColor ??
-            document.theme?.secondaryColor ??
-            "#ffffff",
+        const backgroundColor = resolveColor(
+          pageProps?.backgroundColor ?? document.theme?.secondaryColor,
+          context,
+          "#ffffff",
         );
 
         return (
@@ -565,73 +845,31 @@ export const DigitalIdTemplate = memo(function DigitalIdTemplate({
             accessibilityLabel={
               isArabic ? template.name_ar || template.name : template.name
             }
-            className="overflow-hidden rounded-xl border border-border bg-card"
+            className="overflow-hidden rounded-xl border border-border"
             style={{
               width: cardWidth,
               height: cardHeight,
               maxWidth: "100%",
+              backgroundColor,
+              direction: "ltr",
             }}
           >
-            <Svg
-              width="100%"
-              height="100%"
-              viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
-              preserveAspectRatio="none"
-            >
-              <Rect
-                width={dimensions.width}
-                height={dimensions.height}
-                fill={backgroundColor}
-              />
-              {svgNodes}
-            </Svg>
-            {qrOverlays.map((qr) => {
-              const qrSize = Math.max(
-                1,
-                Math.round(
-                  cardWidth *
-                    Math.min(
-                      qr.width / dimensions.width,
-                      qr.height / dimensions.height,
-                    ),
-                ),
-              );
-              return (
-                <View
-                  key={qr.id}
-                  pointerEvents="none"
-                  style={{
-                    position: "absolute",
-                    left: `${(qr.x / dimensions.width) * 100}%`,
-                    top: `${(qr.y / dimensions.height) * 100}%`,
-                    width: `${(qr.width / dimensions.width) * 100}%`,
-                    height: `${(qr.height / dimensions.height) * 100}%`,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <QRCode
-                    value={qr.value}
-                    size={qrSize}
-                    color={qr.color}
-                    backgroundColor={qr.backgroundColor}
-                    ecl={qr.errorCorrection}
-                    quietZone={qr.quietZone}
-                    logo={qr.logoUrl ? { uri: qr.logoUrl } : undefined}
-                  />
-                </View>
-              );
-            })}
+            {sortNodesForRender(page.children).map((node) =>
+              renderNode(
+                node,
+                document,
+                context,
+                dimensions.width,
+                dimensions.height,
+                cardWidth,
+                resolvedAssets,
+              ),
+            )}
+
             {pageIndex === 0 && assetLoadFailed ? (
               <View className="absolute inset-x-0 bottom-0 bg-background/90 px-two py-one">
                 <Text className="text-center text-[10px] text-destructive">
                   {t("digital_id_assets_error")}
-                </Text>
-              </View>
-            ) : pageIndex === 0 && unsupportedNodeCount > 0 ? (
-              <View className="absolute inset-x-0 bottom-0 bg-background/90 px-two py-one">
-                <Text className="text-center text-[10px] text-muted-foreground">
-                  {t("digital_id_unsupported_elements")}
                 </Text>
               </View>
             ) : null}
@@ -641,18 +879,3 @@ export const DigitalIdTemplate = memo(function DigitalIdTemplate({
     </View>
   );
 });
-
-function textAnchor(
-  props: Record<string, unknown>,
-  context: TemplateContext,
-): "start" | "middle" | "end" {
-  if (props.textAlign === "center") return "middle";
-  if (props.textAlign === "end" || props.textAlign === "right") return "end";
-  if (
-    (props.textAlign === "start" || props.textAlign === "left") &&
-    (props.direction === "rtl" || context.locale === "ar")
-  ) {
-    return "end";
-  }
-  return "start";
-}

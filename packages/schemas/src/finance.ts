@@ -127,3 +127,32 @@ export type GeneralLedgerAccountInput = z.infer<
 >;
 export type CashAccountInput = z.infer<typeof cashAccountInputSchema>;
 export type EntityAccountInput = z.infer<typeof entityAccountInputSchema>;
+
+export function createMobilePaymentCheckoutSchema(messages: {
+  methodRequired: string;
+  phoneInvalid: string;
+  notesTooLong: string;
+}) {
+  return z.object({
+    method: z.string().trim().min(1, messages.methodRequired),
+    payer_phone: z
+      .string()
+      .trim()
+      .refine(
+        (value) => !value || /^[+\d\s()-]{7,20}$/.test(value),
+        messages.phoneInvalid,
+      )
+      .optional()
+      .default(""),
+    notes: z
+      .string()
+      .trim()
+      .max(200, messages.notesTooLong)
+      .optional()
+      .default(""),
+  });
+}
+
+export type MobilePaymentCheckoutInput = z.infer<
+  ReturnType<typeof createMobilePaymentCheckoutSchema>
+>;

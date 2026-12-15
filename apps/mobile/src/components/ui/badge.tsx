@@ -113,7 +113,7 @@ export const Badge = React.memo<BadgeProps>(
         {children !== undefined ? (
           typeof children === "string" || typeof children === "number" ? (
             <Text
-              className={`text-center ${isSm ? "text-[11px] leading-[14px] font-medium" : "text-xs leading-4 font-semibold"} ${variantClasses.text}`}
+              className={`text-center ${isSm ? "text-xs leading-4 font-medium" : "text-xs leading-4 font-semibold"} ${variantClasses.text}`}
               style={textStyle}
             >
               {children}
@@ -123,7 +123,7 @@ export const Badge = React.memo<BadgeProps>(
           )
         ) : label ? (
           <Text
-            className={`text-center ${isSm ? "text-[11px] leading-[14px] font-medium" : "text-xs leading-4 font-semibold"} ${variantClasses.text}`}
+            className={`text-center ${isSm ? "text-xs leading-4 font-medium" : "text-xs leading-4 font-semibold"} ${variantClasses.text}`}
             style={textStyle}
           >
             {label}

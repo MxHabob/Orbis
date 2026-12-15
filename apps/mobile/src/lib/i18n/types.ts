@@ -20,8 +20,24 @@ export interface I18nContextValue {
   formatCurrency: (
     amount: number | null | undefined,
     currency?: string,
+    options?: {
+      minimumFractionDigits?: number;
+      maximumFractionDigits?: number;
+    },
   ) => string;
-  formatDate: (date: string | Date | null | undefined) => string;
+  formatDate: (
+    date: string | number | Date | null | undefined,
+    type?: "date" | "datetime" | "time" | "relative",
+    options?: Intl.DateTimeFormatOptions,
+  ) => string;
+  formatTime: (timeStr: string | null | undefined) => string;
   formatPercent: (value: number | null | undefined) => string;
-  formatNumber: (value: number | null | undefined) => string;
+  formatNumber: (
+    value: number | null | undefined,
+    options?: Intl.NumberFormatOptions,
+  ) => string;
+  formatDecimal: (
+    value: number | null | undefined,
+    decimals?: number,
+  ) => string;
 }

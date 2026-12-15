@@ -15,6 +15,7 @@ export interface AvatarSvgOptions {
   state?: AvatarState;
   faceColor?: string;
   featureColor?: string;
+  borderColor?: string;
 }
 
 type StaticAvatarHat = Exclude<AvatarHat, "none" | "random">;
@@ -595,6 +596,7 @@ export function getAvatarDrawing({
   state = "idle",
   faceColor = "var(--muted, #f1f5f9)",
   featureColor = "var(--foreground, #18181b)",
+  borderColor,
 }: AvatarSvgOptions = {}): AvatarSvgElement[] {
   const browPath =
     state === "thinking"
@@ -721,7 +723,14 @@ export function getAvatarDrawing({
               : [];
 
   return [
-    circle("head", 100, 120, 58, faceColor),
+    circle(
+      "head",
+      100,
+      120,
+      58,
+      faceColor,
+      borderColor ? { stroke: borderColor, "stroke-width": 2.5 } : {},
+    ),
     path("eyebrows", browPath, {
       fill: "none",
       stroke: featureColor,

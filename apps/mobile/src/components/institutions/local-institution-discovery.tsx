@@ -1,26 +1,26 @@
-import { Refresh } from "@orbis/icons/native";
+import { BuildingOffice, CheckCircle } from "@orbis/icons/native";
+import { Image } from "expo-image";
 import { useIsFocused } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Platform,
   Pressable,
+  ScrollView,
   TurboModuleRegistry,
-  View,
   type TurboModule,
+  useWindowDimensions,
+  View,
 } from "react-native";
 import Zeroconf, { useZeroconf } from "react-native-zeroconf";
-import {
-  InstitutionCard,
-  type InstitutionCardProps,
-} from "@/components/institutions/institution-card";
-import { Card } from "@/components/ui/card";
+import { type InstitutionCardProps } from "@/components/institutions/institution-card";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
+import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/use-theme";
 import {
   createDiscoveredLocalInstitution,
   type DirectoryInstitution,
 } from "@/lib/api/institution-discovery";
 import { useI18n } from "@/lib/i18n";
-import { Text } from "@/components/ui/text";
 
 type LocalNetworkAccess = "granted" | "denied" | "unknown";
 
@@ -31,7 +31,7 @@ export const isLocalDiscoveryAvailable =
   TurboModuleRegistry.get<TurboModule>("Zeroconf") !== null;
 
 interface LocalInstitutionDiscoveryProps {
-  title: string;
+  title?: string;
   connectingId: string | null;
   selectedInstitution: DirectoryInstitution | null;
   onConnect: (institution: DirectoryInstitution) => void;
@@ -39,19 +39,18 @@ interface LocalInstitutionDiscoveryProps {
 }
 
 export function LocalInstitutionDiscovery({
-  title,
   connectingId,
   selectedInstitution,
   onConnect,
-  institutionCardVariant,
 }: LocalInstitutionDiscoveryProps) {
   const isFocused = useIsFocused();
   const theme = useTheme();
-  const { t, isArabic } = useI18n();
+  const { isArabic } = useI18n();
+  const { width } = useWindowDimensions();
+  const cardWidth = Math.max(156, Math.min(210, Math.round(width * 0.45)));
   const [networkAccess, setNetworkAccess] = useState<
     LocalNetworkAccess | "checking" | "unavailable"
   >("checking");
-  const [permissionAttempt, setPermissionAttempt] = useState(0);
 
   useEffect(() => {
     if (!isFocused) return;
@@ -85,14 +84,9 @@ export function LocalInstitutionDiscovery({
       active = false;
       zeroconf?.removeDeviceListeners();
     };
-  }, [isFocused, permissionAttempt]);
+  }, [isFocused]);
 
-  const {
-    services,
-    isScanning,
-    error: scanError,
-    restart,
-  } = useZeroconf({
+  const { services } = useZeroconf({
     type: "orbis-api",
     protocol: "tcp",
     resolveTimeout: 4,
@@ -110,86 +104,82 @@ export function LocalInstitutionDiscovery({
     return [...uniqueInstitutions.values()];
   }, [services]);
 
-  const retryDiscovery = useCallback(() => {
-    if (networkAccess === "granted") {
-      restart();
-      return;
-    }
-    setNetworkAccess("checking");
-    setPermissionAttempt((attempt) => attempt + 1);
-  }, [networkAccess, restart]);
+  if (institutions.length === 0) {
+    return null;
+  }
 
   return (
-    <View className="gap-2">
-      <View className="min-h-11 flex-row items-center justify-between">
-        <Text className="text-start text-xs font-medium tracking-[1px] text-muted-foreground">
-          {title.toLocaleUpperCase(isArabic ? "ar" : "en")}
-        </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("auth_institution_lan_retry")}
-          accessibilityState={{
-            disabled:
-              networkAccess === "checking" ||
-              (isScanning && institutions.length === 0),
-          }}
-          disabled={
-            networkAccess === "checking" ||
-            (isScanning && institutions.length === 0)
-          }
-          onPress={retryDiscovery}
-          hitSlop={8}
-          className="min-h-11 min-w-11 items-center justify-center rounded-full"
-        >
-          <Refresh size={17} color={theme.primary} />
-        </Pressable>
-      </View>
-      {institutions.length > 0 ? (
-        institutions.map((institution) => (
-          <InstitutionCard
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        gap: 10,
+      }}
+    >
+      {institutions.map((institution) => {
+        const displayName =
+          isArabic && institution.name_ar
+            ? institution.name_ar
+            : institution.name;
+        const isCurrent =
+          selectedInstitution?.deployment_id === institution.deployment_id;
+        const isBusy = connectingId === institution.deployment_id;
+        const initials =
+          Array.from(displayName.trim())[0]?.toLocaleUpperCase() ?? "?";
+
+        return (
+          <Pressable
             key={institution.deployment_id}
-            institution={institution}
-            name={
-              isArabic && institution.name_ar
-                ? institution.name_ar
-                : institution.name
-            }
-            isCurrent={
-              selectedInstitution?.deployment_id === institution.deployment_id
-            }
-            isBusy={connectingId === institution.deployment_id}
+            accessibilityRole="button"
+            accessibilityLabel={displayName}
             disabled={connectingId !== null}
-            localLabel={t("auth_institution_local_label")}
-            variant={institutionCardVariant}
-            onPress={onConnect}
-          />
-        ))
-      ) : (
-        <Card
-          variant="default"
-          padding="four"
-          className="min-h-[60px] flex-row items-center gap-three"
-        >
-          <View className="h-2.5 w-2.5 rounded-full bg-muted-foreground/50" />
-          <Text
-            accessibilityRole={
-              networkAccess === "denied" || networkAccess === "unavailable"
-                ? "alert"
-                : undefined
-            }
-            numberOfLines={2}
-            className="flex-1 text-start text-sm leading-5 text-muted-foreground"
+            onPress={() => onConnect(institution)}
+            style={{ width: cardWidth }}
+            className={`min-h-[144px] overflow-hidden rounded-xl border bg-card active:opacity-85 ${
+              isCurrent ? "border-primary" : "border-border"
+            }`}
           >
-            {networkAccess === "checking"
-              ? t("auth_institution_lan_checking")
-              : networkAccess === "denied"
-                ? t("auth_institution_lan_permission_error")
-                : networkAccess === "unavailable" || scanError
-                  ? t("auth_institution_lan_error")
-                  : t("auth_institution_lan_empty")}
-          </Text>
-        </Card>
-      )}
-    </View>
+            {/* Subtle Notion-style top cover band */}
+            <View className="h-14 w-full bg-muted/60" />
+
+            <View className="-mt-5 flex-1 justify-between px-3.5 pb-3.5">
+              <View className="mb-2.5 flex-row items-center justify-between">
+                <View className="h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-border bg-background">
+                  {institution.logo_url ? (
+                    <Image
+                      source={{ uri: institution.logo_url }}
+                      contentFit="contain"
+                      style={{ width: 28, height: 28 }}
+                    />
+                  ) : (
+                    <BuildingOffice size={18} color={theme.mutedForeground} />
+                  )}
+                </View>
+
+                {isBusy ? (
+                  <LoadingIndicator size="sm" />
+                ) : isCurrent ? (
+                  <CheckCircle size={16} color={theme.primary} />
+                ) : (
+                  <View
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: theme.success }}
+                  />
+                )}
+              </View>
+
+              <Text
+                numberOfLines={2}
+                className="text-sm font-semibold leading-5 text-foreground"
+              >
+                {displayName || initials}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }

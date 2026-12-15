@@ -8,3 +8,16 @@ export type HomeTileData = {
   icon: ReactNode;
   onPress: () => void;
 };
+
+export type BubbleItem = {
+  id: string;
+  label: string;
+  sublabel?: string;
+  selected?: boolean;
+  accentColor?: string;
+  showAvatar?: boolean;
+  icon?: ReactNode;
+  badgeText?: string;
+  onPress: () => void;
+  onLongPress?: () => void;
+};

@@ -1,18 +1,18 @@
 /**
  * @module @orbis/mobile/components/ui/loading-indicator
  *
- * Material 3 Expressive indeterminate loading indicator synchronized with
- * `@orbis/ui`'s desktop LoadingIndicator (7-shape silhouette sequence + dual rotation).
- * Uses pure `useAnimatedStyle` transforms and opacity for 100% reliability across
- * iOS, Android Fabric, and Web without relying on native SVG path prop bridging.
+ * Material 3 Expressive indeterminate loading indicator matching
+ * `packages/ui/src/components/ui/loading-indicator/loading-indicator.svelte`:
+ * - Single `<Svg>` + single `<Path>` (lightweight, zero 7-SVG stacking)
+ * - Exact 7-shape silhouette sequence cycling every 650ms (4550ms total)
+ * - Smooth UI-thread dual rotation (4666ms linear + 2600ms expressive quarter-turn)
  */
 
-import React, { useEffect } from "react";
-import { StyleSheet, View, type ViewStyle } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, type ViewStyle } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
-  type SharedValue,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -40,18 +40,12 @@ const SIZE_MAP: Record<LoadingIndicatorSize, number> = {
   lg: 64,
 };
 
-const POINT_COUNT = 72;
-
 function silhouette(radius: (angle: number) => number): string {
-  const points: [number, number][] = [];
-  for (let i = 0; i < POINT_COUNT; i++) {
-    const angle = (i * Math.PI) / 36;
+  const points = Array.from({ length: 72 }, (_, index) => {
+    const angle = (index * Math.PI) / 36;
     const distance = radius(angle);
-    points.push([
-      50 + distance * Math.cos(angle),
-      50 + distance * Math.sin(angle),
-    ]);
-  }
+    return [50 + distance * Math.cos(angle), 50 + distance * Math.sin(angle)];
+  });
   const segments = points.map(([x, y], index) => {
     const [nextX, nextY] = points[(index + 1) % points.length]!;
     return `Q ${x.toFixed(2)} ${y.toFixed(2)} ${((x + nextX) / 2).toFixed(2)} ${((y + nextY) / 2).toFixed(2)}`;
@@ -61,78 +55,33 @@ function silhouette(radius: (angle: number) => number): string {
   return `M ${((lastX + firstX) / 2).toFixed(2)} ${((lastY + firstY) / 2).toFixed(2)} ${segments.join(" ")} Z`;
 }
 
-function oval(angle: number, width: number, height: number): number {
-  return 1 / Math.hypot(Math.cos(angle) / width, Math.sin(angle) / height);
+function burst(radius: number, depth: number, points: number): string {
+  return silhouette((angle) => radius + depth * Math.cos(angle * points));
 }
 
-// Material 3 Expressive 7-shape sequence matching @orbis/ui LoadingIndicator
-const SHAPE_PATHS: readonly string[] = [
-  silhouette((angle) => 32 + 4.5 * Math.cos(angle * 10)), // softBurst
-  silhouette((angle) => 34 + 3 * Math.sin(angle * 9)), // cookie9
-  silhouette((angle) => {
-    const sector = (Math.PI * 2) / 5;
-    const offset = ((angle + Math.PI / 2) % sector) - sector / 2;
-    return 29 / Math.cos(offset * 0.94);
-  }), // pentagon
-  silhouette((angle) => {
-    const x = Math.abs(Math.cos(angle));
-    const y = Math.abs(Math.sin(angle));
-    return 18 * x < 20 * y
-      ? 18 / y
-      : 20 * x + Math.sqrt(Math.max(0, 18 ** 2 - (20 * y) ** 2));
-  }), // pill
-  silhouette((angle) => 34 + 3.5 * Math.cos(angle * 8)), // sunny
-  silhouette((angle) => 31 - 6 * Math.cos(angle * 4)), // cookie4
-  silhouette((angle) => oval(angle - Math.PI / 4, 38, 25)), // ovalPath
+const softBurst = burst(32, 4.5, 10);
+const roundedSquare = silhouette((angle) => {
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  return 32 / (cosine ** 4 + sine ** 4) ** 0.25;
+});
+const oval = silhouette(
+  (angle) => 1 / Math.hypot(Math.cos(angle) / 38, Math.sin(angle) / 27),
+);
+
+// Exact 7-shape sequence from packages/ui loading-indicator.svelte
+const SHAPES: readonly string[] = [
+  softBurst,
+  burst(32, 5, 8),
+  burst(32, 4, 6),
+  roundedSquare,
+  burst(32, 5, 4),
+  burst(32, -4, 8),
+  oval,
 ];
 
-function ExpressiveShapeLayer({
-  d,
-  index,
-  total,
-  morph,
-  color,
-  reduceMotion,
-}: {
-  d: string;
-  index: number;
-  total: number;
-  morph: SharedValue<number>;
-  color: string;
-  reduceMotion: boolean;
-}) {
-  const layerStyle = useAnimatedStyle(() => {
-    if (reduceMotion) {
-      return {
-        opacity: index === 0 ? 1 : 0,
-        transform: [{ scale: 1 }],
-      };
-    }
-
-    const wrapped = ((morph.value % total) + total) % total;
-    let dist = Math.abs(wrapped - index);
-    if (dist > total / 2) dist = total - dist;
-
-    // Crossfade smoothly between consecutive shapes
-    const opacity = Math.max(0, 1 - dist);
-    const scale = 0.88 + 0.12 * opacity;
-    return {
-      opacity,
-      transform: [{ scale }],
-    };
-  });
-
-  return (
-    <Animated.View
-      accessible={false}
-      style={[StyleSheet.absoluteFill, layerStyle]}
-    >
-      <Svg width="100%" height="100%" viewBox="0 0 100 100">
-        <Path d={d} fill={color} />
-      </Svg>
-    </Animated.View>
-  );
-}
+const SHAPE_INTERVAL_MS = 650; // 4550ms / 7 shapes
+const TURN_EASE = Easing.bezier(0.2, 0, 0, 1);
 
 export const LoadingIndicator = React.memo(function LoadingIndicator({
   size = "md",
@@ -144,9 +93,10 @@ export const LoadingIndicator = React.memo(function LoadingIndicator({
   const theme = useTheme();
   const { t } = useI18n();
   const reduceMotion = useReducedMotion();
+  const [shapeIndex, setShapeIndex] = useState(0);
+
   const rotation = useSharedValue(0);
   const turn = useSharedValue(90);
-  const morph = useSharedValue(0);
 
   const dimension = typeof size === "number" ? size : SIZE_MAP[size];
   const shapeColor = color ?? theme.primaryForeground;
@@ -155,50 +105,50 @@ export const LoadingIndicator = React.memo(function LoadingIndicator({
   useEffect(() => {
     cancelAnimation(rotation);
     cancelAnimation(turn);
-    cancelAnimation(morph);
 
     if (reduceMotion) {
       rotation.value = 0;
       turn.value = 0;
-      morph.value = 0;
       return;
     }
 
+    rotation.value = 0;
     rotation.value = withRepeat(
       withTiming(360, { duration: 4666, easing: Easing.linear }),
       -1,
       false,
     );
 
-    const turnStepDuration = 650;
-    const turnEase = Easing.out(Easing.back(1.2));
+    turn.value = 90;
     turn.value = withRepeat(
       withSequence(
-        withTiming(180, { duration: turnStepDuration, easing: turnEase }),
-        withTiming(270, { duration: turnStepDuration, easing: turnEase }),
-        withTiming(360, { duration: turnStepDuration, easing: turnEase }),
-        withTiming(450, { duration: turnStepDuration, easing: turnEase }),
+        withTiming(180, { duration: 650, easing: TURN_EASE }),
+        withTiming(270, { duration: 650, easing: TURN_EASE }),
+        withTiming(360, { duration: 650, easing: TURN_EASE }),
+        withTiming(450, { duration: 650, easing: TURN_EASE }),
       ),
       -1,
       false,
     );
 
-    morph.value = withRepeat(
-      withTiming(SHAPE_PATHS.length, { duration: 4550, easing: Easing.linear }),
-      -1,
-      false,
-    );
+    const interval = setInterval(() => {
+      setShapeIndex((prev) => (prev + 1) % SHAPES.length);
+    }, SHAPE_INTERVAL_MS);
 
     return () => {
+      clearInterval(interval);
       cancelAnimation(rotation);
       cancelAnimation(turn);
-      cancelAnimation(morph);
     };
-  }, [morph, reduceMotion, rotation, turn]);
+  }, [reduceMotion, rotation, turn]);
 
-  const shapeStyle = useAnimatedStyle(() => ({
+  const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${rotation.value + turn.value}deg` }],
   }));
+
+  const activePath = reduceMotion
+    ? softBurst
+    : (SHAPES[shapeIndex] ?? softBurst);
 
   return (
     <View
@@ -219,19 +169,11 @@ export const LoadingIndicator = React.memo(function LoadingIndicator({
     >
       <Animated.View
         accessible={false}
-        style={[{ width: "100%", height: "100%" }, shapeStyle]}
+        style={[{ width: "100%", height: "100%" }, animatedStyle]}
       >
-        {SHAPE_PATHS.map((d, index) => (
-          <ExpressiveShapeLayer
-            key={index}
-            d={d}
-            index={index}
-            total={SHAPE_PATHS.length}
-            morph={morph}
-            color={shapeColor}
-            reduceMotion={Boolean(reduceMotion)}
-          />
-        ))}
+        <Svg width="100%" height="100%" viewBox="0 0 100 100">
+          <Path d={activePath} fill={shapeColor} />
+        </Svg>
       </Animated.View>
     </View>
   );

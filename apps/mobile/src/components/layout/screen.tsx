@@ -11,7 +11,13 @@
  */
 
 import React from "react";
-import { Platform, View, type ViewProps } from "react-native";
+import {
+  Keyboard,
+  Platform,
+  TouchableWithoutFeedback,
+  View,
+  type ViewProps,
+} from "react-native";
 import { useSafeAreaInsets, type Edge } from "react-native-safe-area-context";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { StatusBar } from "expo-status-bar";
@@ -26,6 +32,7 @@ export interface ScreenProps extends ViewProps {
   statusBarStyle?: "auto" | "light" | "dark" | "inverted";
   keyboardAvoiding?: boolean;
   keyboardVerticalOffset?: number;
+  dismissKeyboardOnPress?: boolean;
 }
 
 export function Screen({
@@ -37,6 +44,7 @@ export function Screen({
   statusBarStyle,
   keyboardAvoiding = false,
   keyboardVerticalOffset = 0,
+  dismissKeyboardOnPress = keyboardAvoiding,
   style,
   ...props
 }: ScreenProps) {
@@ -68,6 +76,14 @@ export function Screen({
     </View>
   );
 
+  const wrappedContent = dismissKeyboardOnPress ? (
+    <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+      {content}
+    </TouchableWithoutFeedback>
+  ) : (
+    content
+  );
+
   if (keyboardAvoiding) {
     return (
       <KeyboardAvoidingView
@@ -75,10 +91,10 @@ export function Screen({
         style={{ flex: 1 }}
         keyboardVerticalOffset={keyboardVerticalOffset}
       >
-        {content}
+        {wrappedContent}
       </KeyboardAvoidingView>
     );
   }
 
-  return content;
+  return wrappedContent;
 }

@@ -4,11 +4,13 @@
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import { goto } from "$app/navigation";
+import { getLocale, localizeHref } from "$lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
-import { DocumentChartBar, Plus } from "@orbis/icons";
+import { ArrowUpTray, DocumentChartBar, Plus, Printer } from "@orbis/icons";
 import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
+import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
 import { formatNumber } from "$lib/core/i18n";
 import { extractErrorMessage } from "$lib/api";
 import { OrbisGrid, type DataQuery } from "@orbis/svelte-grid";
@@ -67,6 +69,7 @@ const state = createEmployeeDirectoryState(() => orgId);
       <OrbisGrid
         columns={state.columns}
         source={state.gridSource}
+        selectedRowIds={state.selectedIds}
         loading={state.isLoading}
         height="100%"
         rtl={getLocale() === "ar"}
@@ -93,6 +96,26 @@ const state = createEmployeeDirectoryState(() => orgId);
           {/if}
         {/snippet}
         {#snippet toolbarActions()}
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 px-3 text-xs"
+            onclick={() => goto(localizeHref(`/${orgId}/settings/bulk-input/employees`))}
+          >
+            <ArrowUpTray size={14} class="me-1.5" />
+            {m.common_bulk_hub_title()}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            class="h-8 px-3 text-xs"
+            onclick={state.openDocumentPrint}
+          >
+            <Printer size={14} class="me-1.5" />
+            {m.common_print_templates()}
+          </Button>
+
           <Button variant="outline" size="sm" class="h-8 px-3 text-xs" onclick={state.handleExport}>
             <DocumentChartBar size={14} class="me-1.5" />
             {m.common_export()}
@@ -111,6 +134,93 @@ const state = createEmployeeDirectoryState(() => orgId);
       </OrbisGrid>
     {/if}
   </div>
+
+  <SettingsBottomBar
+    visible={state.selectedIds.size > 0}
+    isDirty={state.selectedIds.size > 0}
+    isSaving={state.isBulkProcessing}
+    showReset={false}
+    statusVariant="primary"
+    message={`${formatNumber(state.selectedIds.size)} ${m.export_entity_employees()}`}
+  >
+    {#snippet actions()}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        class="h-7 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+        onclick={state.clearSelection}
+      >
+        {m.common_action_cancel()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={state.isBulkProcessing}
+        onclick={() => void state.bulkUpdateStatus("active")}
+      >
+        {m.employees_status_active()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={state.isBulkProcessing}
+        onclick={() => void state.bulkUpdateStatus("on_leave")}
+      >
+        {m.employees_status_on_leave()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={state.isBulkProcessing}
+        onclick={() => void state.bulkUpdateStatus("suspended")}
+      >
+        {m.employees_status_suspended()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={state.isBulkProcessing}
+        onclick={() => void state.handleExport()}
+      >
+        {m.common_export()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="destructive"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-medium"
+        disabled={state.isBulkProcessing}
+        onclick={() => void state.bulkDeleteEmployees()}
+      >
+        {m.common_action_delete()}
+      </Button>
+
+      <Button
+        type="button"
+        variant="default"
+        size="sm"
+        class="h-7 px-2.5 text-xs font-semibold"
+        onclick={state.openDocumentPrint}
+      >
+        <Printer size={13} class="me-1" />
+        {m.common_print_templates()}
+      </Button>
+    {/snippet}
+  </SettingsBottomBar>
 </div>
 
 <EmployeeSheet

@@ -25,8 +25,11 @@ import {
 import {
   formatCurrency as formatCurr,
   formatDate as formatDt,
+  formatDecimal as formatDec,
   formatPercent as formatPct,
   formatNumber as formatNum,
+  formatTime as formatTm,
+  subscribeFormattingConfig,
 } from "./format";
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -34,6 +37,13 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<SupportedLocale>(getLocale());
   const [isReady, setIsReady] = useState(false);
+  const [formatVersion, setFormatVersion] = useState(0);
+
+  useEffect(() => {
+    return subscribeFormattingConfig(() => {
+      setFormatVersion((v) => v + 1);
+    });
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -67,6 +77,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const contextValue: I18nContextValue = useMemo(() => {
+    void formatVersion;
     return {
       locale,
       isArabic: locale === "ar",
@@ -74,12 +85,15 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       setLocale: handleSetLocale,
       t: (key, params) => translateKey(key, params),
       l: (arVal, enVal) => localizeValue(arVal, enVal),
-      formatCurrency: (amount, currency) => formatCurr(amount, currency),
-      formatDate: (date) => formatDt(date),
+      formatCurrency: (amount, currency, options) =>
+        formatCurr(amount, currency, options),
+      formatDate: (date, type, options) => formatDt(date, type, options),
+      formatTime: (timeStr) => formatTm(timeStr),
       formatPercent: (val) => formatPct(val),
-      formatNumber: (val) => formatNum(val),
+      formatNumber: (val, options) => formatNum(val, options),
+      formatDecimal: (val, decimals) => formatDec(val, decimals),
     };
-  }, [isReady, locale, handleSetLocale]);
+  }, [isReady, locale, handleSetLocale, formatVersion]);
 
   return (
     <I18nContext.Provider value={contextValue}>{children}</I18nContext.Provider>
@@ -101,10 +115,13 @@ export function useI18n(): I18nContextValue {
       },
       t: (key, params) => translateKey(key, params),
       l: (arVal, enVal) => localizeValue(arVal, enVal),
-      formatCurrency: (amount, currency) => formatCurr(amount, currency),
-      formatDate: (date) => formatDt(date),
+      formatCurrency: (amount, currency, options) =>
+        formatCurr(amount, currency, options),
+      formatDate: (date, type, options) => formatDt(date, type, options),
+      formatTime: (timeStr) => formatTm(timeStr),
       formatPercent: (val) => formatPct(val),
-      formatNumber: (val) => formatNum(val),
+      formatNumber: (val, options) => formatNum(val, options),
+      formatDecimal: (val, decimals) => formatDec(val, decimals),
     };
   }
   return context;

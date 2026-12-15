@@ -8,8 +8,11 @@
 export {
   formatCurrency,
   formatDate,
+  formatDecimal,
   formatPercent,
   formatNumber,
+  formatTime,
+  setFormattingConfig,
 } from "./format";
 
 export {

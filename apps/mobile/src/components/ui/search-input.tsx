@@ -42,7 +42,7 @@ export function SearchInput({
 
   return (
     <View
-      className="h-[42px] flex-row items-center rounded-full border border-border bg-background-element px-three"
+      className="h-[42px] flex-row items-center rounded-md border border-border bg-background-element px-three"
       style={containerStyle}
     >
       <View className="me-two items-center justify-center">

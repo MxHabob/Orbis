@@ -223,6 +223,10 @@ pub fn ensure_server_config_file(path: &Path, database_url: &str) -> Result<Serv
         database_url: database_url.to_string(),
         jwt_secret: Some(jwt_secret),
         mfa_encryption_key: Some(mfa_encryption_key),
+        tls_enabled: existing.as_ref().and_then(|c| c.tls_enabled),
+        tls_cert_path: existing.as_ref().and_then(|c| c.tls_cert_path.clone()),
+        tls_key_path: existing.as_ref().and_then(|c| c.tls_key_path.clone()),
+        tls_fingerprint: existing.as_ref().and_then(|c| c.tls_fingerprint.clone()),
     };
     persist_server_config(path, &cfg).map_err(anyhow::Error::msg)?;
     Ok(cfg)

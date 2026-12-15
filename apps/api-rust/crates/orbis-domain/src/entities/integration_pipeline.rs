@@ -50,7 +50,7 @@ pub enum CapabilityInputMode {
 }
 
 /// Hosted checkout link returned by a payment gateway for online/QR collection.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct CheckoutLinkResult {
     pub payment_id: Uuid,
     pub provider_id: String,

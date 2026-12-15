@@ -6,6 +6,19 @@
  * and declares root Stack navigation with synchronized StatusBar background and SystemUI window color.
  */
 
+import {
+  IBMPlexSansArabic_400Regular,
+  IBMPlexSansArabic_500Medium,
+  IBMPlexSansArabic_600SemiBold,
+  IBMPlexSansArabic_700Bold,
+} from "@expo-google-fonts/ibm-plex-sans-arabic";
+import {
+  JetBrainsMono_400Regular,
+  JetBrainsMono_500Medium,
+  JetBrainsMono_600SemiBold,
+  JetBrainsMono_700Bold,
+} from "@expo-google-fonts/jetbrains-mono";
+import { useFonts } from "expo-font";
 import React, { useEffect, useMemo, useState } from "react";
 import "../global.css";
 import { Stack, DarkTheme, DefaultTheme, ThemeProvider } from "expo-router";
@@ -83,6 +96,16 @@ function StartupErrorFallback({
 }
 
 function RootLayoutContent() {
+  const [fontsLoaded, fontError] = useFonts({
+    IBMPlexSansArabic_400Regular,
+    IBMPlexSansArabic_500Medium,
+    IBMPlexSansArabic_600SemiBold,
+    IBMPlexSansArabic_700Bold,
+    JetBrainsMono_400Regular,
+    JetBrainsMono_500Medium,
+    JetBrainsMono_600SemiBold,
+    JetBrainsMono_700Bold,
+  });
   const [isThemeReady, setIsThemeReady] = useState(false);
   const [isOffline, setIsOffline] = useState(() => {
     const status = getNetworkStatus();
@@ -94,7 +117,8 @@ function RootLayoutContent() {
   const systemBackgroundColor = currentColors.background;
   const { isArabic, isReady: isLocaleReady, locale, t } = useI18n();
   const direction = isArabic ? "rtl" : "ltr";
-  const isReady = isThemeReady && isLocaleReady;
+  const isReady =
+    isThemeReady && isLocaleReady && (fontsLoaded || Boolean(fontError));
 
   const navigationTheme = useMemo(() => {
     const base = isDark ? DarkTheme : DefaultTheme;
@@ -170,11 +194,11 @@ function RootLayoutContent() {
     <ThemeProvider value={navigationTheme}>
       <ThemedStatusBar />
       <View
+        key={locale}
         className={isDark ? "flex-1 dark" : "flex-1"}
         style={{ direction, backgroundColor: currentColors.background }}
       >
         <ToastProvider>
-          <OfflineStatusBanner visible={isOffline} />
           <Stack
             screenOptions={{
               headerShown: false,
@@ -198,7 +222,7 @@ function RootLayoutContent() {
                 animation: "slide_from_bottom",
                 headerShown: false,
                 contentStyle: {
-                  backgroundColor: "#101012",
+                  backgroundColor: currentColors.background,
                 },
               }}
             />
@@ -207,6 +231,7 @@ function RootLayoutContent() {
               options={{ title: t("common_error"), headerShown: true }}
             />
           </Stack>
+          <OfflineStatusBanner visible={isOffline} />
         </ToastProvider>
       </View>
     </ThemeProvider>
