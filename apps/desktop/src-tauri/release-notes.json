@@ -2,18 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.34",
+      "releaseDate": "2026-12-15",
+      "title": "Orbis v1.2.34",
+      "subtitle": "Orbis v1.2.34 delivers a comprehensive mobile UX redesign, unified student statement and expandable schedule views, OpenAPI/SDK synchronization for mobile and notification endpoints, and removal of unused mobile assets, components, and dependencies.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Expandable subject-colored schedule timeline with localized period, room, floor, and weekly hours metadata."
+            },
+            {
+              "title": "Added",
+              "description": "Real localized fee names in the mobile student account statement and unified `@orbis/sdk` integration across mobile queries and notifications."
+            },
+            {
+              "title": "Added",
+              "description": "Simplified mobile header actions, sidebar institution switcher, and academic intelligence dashboard."
+            },
+            {
+              "title": "Added",
+              "description": "Removed unused mobile images, UI primitives, and npm dependencies."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.33",
       "releaseDate": "2026-12-13",
       "title": "Orbis v1.2.33",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Rebuilt the academic results & grading evaluation engine and the school timetable scheduling engine from the ground up to enforce institution-configured passing policies and eliminate scheduling gaps and false capacity blockers.",
       "sections": [
         {
           "type": "fix",
           "title": "Fixed",
           "items": [
             {
-              "title": "Fixed",
-              "description": "rebuild grading evaluation and timetable scheduling engines (academics,solver)"
+              "title": "Academic Results & Grading Engine",
+              "description": "Enforced institution/subject passing thresholds across `AcademicPolicy`, `AcademicCalculationEngine`, monthly period report cards (`calculate_class_period_report_cards`), report adapters (`AcademicSettings` / `academic.certificate`), and frontend grade helpers so failing or incomplete scores can never be labeled as passing."
+            },
+            {
+              "title": "School Timetable Scheduling Engine",
+              "description": "Fixed logical `teaching_order` mapping across day-specific time slots, added morning compactness and daily workload balancing, separated soft warnings from hard blockers in the studio, and added structured `TimetableDiagnostics` for clear conflict reporting."
             }
           ]
         }
