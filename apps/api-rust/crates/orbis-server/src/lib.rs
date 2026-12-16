@@ -40,7 +40,6 @@ use std::{
     time::{Duration, Instant},
 };
 use utoipa::OpenApi;
-use utoipa_swagger_ui::SwaggerUi;
 
 use api::{
     academic_routes, ai_routes, assessment_routes, autopilot_routes, bootstrap_routes,
@@ -1069,7 +1068,10 @@ pub fn app_router(state: state::AppState) -> Router {
         .route("/api/v1/events/stream", get(events_stream));
 
     let router = if !is_production_env() {
-        router.merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        router.route(
+            "/api-docs/openapi.json",
+            get(|| async { axum::Json(ApiDoc::openapi()) }),
+        )
     } else {
         router
     };

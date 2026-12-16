@@ -345,7 +345,8 @@ impl DocumentRenderer for XlsxRenderer {
         worksheet.push_str("</sheetData></worksheet>");
 
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        let options = FileOptions::default().compression_method(CompressionMethod::Deflated);
+        let options =
+            FileOptions::<'_, '_, ()>::default().compression_method(CompressionMethod::Deflated);
         let parts = [
             (
                 "[Content_Types].xml",

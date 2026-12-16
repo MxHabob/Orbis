@@ -76,7 +76,7 @@ pub fn build_rtl_xlsx(
     is_ar: bool,
 ) -> Result<Vec<u8>, DomainError> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-    let opts = FileOptions::default().compression_method(CompressionMethod::Deflated);
+    let opts = FileOptions::<'_, '_, ()>::default().compression_method(CompressionMethod::Deflated);
 
     let write_entry =
         |arc: &mut ZipWriter<Cursor<Vec<u8>>>, name: &str, body: &str| -> Result<(), DomainError> {
@@ -272,7 +272,8 @@ pub fn build_csv(headers: &[String], rows: &[Vec<String>]) -> Vec<u8> {
 
 pub fn package_zip(entries: Vec<(String, Vec<u8>)>) -> Result<Vec<u8>, DomainError> {
     let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-    let zip_opts = FileOptions::default().compression_method(CompressionMethod::Deflated);
+    let zip_opts =
+        FileOptions::<'_, '_, ()>::default().compression_method(CompressionMethod::Deflated);
     let mut used_paths: HashSet<String> = HashSet::new();
 
     for (idx, (raw_path, bytes)) in entries.into_iter().enumerate() {
