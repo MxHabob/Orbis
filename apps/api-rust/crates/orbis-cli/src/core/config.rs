@@ -558,6 +558,59 @@ pub fn link_desktop_to_api(api_url: &str) -> Result<Vec<PathBuf>> {
     Ok(updated)
 }
 
+/// Resolve the host-side `server.json` path that the CLI should read and write.
+///
+/// - Respects `ORBIS_SERVER_CONFIG_FILE` if explicitly set.
+/// - In Docker mode, always uses `CliState::state_dir()/server.json` (synced to `orbis_config:/etc/orbis`).
+/// - In Native mode, uses the system `server_config_path()` when writable, falling back to `CliState::state_dir()/server.json` for non-root users.
+pub fn effective_server_config_path() -> PathBuf {
+    if let Ok(explicit) = std::env::var("ORBIS_SERVER_CONFIG_FILE")
+        && !explicit.trim().is_empty()
+    {
+        return PathBuf::from(explicit);
+    }
+
+    let state_cfg = CliState::state_dir().join("server.json");
+    if let Some(state) = CliState::load()
+        && state.target == DeployTarget::Docker
+    {
+        return state_cfg;
+    }
+
+    if let Ok(sys_path) = orbis_infra::config::server_config_path() {
+        let writable = if sys_path.exists() {
+            fs::OpenOptions::new().write(true).open(&sys_path).is_ok()
+        } else if let Some(parent) = sys_path.parent() {
+            if parent.exists() {
+                let probe = parent.join(format!(
+                    ".orbis-write-test-{}",
+                    uuid::Uuid::new_v4().simple()
+                ));
+                if fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&probe)
+                    .is_ok()
+                {
+                    let _ = fs::remove_file(&probe);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                fs::create_dir_all(parent).is_ok()
+            }
+        } else {
+            false
+        };
+        if writable {
+            return sys_path;
+        }
+    }
+
+    state_cfg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

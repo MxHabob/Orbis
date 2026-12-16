@@ -481,7 +481,7 @@ pub fn start_or_recreate_api(
         let port_map = format!("{bind_host}:{port}:3000");
         let cfg_vol = format!("{CONFIG_VOLUME}:/etc/orbis");
         let lic_vol = format!("{LICENSE_VOLUME}:/var/lib/orbis/license");
-        let tls = orbis_infra::config::resolve_tls_config();
+        let tls = crate::core::tls::resolve_cli_tls_config();
         let certs_vol = format!(
             "{}:/etc/orbis/certs:ro",
             crate::core::tls::certs_dir().display()

@@ -1,5 +1,6 @@
+use crate::core::config::{CliState, DeployTarget, effective_server_config_path};
 use anyhow::{Context, Result};
-use orbis_infra::config::{ServerConfig, persist_server_config, server_config_path};
+use orbis_infra::config::{ServerConfig, TlsConfig, persist_server_config};
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
     KeyPair, KeyUsagePurpose, SanType,
@@ -186,14 +187,24 @@ fn update_server_tls_config(
     key_path: Option<&Path>,
     fingerprint: Option<&str>,
 ) -> Result<()> {
-    let cfg_path = server_config_path().map_err(anyhow::Error::msg)?;
+    let cfg_path = effective_server_config_path();
+    let state = CliState::load();
     let mut cfg: ServerConfig = if cfg_path.exists() {
         let raw = fs::read_to_string(&cfg_path)
             .with_context(|| format!("Failed to read {}", cfg_path.display()))?;
         serde_json::from_str(&raw).context("Invalid server.json configuration")?
     } else {
         ServerConfig {
-            database_url: String::new(),
+            database_url: state
+                .as_ref()
+                .map(|s| {
+                    if s.target == DeployTarget::Docker {
+                        s.container_database_url()
+                    } else {
+                        s.database_url.clone()
+                    }
+                })
+                .unwrap_or_default(),
             jwt_secret: None,
             mfa_encryption_key: None,
             tls_enabled: None,
@@ -213,7 +224,22 @@ fn update_server_tls_config(
     if let Some(fp) = fingerprint {
         cfg.tls_fingerprint = Some(fp.to_string());
     }
-    persist_server_config(&cfg_path, &cfg).map_err(anyhow::Error::msg)
+    persist_server_config(&cfg_path, &cfg).map_err(anyhow::Error::msg)?;
+
+    if let Some(s) = state
+        && s.target == DeployTarget::Docker
+        && crate::core::docker::is_docker_available()
+    {
+        let _ = crate::core::docker::write_file_to_volume(
+            crate::core::docker::CONFIG_VOLUME,
+            "/etc/orbis",
+            &cfg_path,
+            "server.json",
+            &s.api_image,
+        );
+    }
+
+    Ok(())
 }
 
 pub fn init_or_renew_local_tls(
@@ -236,9 +262,32 @@ pub fn disable_local_tls() -> Result<()> {
     update_server_tls_config(false, None, None, None)
 }
 
+/// Resolve TLS configuration from env/`/etc/orbis/server.json` or the CLI's effective `server.json`.
+pub fn resolve_cli_tls_config() -> Option<TlsConfig> {
+    if let Some(cfg) = orbis_infra::config::resolve_tls_config() {
+        return Some(cfg);
+    }
+    let cfg_path = effective_server_config_path();
+    let raw = fs::read_to_string(cfg_path).ok()?;
+    let cfg: ServerConfig = serde_json::from_str(&raw).ok()?;
+    if cfg.tls_enabled != Some(true) {
+        return None;
+    }
+    let cert_path = PathBuf::from(cfg.tls_cert_path?);
+    let key_path = PathBuf::from(cfg.tls_key_path?);
+    if !cert_path.exists() || !key_path.exists() {
+        return None;
+    }
+    Some(TlsConfig {
+        cert_path,
+        key_path,
+        fingerprint: cfg.tls_fingerprint,
+    })
+}
+
 pub fn local_tls_status() -> LocalTlsSummary {
     let dir = certs_dir();
-    let resolved = orbis_infra::config::resolve_tls_config();
+    let resolved = resolve_cli_tls_config();
     LocalTlsSummary {
         enabled: resolved.is_some(),
         ca_cert_path: dir.join("ca.crt"),

@@ -266,7 +266,7 @@ pub async fn execute() -> Result<()> {
             output::print_progress_ok("Database schema is up to date");
         }
         DeployTarget::Native => {
-            let cfg_path = orbis_infra::config::server_config_path().map_err(anyhow::Error::msg)?;
+            let cfg_path = crate::core::config::effective_server_config_path();
             ensure_server_config_file(&cfg_path, &state.database_url)?;
             output::print_progress_ok(&format!("Saved server config at {}", cfg_path.display()));
 

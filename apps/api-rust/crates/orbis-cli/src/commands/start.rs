@@ -125,7 +125,7 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
                     }
                 }
             };
-            let cfg_path = orbis_infra::config::server_config_path().map_err(anyhow::Error::msg)?;
+            let cfg_path = crate::core::config::effective_server_config_path();
             let lic_dir = native_license_dir();
             std::fs::create_dir_all(&lic_dir)?;
 
@@ -164,7 +164,7 @@ async fn switch_to_docker_and_start(state: &CliState) -> Result<()> {
     }
     next_state.save()?;
 
-    let cfg_path = orbis_infra::config::server_config_path().map_err(anyhow::Error::msg)?;
+    let cfg_path = crate::core::config::effective_server_config_path();
     let _ = crate::core::config::ensure_server_config_file(
         &cfg_path,
         &next_state.container_database_url(),
@@ -414,7 +414,7 @@ pub fn launch_desktop() -> Result<()> {
 }
 
 async fn wait_for_health(base_url: &str) -> Result<()> {
-    let tls_enabled = orbis_infra::config::resolve_tls_config().is_some();
+    let tls_enabled = crate::core::tls::resolve_cli_tls_config().is_some();
     let effective_base = if tls_enabled && base_url.starts_with("http://") {
         base_url.replacen("http://", "https://", 1)
     } else {
@@ -453,7 +453,7 @@ pub fn install_native_autostart(state: &CliState) -> Result<()> {
         let bin = find_server_binary().ok_or_else(|| {
             anyhow!("Could not locate `orbis-server` binary. Build or install it first.")
         })?;
-        let cfg_path = orbis_infra::config::server_config_path().map_err(anyhow::Error::msg)?;
+        let cfg_path = crate::core::config::effective_server_config_path();
         let lic_dir = native_license_dir();
         std::fs::create_dir_all(&lic_dir)?;
 
@@ -514,7 +514,7 @@ pub fn install_native_autostart(state: &CliState) -> Result<()> {
 
 /// Prints API endpoints, LAN/Mobile URLs, and Internet exposure instructions.
 pub fn print_api_guide(state: &CliState) {
-    let tls = orbis_infra::config::resolve_tls_config();
+    let tls = crate::core::tls::resolve_cli_tls_config();
     let api_scheme = if tls.is_some() { "https" } else { "http" };
     let local_url = format!("{api_scheme}://127.0.0.1:{}", state.api_port);
     let lan_ip = crate::core::config::detect_lan_ip();
