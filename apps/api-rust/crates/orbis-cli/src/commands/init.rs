@@ -247,6 +247,15 @@ pub async fn execute() -> Result<()> {
 
     match state.target {
         DeployTarget::Docker => {
+            if !docker::image_exists(&state.api_image) {
+                output::print_progress_pending(&format!(
+                    "Pulling Orbis API image ({})...",
+                    state.api_image
+                ));
+                docker::pull_image(&state.api_image)?;
+                output::print_progress_ok("Orbis API image ready");
+            }
+
             let staging_cfg = CliState::state_dir().join("server.json");
             let container_db_url = state.container_database_url();
             ensure_server_config_file(&staging_cfg, &container_db_url)?;

@@ -30,8 +30,9 @@ function releaseLocation(application, version, endpoint) {
       "Expected a mobile, web, or api release and a MAJOR.MINOR.PATCH version.",
     );
   }
+  const folder = application === "api" ? "docker" : application;
   return new URL(
-    `registry/${application}/releases/v${version}/`,
+    `releases/v${version}/${folder}/`,
     normalizeUpdaterEndpoint(endpoint),
   );
 }
@@ -215,8 +216,94 @@ async function archiveRelease() {
       );
     }
     upload(metadataPath, "mulverse.json", "application/json");
+    pruneOutdatedReleases({
+      account,
+      bucket,
+      endpoint: process.env.TAURI_UPDATER_ENDPOINT,
+      latestTag: `v${version}`,
+    });
   } finally {
     await rm(temp, { recursive: true, force: true });
+  }
+}
+
+export function selectPrunedReleasePrefixes(
+  keys,
+  releasePrefix,
+  latestTag,
+  rawRetained = process.env.R2_RETAINED_RELEASES,
+) {
+  const retained =
+    rawRetained === undefined || rawRetained === "" ? 3 : Number(rawRetained);
+  if (!Number.isInteger(retained) || retained < 1 || retained > 50) {
+    throw new Error(
+      `R2_RETAINED_RELEASES must be an integer between 1 and 50; got '${rawRetained}'.`,
+    );
+  }
+  const semverRe = /^v(\d+)\.(\d+)\.(\d+)$/;
+  const versions = new Set();
+  for (const key of keys) {
+    if (typeof key !== "string" || !key.startsWith(releasePrefix)) continue;
+    const [tag] = key.slice(releasePrefix.length).split("/");
+    if (semverRe.test(tag)) versions.add(tag);
+  }
+  if (!versions.has(latestTag)) return [];
+  const sorted = [...versions].sort((a, b) => {
+    const pa = a.match(semverRe).slice(1).map(Number);
+    const pb = b.match(semverRe).slice(1).map(Number);
+    for (let i = 0; i < 3; i += 1) {
+      if (pa[i] !== pb[i]) return pb[i] - pa[i];
+    }
+    return 0;
+  });
+  if (sorted[0] !== latestTag) return [];
+  return sorted.slice(retained).map((tag) => `${releasePrefix}${tag}/`);
+}
+
+function pruneOutdatedReleases({ account, bucket, endpoint, latestTag }) {
+  const releasePrefix = new URL(
+    "releases/",
+    normalizeUpdaterEndpoint(endpoint),
+  ).pathname.slice(1);
+  const endpointUrl = `https://${account}.r2.cloudflarestorage.com`;
+  const listJson = execFileSync(
+    "aws",
+    [
+      "s3api",
+      "list-objects-v2",
+      "--bucket",
+      bucket,
+      "--prefix",
+      releasePrefix,
+      "--endpoint-url",
+      endpointUrl,
+      "--region",
+      "auto",
+      "--query",
+      "Contents[].Key",
+      "--output",
+      "json",
+    ],
+    { encoding: "utf8" },
+  );
+  const keys = JSON.parse(listJson || "[]") ?? [];
+  const prefixes = selectPrunedReleasePrefixes(keys, releasePrefix, latestTag);
+  for (const prefix of prefixes) {
+    execFileSync(
+      "aws",
+      [
+        "s3",
+        "rm",
+        `s3://${bucket}/${prefix}`,
+        "--recursive",
+        "--endpoint-url",
+        endpointUrl,
+        "--region",
+        "auto",
+        "--only-show-errors",
+      ],
+      { stdio: "inherit" },
+    );
   }
 }
 

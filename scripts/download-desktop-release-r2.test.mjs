@@ -10,7 +10,7 @@ import { downloadDesktopRelease } from "./download-desktop-release-r2.mjs";
 const origin = "https://updates.mulverse.com";
 const endpoint = `${origin}/orbis/latest.json`;
 const version = "1.2.3";
-const directory = `/orbis/releases/v${version}`;
+const directory = `/orbis/releases/v${version}/desktop`;
 const windows = "Orbis-setup.exe";
 const mac = "Orbis.app.tar.gz";
 const linux = "Orbis.AppImage";
@@ -101,7 +101,7 @@ test("rejects corrupt artifacts and versions pointing outside the requested tag"
         ...manifest.platforms,
         "windows-x86_64": {
           ...makeEntry(windows),
-          url: `${origin}/orbis/releases/v1.2.4/${windows}`,
+          url: `${origin}/orbis/releases/v1.2.4/desktop/${windows}`,
         },
       },
     }),
@@ -199,10 +199,14 @@ test("publishes a single Orbis release after every component is available", asyn
         return Response.json(manifest);
       if (pathname === `${directory}/SHA256SUMS.txt`) return new Response(sums);
       const fileName = pathname.split("/").at(-1);
-      if (files.includes(fileName) || pathname.startsWith("/orbis/cli/"))
+      if (
+        files.includes(fileName) ||
+        pathname.startsWith(`/orbis/releases/v${version}/cli/`)
+      )
         return new Response(fileName);
 
-      const application = pathname.split("/")[3];
+      const folder = pathname.split("/")[4];
+      const application = folder === "docker" ? "api" : folder;
       if (application === "mobile" && !hasMobile)
         return new Response(null, { status: 404 });
       assert.ok(["mobile", "web", "api"].includes(application));

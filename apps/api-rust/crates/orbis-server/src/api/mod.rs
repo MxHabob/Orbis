@@ -214,11 +214,25 @@ impl From<DomainError> for ApiError {
                 Self::bad_request(format!("Bootstrap failed: {msg}"))
             }
             DomainError::ConcurrencyConflict(_) => Self::conflict(err.to_string()),
-            DomainError::Storage(msg) => Self::internal(format!("Storage error: {msg}")),
+            DomainError::Storage(msg) => {
+                tracing::error!(storage_error = %msg, "Storage error");
+                if crate::is_production_env() {
+                    Self::internal("Storage service error")
+                } else {
+                    Self::internal(format!("Storage error: {msg}"))
+                }
+            }
             DomainError::LicenseKeyRequiresClaim => {
                 Self::bad_request("License key requires a valid claim")
             }
-            DomainError::Internal(_) => Self::internal(err.to_string()),
+            DomainError::Internal(_) => {
+                tracing::error!(error = %err, "Internal server error");
+                if crate::is_production_env() {
+                    Self::internal("An internal server error occurred")
+                } else {
+                    Self::internal(err.to_string())
+                }
+            }
         }
     }
 }

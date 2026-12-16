@@ -1014,6 +1014,25 @@ mod cors_tests {
     }
 }
 
+/// Returns `true` when running in production mode.
+///
+/// Defaults to `true` in release builds (`!cfg!(debug_assertions)`) unless
+/// `ORBIS_ENV` / `APP_ENV` / `RUST_ENV` is explicitly set to `development`, `dev`, or `local`.
+pub fn is_production_env() -> bool {
+    for key in ["ORBIS_ENV", "APP_ENV", "RUST_ENV"] {
+        if let Ok(val) = std::env::var(key) {
+            let v = val.trim().to_ascii_lowercase();
+            if matches!(v.as_str(), "production" | "prod") {
+                return true;
+            }
+            if matches!(v.as_str(), "development" | "dev" | "local" | "test") {
+                return false;
+            }
+        }
+    }
+    !cfg!(debug_assertions)
+}
+
 pub fn app_router(state: state::AppState) -> Router {
     let router = Router::new()
         .route("/api/v1/health", get(api_health))
@@ -1047,8 +1066,15 @@ pub fn app_router(state: state::AppState) -> Router {
         .merge(bootstrap_routes::routes())
         .merge(notification_routes::routes())
         .merge(onboarding_routes::routes())
-        .route("/api/v1/events/stream", get(events_stream))
-        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+        .route("/api/v1/events/stream", get(events_stream));
+
+    let router = if !is_production_env() {
+        router.merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
+    } else {
+        router
+    };
+
+    let router = router
         .layer(middleware::from_fn_with_state(
             state.clone(),
             enforce_api_license,
@@ -1129,6 +1155,16 @@ async fn security_headers(request: Request<Body>, next: Next) -> Response {
         header::HeaderName::from_static("x-permitted-cross-domain-policies"),
         HeaderValue::from_static("none"),
     );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if matches!(
+        std::env::var("TLS_ENABLED").ok().as_deref(),
+        Some("1" | "true" | "TRUE" | "yes")
+    ) {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
     response
 }
 
@@ -1232,8 +1268,8 @@ async fn enforce_api_license(
         || path == "/api/v1/health"
         || path == "/api/v1/health/live"
         || path == "/api/v1/live/webhooks/livekit"
-        || path.starts_with("/swagger-ui")
-        || path.starts_with("/api-docs")
+        || (!is_production_env()
+            && (path.starts_with("/swagger-ui") || path.starts_with("/api-docs")))
     {
         return next.run(request).await;
     }

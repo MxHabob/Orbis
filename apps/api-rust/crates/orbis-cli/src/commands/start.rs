@@ -74,7 +74,15 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
                 false,
             )?;
             wait_for_health(&state.api_base_url()).await?;
-            output::print_success(&format!("Orbis API is running at {}", state.api_base_url()));
+            let scheme = if crate::core::tls::resolve_cli_tls_config().is_some() {
+                "https"
+            } else {
+                "http"
+            };
+            output::print_success(&format!(
+                "Orbis API is running at {scheme}://127.0.0.1:{}",
+                state.api_port
+            ));
         }
         DeployTarget::Native => {
             if is_native_service_installed() {
@@ -136,6 +144,8 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
             let child = Command::new(bin)
                 .env("BIND_HOST", &state.bind_host)
                 .env("PORT", state.api_port.to_string())
+                .env("ORBIS_ENV", "production")
+                .env("APP_ENV", "production")
                 .env("ORBIS_SERVER_CONFIG_FILE", cfg_path)
                 .env("ORBIS_LICENSE_DATA_DIR", lic_dir)
                 .spawn()
@@ -190,9 +200,14 @@ async fn switch_to_docker_and_start(state: &CliState) -> Result<()> {
         false,
     )?;
     wait_for_health(&next_state.api_base_url()).await?;
+    let scheme = if crate::core::tls::resolve_cli_tls_config().is_some() {
+        "https"
+    } else {
+        "http"
+    };
     output::print_success(&format!(
-        "Orbis API is running at {}",
-        next_state.api_base_url()
+        "Orbis API is running at {scheme}://127.0.0.1:{}",
+        next_state.api_port
     ));
     Ok(())
 }
@@ -230,7 +245,14 @@ pub async fn restart() -> Result<()> {
         .ok_or_else(|| anyhow!("Orbis is not configured yet. Run `orbis init` first."))?;
     match state.target {
         DeployTarget::Docker => {
-            docker::restart_api(&state.container_name)?;
+            docker::start_or_recreate_api(
+                &state.container_name,
+                &state.api_image,
+                &state.docker_network,
+                &state.bind_host,
+                state.api_port,
+                false,
+            )?;
             wait_for_health(&state.api_base_url()).await?;
             output::print_success("Restarted Orbis API container.");
         }
@@ -396,7 +418,38 @@ pub async fn upgrade(new_image: Option<String>) -> Result<()> {
     )?;
     wait_for_health(&state.api_base_url()).await?;
     output::print_success("Orbis API upgraded and healthy.");
+
+    if state.web_enabled {
+        output::print_step(&format!("Upgrading Web UI ({})...", state.web_image));
+        docker::pull_image(&state.web_image)?;
+        docker::start_or_recreate_web(
+            &state.web_container_name,
+            &state.web_image,
+            &state.docker_network,
+            &state.bind_host,
+            state.web_port,
+            &state.web_api_upstream(),
+            true,
+        )?;
+        wait_for_http_ok(&format!("{}/index.html", state.web_base_url())).await?;
+        output::print_success("Orbis Web UI upgraded and healthy.");
+    }
     Ok(())
+}
+
+pub async fn upgrade_interactive() -> Result<()> {
+    let state = CliState::load()
+        .ok_or_else(|| anyhow!("Orbis is not configured yet. Run `orbis init` first."))?;
+    let entered = inquire::Text::new("Orbis API Docker Image (tag or full image):")
+        .with_default(&state.api_image)
+        .prompt()?;
+    let trimmed = entered.trim();
+    let target = if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    };
+    upgrade(target).await
 }
 
 pub fn launch_desktop() -> Result<()> {
@@ -467,7 +520,7 @@ pub fn install_native_autostart(state: &CliState) -> Result<()> {
         let unit_path = unit_dir.join("orbis-api.service");
 
         let unit_content = format!(
-            "[Unit]\nDescription=Orbis Educational Platform API Server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart={}\nEnvironment=BIND_HOST={}\nEnvironment=PORT={}\nEnvironment=ORBIS_SERVER_CONFIG_FILE={}\nEnvironment=ORBIS_LICENSE_DATA_DIR={}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n",
+            "[Unit]\nDescription=Orbis Educational Platform API Server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart={}\nEnvironment=BIND_HOST={}\nEnvironment=PORT={}\nEnvironment=ORBIS_ENV=production\nEnvironment=APP_ENV=production\nEnvironment=ORBIS_SERVER_CONFIG_FILE={}\nEnvironment=ORBIS_LICENSE_DATA_DIR={}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n",
             bin.display(),
             state.bind_host,
             state.api_port,

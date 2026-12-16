@@ -19,7 +19,7 @@ const cliTargets = [
 
 async function archivedCliArtifacts(version, endpoint, fetcher) {
   const directory = new URL(
-    `cli/releases/v${version}/`,
+    `releases/v${version}/cli/`,
     normalizeUpdaterEndpoint(endpoint),
   );
   return Promise.all(
@@ -222,7 +222,7 @@ export async function syncMulverseRelease({
       ),
       fetcher(
         new URL(
-          `releases/v${version}/latest.json`,
+          `releases/v${version}/desktop/latest.json`,
           normalizeUpdaterEndpoint(endpoint),
         ),
         {

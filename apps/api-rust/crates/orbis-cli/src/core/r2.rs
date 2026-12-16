@@ -114,12 +114,12 @@ async fn extract_archive_to(
 }
 
 /// Downloads and installs `orbis-server` for the current platform from Cloudflare R2
-/// (`https://updates.mulverse.com/orbis/api/latest.json`).
+/// (`https://updates.mulverse.com/orbis/releases/latest-api.json`).
 /// Returns `Ok(Some(binary_path))` when installed, or `Ok(None)` if no native API binary
 /// is published for this OS/architecture.
 pub async fn download_and_install_server_binary() -> Result<Option<PathBuf>> {
     let client = Client::new();
-    let manifest_url = format!("{}/api/latest.json", r2_base_url());
+    let manifest_url = format!("{}/releases/latest-api.json", r2_base_url());
     output::print_progress_pending(&format!(
         "Checking latest Orbis API release on R2 ({manifest_url})..."
     ));
@@ -224,13 +224,13 @@ pub fn cleanup_stale_old_binary() {
     }
 }
 
-/// Fast non-blocking check against R2 `cli/latest.json` (2s timeout).
+/// Fast non-blocking check against R2 `releases/latest-cli.json` (2s timeout).
 pub async fn check_cli_update() -> Option<String> {
     let client = Client::builder()
         .timeout(std::time::Duration::from_secs(2))
         .build()
         .ok()?;
-    let manifest_url = format!("{}/cli/latest.json", r2_base_url());
+    let manifest_url = format!("{}/releases/latest-cli.json", r2_base_url());
     let res = client
         .get(&manifest_url)
         .header(
@@ -251,10 +251,10 @@ pub async fn check_cli_update() -> Option<String> {
     }
 }
 
-/// Self-updates `orbis` / `orbis.exe` from Cloudflare R2 (`cli/latest.json`).
+/// Self-updates `orbis` / `orbis.exe` from Cloudflare R2 (`releases/latest-cli.json`).
 pub async fn self_update_cli() -> Result<()> {
     let client = Client::new();
-    let manifest_url = format!("{}/cli/latest.json", r2_base_url());
+    let manifest_url = format!("{}/releases/latest-cli.json", r2_base_url());
     output::print_progress_pending(&format!(
         "Checking latest Orbis CLI release on R2 ({manifest_url})..."
     ));

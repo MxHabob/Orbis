@@ -348,6 +348,7 @@ pub fn write_file_to_volume(
     filename: &str,
     image: &str,
 ) -> Result<()> {
+    ensure_image(image)?;
     ensure_volume(volume)?;
     let bytes = std::fs::read(local_file)
         .with_context(|| format!("Failed to read {}", local_file.display()))?;
@@ -461,6 +462,38 @@ pub fn run_migrations(image: &str, network: &str) -> Result<()> {
     Ok(())
 }
 
+fn container_tls_matches(container: &str, tls: Option<&orbis_infra::config::TlsConfig>) -> bool {
+    let Ok(out) = Command::new("docker")
+        .args([
+            "inspect",
+            "-f",
+            "{{range .Config.Env}}{{println .}}{{end}}",
+            container,
+        ])
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let env_str = String::from_utf8_lossy(&out.stdout);
+    let has_tls_true = env_str.lines().any(|l| l == "TLS_ENABLED=true");
+    match tls {
+        Some(cfg) => {
+            if !has_tls_true {
+                return false;
+            }
+            if let Some(fp) = &cfg.fingerprint {
+                let expected = format!("TLS_FINGERPRINT={fp}");
+                return env_str.lines().any(|l| l == expected);
+            }
+            true
+        }
+        None => !has_tls_true,
+    }
+}
+
 pub fn start_or_recreate_api(
     container: &str,
     image: &str,
@@ -469,11 +502,16 @@ pub fn start_or_recreate_api(
     port: u16,
     recreate: bool,
 ) -> Result<()> {
+    ensure_image(image)?;
     ensure_volume(CONFIG_VOLUME)?;
     ensure_volume(LICENSE_VOLUME)?;
     ensure_network(network)?;
 
-    if recreate && container_exists(container) {
+    let tls = crate::core::tls::resolve_cli_tls_config();
+    let should_recreate = recreate
+        || (container_exists(container) && !container_tls_matches(container, tls.as_ref()));
+
+    if should_recreate && container_exists(container) {
         let _ = run_docker(&["rm", "-f", container]);
     }
 
@@ -481,7 +519,6 @@ pub fn start_or_recreate_api(
         let port_map = format!("{bind_host}:{port}:3000");
         let cfg_vol = format!("{CONFIG_VOLUME}:/etc/orbis");
         let lic_vol = format!("{LICENSE_VOLUME}:/var/lib/orbis/license");
-        let tls = crate::core::tls::resolve_cli_tls_config();
         let certs_vol = format!(
             "{}:/etc/orbis/certs:ro",
             crate::core::tls::certs_dir().display()
@@ -508,6 +545,10 @@ pub fn start_or_recreate_api(
             "BIND_HOST=0.0.0.0".to_string(),
             "-e".to_string(),
             "PORT=3000".to_string(),
+            "-e".to_string(),
+            "ORBIS_ENV=production".to_string(),
+            "-e".to_string(),
+            "APP_ENV=production".to_string(),
             "-e".to_string(),
             "ORBIS_SERVER_CONFIG_FILE=/etc/orbis/server.json".to_string(),
             "-e".to_string(),
@@ -585,6 +626,14 @@ pub fn image_exists(image: &str) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+/// Ensures `image` is available locally, streaming `docker pull` progress if missing.
+pub fn ensure_image(image: &str) -> Result<()> {
+    if !image_exists(image) {
+        pull_image(image)?;
+    }
+    Ok(())
 }
 
 pub fn start_or_recreate_web(

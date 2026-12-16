@@ -216,7 +216,7 @@ export function createR2UploadPlan({
     const artifactUrl = new URL(entry.url);
     const filename = decodeURIComponent(artifactUrl.pathname.split("/").pop());
     const expectedUrl = new URL(
-      `${productPath}/releases/${tag}/${encodeURIComponent(filename)}`,
+      `${productPath}/releases/${tag}/desktop/${encodeURIComponent(filename)}`,
       endpoint.origin,
     ).toString();
     if (
@@ -232,7 +232,7 @@ export function createR2UploadPlan({
       throw new Error(`Updater bundle is missing: ${source}.`);
     }
     if (!uploadedFiles.has(filename)) {
-      const dest = `${destination}${productPath}/releases/${tag}/${filename}`;
+      const dest = `${destination}${productPath}/releases/${tag}/desktop/${filename}`;
       assertIsolatedDestination(dest, bucket, productPath);
       uploadedFiles.add(filename);
       plan.push({
@@ -258,12 +258,12 @@ export function createR2UploadPlan({
     const filePath = path.join(root, matched);
     const { sha256, sizeBytes } = sha256File(filePath);
     const publicUrl = new URL(
-      `${productPath}/releases/${tag}/${encodeURIComponent(matched)}`,
+      `${productPath}/releases/${tag}/desktop/${encodeURIComponent(matched)}`,
       endpoint.origin,
     ).toString();
 
     if (!spec.alreadyInUpdater && !uploadedFiles.has(matched)) {
-      const dest = `${destination}${productPath}/releases/${tag}/${matched}`;
+      const dest = `${destination}${productPath}/releases/${tag}/desktop/${matched}`;
       assertIsolatedDestination(dest, bucket, productPath);
       uploadedFiles.add(matched);
       plan.push({
@@ -290,7 +290,7 @@ export function createR2UploadPlan({
   let checksumsUrl = null;
   if (packageEntries.includes("SHA256SUMS.txt")) {
     const checksumPath = path.join(root, "SHA256SUMS.txt");
-    const dest = `${destination}${productPath}/releases/${tag}/SHA256SUMS.txt`;
+    const dest = `${destination}${productPath}/releases/${tag}/desktop/SHA256SUMS.txt`;
     assertIsolatedDestination(dest, bucket, productPath);
     plan.push({
       source: checksumPath,
@@ -300,12 +300,12 @@ export function createR2UploadPlan({
       contentType: "text/plain; charset=utf-8",
     });
     checksumsUrl = new URL(
-      `${productPath}/releases/${tag}/SHA256SUMS.txt`,
+      `${productPath}/releases/${tag}/desktop/SHA256SUMS.txt`,
       endpoint.origin,
     ).toString();
   }
 
-  const releaseManifestDest = `${destination}${productPath}/releases/${tag}/latest.json`;
+  const releaseManifestDest = `${destination}${productPath}/releases/${tag}/desktop/latest.json`;
   assertIsolatedDestination(releaseManifestDest, bucket, productPath);
   plan.push({
     source: manifestPath,
@@ -516,12 +516,12 @@ function runComponents(componentSpecs) {
       );
       if (files.length === 0) continue;
 
-      const componentPath = `${baseProductPath}/${componentName}`;
+      const componentPath = `${baseProductPath}/releases/${tag}/${componentName}`;
       const plan = [];
       const platforms = {};
       for (const filePath of files) {
         const filename = path.basename(filePath);
-        const key = `${componentPath.slice(1)}/releases/${tag}/${filename}`;
+        const key = `${componentPath.slice(1)}/${filename}`;
         const isJson = filename.endsWith(".json");
         plan.push({
           source: filePath,
@@ -535,7 +535,7 @@ function runComponents(componentSpecs) {
         if (isJson) {
           plan.push({
             source: filePath,
-            destination: `s3://${bucket}${componentPath}/${filename}`,
+            destination: `s3://${bucket}${baseProductPath}/releases/${componentName}-${filename}`,
             endpointUrl: s3Endpoint,
             cacheControl: "no-cache, no-store, must-revalidate",
             contentType: "application/json",
@@ -564,7 +564,7 @@ function runComponents(componentSpecs) {
       );
       plan.push({
         source: manifestPath,
-        destination: `s3://${bucket}${componentPath}/latest.json`,
+        destination: `s3://${bucket}${baseProductPath}/releases/latest-${componentName}.json`,
         endpointUrl: s3Endpoint,
         cacheControl: "no-cache, no-store, must-revalidate",
         contentType: "application/json",
@@ -572,7 +572,7 @@ function runComponents(componentSpecs) {
 
       executeUploadAndPrune({
         plan,
-        pruneProductPath: componentPath,
+        pruneProductPath: baseProductPath,
         accountId,
         bucket,
         tag,

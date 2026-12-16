@@ -16,7 +16,8 @@ pub fn http_client() -> &'static reqwest::Client {
     })
 }
 
-pub const DEFAULT_API_IMAGE: &str = "ghcr.io/mxhabob/orbis-api:1.2.14";
+pub const DEFAULT_API_IMAGE: &str =
+    concat!("ghcr.io/mxhabob/orbis-api:", env!("CARGO_PKG_VERSION"));
 pub const DEFAULT_WEB_IMAGE: &str = "ghcr.io/mxhabob/orbis-web:latest";
 pub const DEFAULT_POSTGRES_IMAGE: &str = "postgres:17-alpine";
 pub const DEFAULT_API_PORT: u16 = 3000;

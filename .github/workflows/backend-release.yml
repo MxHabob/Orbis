@@ -430,18 +430,15 @@ jobs:
         run: |
           aws --version
           node apps/desktop/scripts/upload-tauri-updater-r2.mjs \
-            --component api:api-artifacts,docker-artifacts \
+            --component api:api-artifacts \
+            --component docker:docker-artifacts \
             --component cli:cli-artifacts
 
-      - name: Publish API bundle
+      - name: Ensure GitHub Release exists (artifacts hosted in R2)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
           generate_release_notes: false
-          files: |
-            api-artifacts/**
-            cli-artifacts/**
-            docker-artifacts/**
 
       - name: Checkout Mulverse release metadata tooling
         uses: actions/checkout@v4
