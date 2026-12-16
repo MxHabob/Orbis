@@ -141,6 +141,17 @@ pub async fn ensure_docker_ready_interactive() -> Result<bool> {
     }
 
     if !is_docker_available() {
+        let diag = Command::new("docker")
+            .args(["info", "--format", "{{.ServerVersion}}"])
+            .output();
+        if let Ok(out) = diag {
+            let err = String::from_utf8_lossy(&out.stderr).to_ascii_lowercase();
+            if err.contains("permission denied") {
+                return Err(anyhow!(
+                    "Docker daemon is running, but your user lacks permission to access the Docker socket.\nRun: sudo usermod -aG docker $USER && newgrp docker (or run Orbis CLI with sudo)."
+                ));
+            }
+        }
         output::print_warning("Docker is installed, but the Docker daemon is not running.");
         let start_now =
             prompts::prompt_confirm("Start Docker now and wait until it is ready?", true)?;
@@ -631,4 +642,45 @@ pub fn restart_web(container: &str) -> Result<()> {
         run_docker(&["restart", container])?;
     }
     Ok(())
+}
+
+pub fn start_livekit(
+    container: &str,
+    image: &str,
+    port: u16,
+    api_key: &str,
+    api_secret: &str,
+) -> Result<()> {
+    if container_running(container) {
+        return Ok(());
+    }
+    if container_exists(container) {
+        run_docker(&["rm", "-f", container])?;
+    }
+    let port_map = format!("{port}:7880");
+    let keys_env = format!("LIVEKIT_KEYS={api_key}: {api_secret}");
+    run_docker(&[
+        "run",
+        "-d",
+        "--name",
+        container,
+        "--restart",
+        "unless-stopped",
+        "-p",
+        &port_map,
+        "-p",
+        "7881:7881/tcp",
+        "-e",
+        &keys_env,
+        image,
+    ])?;
+    Ok(())
+}
+
+pub fn stop_livekit(container: &str) -> Result<()> {
+    stop_web(container)
+}
+
+pub fn restart_livekit(container: &str) -> Result<()> {
+    restart_web(container)
 }

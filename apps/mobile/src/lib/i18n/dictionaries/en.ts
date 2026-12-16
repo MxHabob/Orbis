@@ -806,6 +806,21 @@ export const en: Record<TranslationKey, string> = {
   learning_no_courses: "No enrolled courses available yet.",
   learning_back: "Back",
 
+  // Orbis Live
+  live_title: "Orbis Live",
+  live_disabled_title: "Orbis Live Disabled",
+  live_disabled_desc:
+    "The Live Virtual Classrooms module is disabled for this institution.",
+  live_empty_title: "No Live Sessions",
+  live_empty_desc: "No scheduled or active live sessions available yet.",
+  live_join: "Join",
+  live_leave: "Leave Live Session",
+  live_waiting_stream:
+    "Connected to live classroom — waiting for instructor stream...",
+  live_join_error_title: "Unable to Join",
+  live_join_error_desc:
+    "Ensure the session is live and you are enrolled in this section.",
+
   // Home Dashboard & Hero
   home_stat_students: "Total Students",
   home_stat_classes: "Active Classes",

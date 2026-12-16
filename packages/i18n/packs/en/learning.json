@@ -48,5 +48,19 @@
   "learning_no_modules": "No module metadata available.",
   "learning_badge_core": "Core",
   "learning_badge_optional": "Optional",
-  "learning_error_generic": "An unexpected error occurred"
+  "learning_sync_grades": "Sync Grades",
+  "learning_grades_synced": "Synced LMS grades for {count} student(s)",
+  "learning_subject_label": "Subject",
+  "learning_section_subject_label": "Section Assignment",
+  "learning_lesson_type_label": "Content Format",
+  "learning_open_lms": "Open LMS",
+  "learning_saved_success": "Saved successfully",
+  "learning_error_generic": "An unexpected error occurred",
+  "learning_publish": "Publish",
+  "learning_unpublish": "Unpublish",
+  "learning_archive": "Archive",
+  "learning_assignments_title": "Assignments",
+  "learning_quizzes_title": "Quizzes",
+  "learning_module_label": "Module",
+  "learning_lesson_label": "Lesson"
 }

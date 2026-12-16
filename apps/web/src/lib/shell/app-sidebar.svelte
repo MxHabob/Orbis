@@ -19,6 +19,7 @@ import {
   AiCenter,
   ApprovalInbox,
   BookOpen,
+  Camera,
   EmployeeAffairs,
   FinanceSystem,
   Grid,
@@ -106,6 +107,17 @@ const navItems = $derived(
             label: m.learning_title(),
             match: "prefix" as const,
             anyOf: MODULE_PERMISSIONS.learning,
+          },
+        ]
+      : []),
+    ...(entitlementsStore.isEnabled("live")
+      ? [
+          {
+            href: `/${orgId}/live`,
+            icon: Camera,
+            label: m.live_title(),
+            match: "prefix" as const,
+            anyOf: MODULE_PERMISSIONS.live,
           },
         ]
       : []),

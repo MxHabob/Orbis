@@ -45,6 +45,13 @@ const websites: Record<string, string> = {
   "yemen-mobile-sms": "https://yemenmobile.com.ye/",
   "yemen-wallet":
     "https://play.google.com/store/apps/details?id=com.s2m.yamenpost.merchant.android",
+  "lti-13": "https://www.1edtech.org/standards/lti",
+  "xapi-lrs": "https://xapi.com/overview/",
+  "caliper-12": "https://www.1edtech.org/standards/caliper",
+  zoom: "https://marketplace.zoom.us/",
+  "google-meet": "https://workspace.google.com/products/meet/",
+  "jitsi-meet": "https://jitsi.org/jitsi-meet/",
+  "livekit-cloud": "https://cloud.livekit.io/",
 };
 
 const connectionSummaries: Record<
@@ -86,6 +93,10 @@ const connectionSummaries: Record<
   "payment-gateway": {
     en: "To connect, complete merchant onboarding and obtain test credentials, then enter the requested details below.",
     ar: "للربط، أكمل تسجيل التاجر واحصل على بيانات بيئة الاختبار، ثم أدخل التفاصيل المطلوبة أدناه.",
+  },
+  learning: {
+    en: "To connect, configure your external LMS/LRS endpoint and credentials below so Orbis Learning can exchange launches, grades, or activity telemetry.",
+    ar: "للربط، أدخل رابط نقطة النهاية وبيانات الاعتماد الخاصة بنظام التعلم أو مستودع البيانات الخارجي لتمكين تبادل الأنشطة والدرجات.",
   },
   automation: {
     en: "To connect, deploy the service and make its endpoint reachable from Orbis, then enter the endpoint below.",

@@ -1,0 +1,13 @@
+services:
+  livekit:
+    image: livekit/livekit-server:v1.8
+    container_name: orbis-livekit
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ../sidecars/livekit/livekit.yaml:/etc/livekit.yaml:ro
+    command: --config /etc/livekit.yaml
+    # Environment variables to set in orbis-server:
+    #   LIVEKIT_URL=ws://<SERVER_LAN_IP>:7880
+    #   LIVEKIT_API_KEY=orbis_live_key
+    #   LIVEKIT_API_SECRET=orbis_live_secret_change_me_in_production_32b

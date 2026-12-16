@@ -5,7 +5,7 @@ use axum::{
 };
 use orbis_infra::adapters::mulverse_client::{
     CreateOrbisDeploymentRequest, CreateOrbisEndpointRequest, MulverseApiError, OrbisDeployment,
-    OrbisEndpoint, UpdateOrbisDeploymentRequest, UpdateOrbisEndpointRequest,
+    OrbisEndpoint, OrbisKeyEntitlement, UpdateOrbisDeploymentRequest, UpdateOrbisEndpointRequest,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -21,10 +21,28 @@ const PROVIDER_NAME: &str = "mulverse";
 const SECRET_NAME: &str = "orbis_api_key";
 
 #[derive(Serialize, ToSchema)]
+pub struct MulverseEntitlementDto {
+    pub key: String,
+    pub value: Option<String>,
+}
+
+impl From<OrbisKeyEntitlement> for MulverseEntitlementDto {
+    fn from(value: OrbisKeyEntitlement) -> Self {
+        Self {
+            key: value.key,
+            value: value.value,
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
 pub struct MulverseConnectionDto {
     pub connected: bool,
     pub customer_id: Option<String>,
     pub application_customer_id: Option<String>,
+    pub license_id: Option<String>,
+    pub scopes: Vec<String>,
+    pub entitlements: Vec<MulverseEntitlementDto>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -94,7 +112,7 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/orbis-mobile/deployments/{id}/endpoints",
             get(list_endpoints).post(create_endpoint),
         )
-        .route("/api/v1/orbis-mobile/endpoints/{id}", put(update_endpoint))
+        .route("/api/v1/orbis-mobile/endpoints/:id", put(update_endpoint))
 }
 
 #[utoipa::path(
@@ -114,6 +132,9 @@ pub async fn get_status(
             connected: false,
             customer_id: None,
             application_customer_id: None,
+            license_id: None,
+            scopes: Vec::new(),
+            entitlements: Vec::new(),
         }));
     };
     let verified = state
@@ -136,6 +157,13 @@ pub async fn get_status(
         connected: verified.connected,
         customer_id,
         application_customer_id,
+        license_id: verified.license_id,
+        scopes: verified.scopes,
+        entitlements: verified
+            .entitlements
+            .into_iter()
+            .map(MulverseEntitlementDto::from)
+            .collect(),
     }))
 }
 
@@ -187,6 +215,13 @@ pub async fn connect(
         connected: true,
         customer_id: Some(verified.customer_id),
         application_customer_id: Some(verified.application_customer_id),
+        license_id: verified.license_id,
+        scopes: verified.scopes,
+        entitlements: verified
+            .entitlements
+            .into_iter()
+            .map(MulverseEntitlementDto::from)
+            .collect(),
     }))
 }
 

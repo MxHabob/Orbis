@@ -1,0 +1,113 @@
+import type { ApiTransport } from "../transport";
+
+export type LiveProvider =
+  | "livekit"
+  | "external_zoom"
+  | "external_meet"
+  | "external_jitsi"
+  | "external_url";
+
+export type LiveSessionStatus = "scheduled" | "live" | "ended" | "cancelled";
+
+export interface LiveModuleStatusDto {
+  module: string;
+  status: string;
+  livekit_configured: boolean;
+  livekit_url: string | null;
+}
+
+export interface LiveSessionDto {
+  id: string;
+  org_id: string;
+  section_subject_id: string | null;
+  scheduled_lesson_id: string | null;
+  lms_lesson_id: string | null;
+  host_user_id: string;
+  title: string;
+  title_ar: string | null;
+  provider: LiveProvider | string;
+  room_name: string;
+  external_join_url: string | null;
+  status: LiveSessionStatus | string;
+  scheduled_start_at: string | null;
+  started_at: string | null;
+  ended_at: string | null;
+  recording_storage_key: string | null;
+  created_at: string;
+}
+
+export interface CreateLiveSessionRequest {
+  title: string;
+  title_ar?: string | null;
+  provider?: LiveProvider;
+  external_join_url?: string | null;
+  section_subject_id?: string | null;
+  scheduled_lesson_id?: string | null;
+  lms_lesson_id?: string | null;
+  scheduled_start_at?: string | null;
+}
+
+export interface JoinTokenResponseDto {
+  session_id: string;
+  provider: string;
+  room_name: string;
+  role: "host" | "student" | string;
+  server_url: string | null;
+  token: string | null;
+  external_join_url: string | null;
+}
+
+export function createLiveApi(transport: ApiTransport) {
+  return {
+    async getLiveStatus(): Promise<LiveModuleStatusDto> {
+      return transport.fetchApi<LiveModuleStatusDto>("/api/v1/live/status");
+    },
+
+    async listLiveSessions(params?: {
+      sectionSubjectId?: string;
+      status?: string;
+    }): Promise<LiveSessionDto[]> {
+      const sp = new URLSearchParams();
+      if (params?.sectionSubjectId) {
+        sp.set("section_subject_id", params.sectionSubjectId);
+      }
+      if (params?.status) {
+        sp.set("status", params.status);
+      }
+      const q = sp.toString();
+      return transport.fetchApi<LiveSessionDto[]>(
+        `/api/v1/live/sessions${q ? `?${q}` : ""}`,
+      );
+    },
+
+    async createLiveSession(
+      req: CreateLiveSessionRequest,
+    ): Promise<LiveSessionDto> {
+      return transport.fetchApi<LiveSessionDto>("/api/v1/live/sessions", {
+        method: "POST",
+        body: JSON.stringify(req),
+      });
+    },
+
+    async startLiveSession(sessionId: string): Promise<LiveSessionDto> {
+      return transport.fetchApi<LiveSessionDto>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/start`,
+        { method: "POST" },
+      );
+    },
+
+    async endLiveSession(sessionId: string): Promise<LiveSessionDto> {
+      return transport.fetchApi<LiveSessionDto>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/end`,
+        { method: "POST" },
+      );
+    },
+
+    async getLiveJoinToken(sessionId: string): Promise<JoinTokenResponseDto> {
+      return transport.fetchApi<JoinTokenResponseDto>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/join-token`,
+        { method: "POST" },
+      );
+    },
+  };
+}

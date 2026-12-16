@@ -50,7 +50,7 @@ recovered transaction to check the institution's recovery objectives.
 
 ### Service probes
 
-Use `GET /api/v1/live` to check that the API process can serve requests.
+Use `GET /api/v1/health/live` to check that the API process can serve requests.
 Use `GET /api/v1/health` for traffic readiness. It returns HTTP 503 if the
 database cannot answer within the probe deadline.
 

@@ -354,6 +354,31 @@ const APP_STORE_MANIFESTS: &[ManifestRow] = &[
         driver: DriverKind::NativeProtocol,
         caps: &[],
     },
+    // Learning Standards & External LRS
+    ManifestRow {
+        id: "lti-13",
+        name: "LTI 1.3 Advantage",
+        name_ar: "تكامل LTI 1.3 Advantage",
+        category: "learning-lti",
+        driver: DriverKind::NativeProtocol,
+        caps: &[IntegrationCapability::LearningLti13],
+    },
+    ManifestRow {
+        id: "xapi-lrs",
+        name: "External xAPI LRS",
+        name_ar: "مستودع تعلم xAPI LRS",
+        category: "learning-lrs",
+        driver: DriverKind::GenericRest,
+        caps: &[IntegrationCapability::LearningXapiLrs],
+    },
+    ManifestRow {
+        id: "caliper-12",
+        name: "IMS Caliper 1.2 Sensor",
+        name_ar: "مستشعر Caliper 1.2",
+        category: "learning-lrs",
+        driver: DriverKind::GenericRest,
+        caps: &[IntegrationCapability::LearningCaliperSensor],
+    },
     ManifestRow {
         id: "barcode-scanner",
         name: "Barcode Scanner",
@@ -377,6 +402,39 @@ const APP_STORE_MANIFESTS: &[ManifestRow] = &[
         category: "mobile",
         driver: DriverKind::NativeProtocol,
         caps: &[],
+    },
+    // External Live Classrooms / Video Conferencing
+    ManifestRow {
+        id: "zoom",
+        name: "Zoom Meetings",
+        name_ar: "اجتماعات Zoom",
+        category: "communication",
+        driver: DriverKind::GenericRest,
+        caps: &[IntegrationCapability::VideoCall],
+    },
+    ManifestRow {
+        id: "google-meet",
+        name: "Google Meet",
+        name_ar: "جوجل ميت",
+        category: "communication",
+        driver: DriverKind::GenericRest,
+        caps: &[IntegrationCapability::VideoCall],
+    },
+    ManifestRow {
+        id: "jitsi-meet",
+        name: "Jitsi Meet",
+        name_ar: "جيتسي ميت",
+        category: "communication",
+        driver: DriverKind::NativeProtocol,
+        caps: &[IntegrationCapability::VideoCall],
+    },
+    ManifestRow {
+        id: "livekit-cloud",
+        name: "LiveKit Cloud",
+        name_ar: "لايف كيت السحابي",
+        category: "communication",
+        driver: DriverKind::GenericRest,
+        caps: &[IntegrationCapability::VideoCall],
     },
 ];
 
@@ -408,6 +466,35 @@ fn default_fields_for_category(category: &str, driver: &DriverKind) -> Vec<Manif
             true,
             true,
         )],
+        "learning-lti" => vec![
+            field_spec("client_id", "Client ID", "معرف العميل", true, false),
+            field_spec("deployment_id", "Deployment ID", "معرف النشر", true, false),
+            field_spec(
+                "oidc_login_url",
+                "OIDC Login URL",
+                "رابط تسجيل الدخول OIDC",
+                true,
+                false,
+            ),
+            field_spec("jwks_url", "JWKS URL", "رابط المفاتيح JWKS", true, false),
+            field_spec(
+                "private_key",
+                "Signing Private Key",
+                "المفتاح الخاص للتوقيع",
+                false,
+                true,
+            ),
+        ],
+        "learning-lrs" => vec![
+            field_spec(
+                "endpoint_url",
+                "LRS / Sensor Endpoint URL",
+                "رابط نقطة النهاية",
+                true,
+                false,
+            ),
+            field_spec("api_key", "API Key / Secret", "مفتاح المصادقة", true, true),
+        ],
         "storage" => vec![
             field_spec("bucket", "Bucket", "اسم الحاوية", true, false),
             field_spec(
@@ -498,6 +585,8 @@ pub fn manifest_for_config(config: &IntegrationConfig) -> ProviderManifest {
         "ai-service" => vec![IntegrationCapability::OcrExtract],
         "automation" => vec![IntegrationCapability::SolverSchedule],
         "identity" => vec![IntegrationCapability::IdentitySso],
+        "learning-lti" => vec![IntegrationCapability::LearningLti13],
+        "learning-lrs" => vec![IntegrationCapability::LearningXapiLrs],
         _ => Vec::new(),
     };
     let input_mode = if config.category.eq_ignore_ascii_case("payment-gateway") {

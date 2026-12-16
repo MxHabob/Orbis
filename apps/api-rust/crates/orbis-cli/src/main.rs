@@ -46,6 +46,11 @@ pub enum Commands {
         #[command(subcommand)]
         action: Option<commands::start::WebCommand>,
     },
+    /// Manage Self-Hosted LiveKit SFU Sidecar on Docker (enable, disable, start, stop, restart, status)
+    Live {
+        #[command(subcommand)]
+        action: Option<commands::start::LiveCommand>,
+    },
     /// Manage offline Local HTTPS (TLS) certificates and SHA-256 fingerprint
     Tls {
         #[command(subcommand)]
@@ -86,6 +91,7 @@ enum MenuChoice {
     Doctor,
     Backup,
     Web,
+    Live,
     Tls,
     LaunchDesktop,
     ResetPassword,
@@ -115,6 +121,7 @@ async fn handle_command(command: &Commands) -> Result<()> {
         Commands::Upgrade { image } => commands::start::upgrade(image.clone()).await,
         Commands::License { action } => commands::license::execute(action.clone()).await,
         Commands::Web { action } => commands::start::web(action.clone()).await,
+        Commands::Live { action } => commands::start::live(action.clone()).await,
         Commands::Tls { action } => commands::tls::execute(action.clone()).await,
         Commands::Doctor => commands::doctor::execute().await,
         Commands::Modules => {
@@ -155,6 +162,7 @@ fn build_menu(
         push("Run Diagnostics (Doctor)", MenuChoice::Doctor);
         push("Backup Database", MenuChoice::Backup);
         push("Manage Web UI (Docker)", MenuChoice::Web);
+        push("Manage LiveKit SFU (Docker)", MenuChoice::Live);
         push("Local HTTPS / TLS Certificates", MenuChoice::Tls);
         push("Launch Desktop App", MenuChoice::LaunchDesktop);
         if status.has_admin {
@@ -229,6 +237,7 @@ async fn main() -> Result<()> {
             MenuChoice::Doctor => commands::doctor::execute().await,
             MenuChoice::Backup => commands::backup::execute().await,
             MenuChoice::Web => commands::start::web(None).await,
+            MenuChoice::Live => commands::start::live(None).await,
             MenuChoice::Tls => commands::tls::execute(None).await,
             MenuChoice::LaunchDesktop => commands::start::launch_desktop(),
             MenuChoice::ResetPassword => commands::reset_password::execute(None, false).await,

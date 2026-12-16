@@ -717,3 +717,147 @@ pub async fn web(action: Option<WebCommand>) -> Result<()> {
     }
     Ok(())
 }
+
+#[derive(clap::Subcommand, Clone)]
+pub enum LiveCommand {
+    /// Enable LiveKit SFU Sidecar on Docker and start it now
+    Enable {
+        #[arg(long)]
+        port: Option<u16>,
+        #[arg(long)]
+        image: Option<String>,
+    },
+    /// Stop and disable LiveKit SFU container
+    Disable,
+    /// Start the LiveKit SFU Docker container
+    Start,
+    /// Stop the LiveKit SFU Docker container
+    Stop,
+    /// Restart the LiveKit SFU Docker container
+    Restart,
+    /// Show LiveKit SFU status and env keys
+    Status,
+}
+
+pub async fn live(action: Option<LiveCommand>) -> Result<()> {
+    let mut state = CliState::load()
+        .ok_or_else(|| anyhow!("Orbis is not configured yet. Run `orbis init` first."))?;
+
+    let cmd = match action {
+        Some(c) => c,
+        None => {
+            let choice = prompts::prompt_select(
+                "Orbis LiveKit SFU (Docker):",
+                vec![
+                    "1. Enable & Start LiveKit SFU Sidecar",
+                    "2. Restart LiveKit Container",
+                    "3. Stop & Disable LiveKit SFU",
+                    "4. Show LiveKit Status & Keys",
+                ],
+            )?;
+            if choice.starts_with("1.") {
+                let port_str = prompts::prompt_text_with_default(
+                    "LiveKit Port:",
+                    &state.live_port.to_string(),
+                )?;
+                let port = port_str.parse::<u16>().ok();
+                LiveCommand::Enable { port, image: None }
+            } else if choice.starts_with("2.") {
+                LiveCommand::Restart
+            } else if choice.starts_with("3.") {
+                LiveCommand::Disable
+            } else {
+                LiveCommand::Status
+            }
+        }
+    };
+
+    match cmd {
+        LiveCommand::Enable { port, image } => {
+            if !docker::is_docker_available() && !docker::ensure_docker_ready_interactive().await? {
+                return Err(anyhow!("Docker is required to run LiveKit SFU."));
+            }
+            if let Some(p) = port {
+                state.live_port = p;
+            }
+            if let Some(img) = image {
+                state.live_image = img;
+            }
+            if state.live_api_key.is_empty() {
+                state.live_api_key =
+                    format!("orbis_{}", &orbis_infra::config::generate_secret()[..12]);
+            }
+            if state.live_api_secret.is_empty() {
+                state.live_api_secret = orbis_infra::config::generate_secret();
+            }
+            state.live_enabled = true;
+            state.save()?;
+            output::print_step(&format!(
+                "Starting LiveKit SFU '{}'...",
+                state.live_container_name
+            ));
+            docker::start_livekit(
+                &state.live_container_name,
+                &state.live_image,
+                state.live_port,
+                &state.live_api_key,
+                &state.live_api_secret,
+            )?;
+            output::print_success(&format!(
+                "LiveKit SFU running on port {}. Set in orbis-server:\n  LIVEKIT_URL=ws://localhost:{}\n  LIVEKIT_API_KEY={}\n  LIVEKIT_API_SECRET={}",
+                state.live_port, state.live_port, state.live_api_key, state.live_api_secret
+            ));
+        }
+        LiveCommand::Disable => {
+            if docker::is_docker_available() {
+                docker::stop_livekit(&state.live_container_name)?;
+            }
+            state.live_enabled = false;
+            state.save()?;
+            output::print_success("Orbis LiveKit SFU disabled.");
+        }
+        LiveCommand::Start => {
+            if !docker::is_docker_available() {
+                return Err(anyhow!("Docker is not available."));
+            }
+            if state.live_api_key.is_empty() {
+                state.live_api_key =
+                    format!("orbis_{}", &orbis_infra::config::generate_secret()[..12]);
+            }
+            if state.live_api_secret.is_empty() {
+                state.live_api_secret = orbis_infra::config::generate_secret();
+            }
+            state.live_enabled = true;
+            state.save()?;
+            docker::start_livekit(
+                &state.live_container_name,
+                &state.live_image,
+                state.live_port,
+                &state.live_api_key,
+                &state.live_api_secret,
+            )?;
+            output::print_success("Started Orbis LiveKit SFU container.");
+        }
+        LiveCommand::Stop => {
+            if docker::is_docker_available() {
+                docker::stop_livekit(&state.live_container_name)?;
+                output::print_success("Stopped Orbis LiveKit SFU container.");
+            }
+        }
+        LiveCommand::Restart => {
+            if docker::is_docker_available() {
+                docker::restart_livekit(&state.live_container_name)?;
+                output::print_success("Restarted Orbis LiveKit SFU container.");
+            }
+        }
+        LiveCommand::Status => {
+            let running = docker::is_docker_available()
+                && docker::container_running(&state.live_container_name);
+            output::print_info(&format!(
+                "LiveKit Enabled: {} | Container '{}' running: {} | Port: {}",
+                state.live_enabled, state.live_container_name, running, state.live_port
+            ));
+        }
+    }
+    Ok(())
+}

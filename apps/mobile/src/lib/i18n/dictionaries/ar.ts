@@ -763,6 +763,18 @@ export const ar = {
   learning_no_courses: "لا توجد مقررات مسجلة متاحة حالياً.",
   learning_back: "رجوع",
 
+  // Orbis Live
+  live_title: "أوربيس لايف",
+  live_disabled_title: "وحدة البث غير مفعلة",
+  live_disabled_desc: "وحدة الفصول الافتراضية غير مفعلة لهذه المؤسسة.",
+  live_empty_title: "لا توجد جلسات بث",
+  live_empty_desc: "لا توجد حصص بث مباشر مجدولة أو نشطة حالياً.",
+  live_join: "دخول",
+  live_leave: "مغادرة البث",
+  live_waiting_stream: "متصل بالبث المباشر — في انتظار مشاركة المعلم...",
+  live_join_error_title: "تعذر الدخول",
+  live_join_error_desc: "تأكد من بدء الجلسة ومن تسجيلك في هذه الشعبة.",
+
   // Home Dashboard & Hero
   home_stat_students: "إجمالي الطلاب",
   home_stat_classes: "الفصول النشطة",

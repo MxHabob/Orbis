@@ -1018,7 +1018,7 @@ pub fn app_router(state: state::AppState) -> Router {
     let router = Router::new()
         .route("/api/v1/health", get(api_health))
         .route(
-            "/api/v1/live",
+            "/api/v1/health/live",
             get(|| async { axum::http::StatusCode::NO_CONTENT }),
         )
         .merge(iam_routes::routes())
@@ -1053,8 +1053,6 @@ pub fn app_router(state: state::AppState) -> Router {
             state.clone(),
             enforce_api_license,
         ))
-        .layer(browser_cors())
-        .layer(middleware::from_fn(log_request_performance))
         .with_state(state.clone());
 
     #[cfg(feature = "learning")]
@@ -1081,24 +1079,57 @@ pub fn app_router(state: state::AppState) -> Router {
     );
 
     #[cfg(feature = "live")]
-    let router = router.merge(orbis_live::routes().layer(middleware::from_fn_with_state(
-        state,
-        |ctx: api::extractors::AuthContext,
-         State(st): State<state::AppState>,
-         req: Request<Body>,
-         next: Next| async move {
-            entitlement_routes::enforce_module_entitlement(
-                ctx,
-                st,
-                req,
-                next,
-                orbis_entitlements::ModuleId::Live,
-            )
-            .await
-        },
-    )));
+    let router = router
+        .merge(
+            orbis_live::routes(orbis_live::api::LiveState {
+                db: state.db.clone(),
+            })
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                |ctx: api::extractors::AuthContext,
+                 State(st): State<state::AppState>,
+                 req: Request<Body>,
+                 next: Next| async move {
+                    entitlement_routes::enforce_module_entitlement(
+                        ctx,
+                        st,
+                        req,
+                        next,
+                        orbis_entitlements::ModuleId::Live,
+                    )
+                    .await
+                },
+            )),
+        )
+        .merge(orbis_live::webhook_routes(orbis_live::api::LiveState {
+            db: state.db.clone(),
+        }));
 
     router
+        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(middleware::from_fn(security_headers))
+        .layer(browser_cors())
+        .layer(middleware::from_fn(log_request_performance))
+}
+
+async fn security_headers(request: Request<Body>, next: Next) -> Response {
+    use axum::http::{HeaderValue, header};
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.insert(
+        header::HeaderName::from_static("x-permitted-cross-domain-policies"),
+        HeaderValue::from_static("none"),
+    );
+    response
 }
 
 fn slow_request_threshold() -> Duration {
@@ -1199,7 +1230,8 @@ async fn enforce_api_license(
         || path == "/api/v1/system/has-organization"
         || path.starts_with("/api/v1/system/license")
         || path == "/api/v1/health"
-        || path == "/api/v1/live"
+        || path == "/api/v1/health/live"
+        || path == "/api/v1/live/webhooks/livekit"
         || path.starts_with("/swagger-ui")
         || path.starts_with("/api-docs")
     {

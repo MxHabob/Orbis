@@ -10,7 +10,7 @@ pub mod qti;
 use api::{LearningState, assignments, courses, discussions, progress, quizzes, standards};
 use axum::{
     Json, Router,
-    routing::{get, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use orbis_entitlements::{ModuleDescriptor, ModuleId};
 use serde::Serialize;
@@ -52,16 +52,32 @@ where
             get(courses::list_courses).post(courses::create_course),
         )
         .route(
+            "/api/v1/learning/courses/:course_id",
+            patch(courses::update_course).delete(courses::delete_course),
+        )
+        .route(
             "/api/v1/learning/courses/:course_id/tree",
             get(courses::get_course_tree),
+        )
+        .route(
+            "/api/v1/learning/courses/:course_id/sync-grades",
+            post(courses::sync_course_grades),
         )
         .route(
             "/api/v1/learning/courses/:course_id/modules",
             post(courses::create_module),
         )
         .route(
+            "/api/v1/learning/modules/:module_id",
+            patch(courses::update_module).delete(courses::delete_module),
+        )
+        .route(
             "/api/v1/learning/modules/:module_id/lessons",
             post(courses::create_lesson),
+        )
+        .route(
+            "/api/v1/learning/lessons/:lesson_id",
+            patch(courses::update_lesson).delete(courses::delete_lesson),
         )
         .route(
             "/api/v1/learning/lessons/:lesson_id/progress",
@@ -73,7 +89,11 @@ where
         )
         .route(
             "/api/v1/learning/courses/:course_id/assignments",
-            post(assignments::create_assignment),
+            get(assignments::list_assignments).post(assignments::create_assignment),
+        )
+        .route(
+            "/api/v1/learning/assignments/:assignment_id",
+            patch(assignments::update_assignment).delete(assignments::delete_assignment),
         )
         .route(
             "/api/v1/learning/assignments/:assignment_id/submissions",
@@ -85,11 +105,15 @@ where
         )
         .route(
             "/api/v1/learning/question-banks",
-            post(quizzes::create_question_bank),
+            get(quizzes::list_question_banks).post(quizzes::create_question_bank),
+        )
+        .route(
+            "/api/v1/learning/question-banks/:bank_id",
+            delete(quizzes::delete_question_bank),
         )
         .route(
             "/api/v1/learning/question-banks/:bank_id/questions",
-            post(quizzes::create_question),
+            get(quizzes::list_questions).post(quizzes::create_question),
         )
         .route(
             "/api/v1/learning/question-banks/:bank_id/import-qti",
@@ -97,7 +121,11 @@ where
         )
         .route(
             "/api/v1/learning/courses/:course_id/quizzes",
-            post(quizzes::create_quiz),
+            get(quizzes::list_quizzes).post(quizzes::create_quiz),
+        )
+        .route(
+            "/api/v1/learning/quizzes/:quiz_id",
+            delete(quizzes::delete_quiz),
         )
         .route(
             "/api/v1/learning/quizzes/:quiz_id/questions",

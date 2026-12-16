@@ -169,6 +169,11 @@ pub enum Permission {
     LmsDiscussionWrite,
     LmsAnalyticsRead,
 
+    // --- Live Virtual Classrooms (ORBIS LIVE) ---
+    LiveSessionRead,
+    LiveSessionManage,
+    LiveSessionJoin,
+
     // --- Special System Roles ---
     AutopilotBypass, // System-level permission
 }
@@ -307,6 +312,9 @@ impl Permission {
             Permission::LmsQuizAttempt => "lms:quiz:attempt",
             Permission::LmsDiscussionWrite => "lms:discussion:write",
             Permission::LmsAnalyticsRead => "lms:analytics:read",
+            Permission::LiveSessionRead => "live:session:read",
+            Permission::LiveSessionManage => "live:session:manage",
+            Permission::LiveSessionJoin => "live:session:join",
             Permission::AutopilotBypass => "system:autopilot",
         }
     }
@@ -445,6 +453,9 @@ impl Permission {
             Permission::LmsQuizAttempt,
             Permission::LmsDiscussionWrite,
             Permission::LmsAnalyticsRead,
+            Permission::LiveSessionRead,
+            Permission::LiveSessionManage,
+            Permission::LiveSessionJoin,
             Permission::AutopilotBypass,
         ];
 

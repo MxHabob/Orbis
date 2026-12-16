@@ -1,18 +1,20 @@
 //! Orbis Live — Optional Live Virtual Classroom & WebRTC Sidecar Client.
 //!
 //! Compiled only when the `live` Cargo feature is enabled.
-//! Heavy media processing runs in an external LiveKit sidecar; this crate
-//! handles room coordination and token issuance.
+//! Heavy media processing runs in an external LiveKit sidecar (or external providers
+//! like Zoom/Meet/Jitsi); this crate handles room coordination, enrollment checks,
+//! token issuance, auto-attendance, and webhooks.
 
-use axum::{Json, Router, routing::get};
+pub mod api;
+pub mod livekit;
+
+use axum::{
+    Router,
+    routing::{get, post},
+};
 use orbis_entitlements::{ModuleDescriptor, ModuleId};
-use serde::Serialize;
 
-#[derive(Serialize)]
-pub struct LiveModuleStatus {
-    pub module: &'static str,
-    pub status: &'static str,
-}
+use api::LiveState;
 
 /// Return the module descriptor for `ModuleRegistry`.
 pub fn descriptor() -> ModuleDescriptor {
@@ -24,19 +26,31 @@ pub fn descriptor() -> ModuleDescriptor {
     }
 }
 
-async fn status() -> Json<LiveModuleStatus> {
-    Json(LiveModuleStatus {
-        module: ModuleId::Live.as_str(),
-        status: "ready",
-    })
+/// Build the authenticated `orbis-live` router (protected by entitlement + permission middleware).
+pub fn routes(state: LiveState) -> Router {
+    Router::new()
+        .route("/api/v1/live/status", get(api::status))
+        .route(
+            "/api/v1/live/sessions",
+            get(api::list_sessions).post(api::create_session),
+        )
+        .route("/api/v1/live/sessions/:id/start", post(api::start_session))
+        .route("/api/v1/live/sessions/:id/end", post(api::end_session))
+        .route(
+            "/api/v1/live/sessions/:id/join-token",
+            post(api::join_token),
+        )
+        .with_state(state)
 }
 
-/// Build the `orbis-live` router.
-pub fn routes<S>() -> Router<S>
-where
-    S: Clone + Send + Sync + 'static,
-{
-    Router::new().route("/api/v1/live/status", get(status))
+/// Build the LiveKit webhook router (authenticated via LiveKit JWT + SHA-256 body hash).
+pub fn webhook_routes(state: LiveState) -> Router {
+    Router::new()
+        .route(
+            "/api/v1/live/webhooks/livekit",
+            post(api::handle_livekit_webhook),
+        )
+        .with_state(state)
 }
 
 #[cfg(test)]

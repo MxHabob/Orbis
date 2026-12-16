@@ -218,6 +218,14 @@ export const Permissions = {
   PromotionWrite: "promotion:write",
   PromotionExecute: "promotion:execute",
 
+  // --- Orbis Learning (LMS) ---
+  LmsCourseRead: "lms:course:read",
+  LmsCourseWrite: "lms:course:write",
+  LmsGradeWrite: "lms:grade:write",
+  LmsQuizAttempt: "lms:quiz:attempt",
+  LmsDiscussionWrite: "lms:discussion:write",
+  LmsAnalyticsRead: "lms:analytics:read",
+
   // --- Special System Roles ---
   AutopilotBypass: "system:autopilot",
 } as const;
@@ -363,6 +371,31 @@ export const IAM_DOMAINS: IamDomainDef[] = [
           {
             key: "write",
             labelKey: "iam_action_schedule_substitution_write_label",
+          },
+        ],
+      },
+      {
+        key: "lms",
+        labelKey: "iam_resource_lms_label",
+        descriptionKey: "iam_resource_lms_description",
+        actions: [
+          { key: "course:read", labelKey: "iam_action_lms_course_read_label" },
+          {
+            key: "course:write",
+            labelKey: "iam_action_lms_course_write_label",
+          },
+          { key: "grade:write", labelKey: "iam_action_lms_grade_write_label" },
+          {
+            key: "quiz:attempt",
+            labelKey: "iam_action_lms_quiz_attempt_label",
+          },
+          {
+            key: "discussion:write",
+            labelKey: "iam_action_lms_discussion_write_label",
+          },
+          {
+            key: "analytics:read",
+            labelKey: "iam_action_lms_analytics_read_label",
           },
         ],
       },
@@ -822,6 +855,14 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       audit: ["read"],
       data: ["import", "export"],
       report: ["read", "custom_create"],
+      lms: [
+        "course:read",
+        "course:write",
+        "grade:write",
+        "quiz:attempt",
+        "discussion:write",
+        "analytics:read",
+      ],
     },
   },
   {
@@ -890,6 +931,13 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       document: ["read"],
       template: ["read", "generate_single"],
       notification: ["read"],
+      lms: [
+        "course:read",
+        "course:write",
+        "grade:write",
+        "discussion:write",
+        "analytics:read",
+      ],
     },
   },
   {
@@ -977,6 +1025,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       attendance: ["read"],
       document: ["read"],
       notification: ["read"],
+      lms: ["course:read", "quiz:attempt", "discussion:write"],
     },
   },
   {

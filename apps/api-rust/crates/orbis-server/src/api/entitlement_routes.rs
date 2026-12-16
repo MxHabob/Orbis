@@ -130,6 +130,21 @@ pub async fn enforce_module_entitlement(
                 can_manage_courses,
             });
     }
+    #[cfg(feature = "live")]
+    if module == ModuleId::Live {
+        let can_manage_sessions = state
+            .permission_checker
+            .check(&ctx, Permission::LiveSessionManage)
+            .await
+            .is_ok();
+        request
+            .extensions_mut()
+            .insert(orbis_live::api::LiveCaller {
+                org_id: ctx.tenant_id,
+                user_id: ctx.user_id(),
+                can_manage_sessions,
+            });
+    }
     Ok(next.run(request).await)
 }
 
@@ -225,6 +240,13 @@ async fn update_my_entitlement(
         ));
     }
 
+    if payload.enabled && !module_id.is_mandatory() {
+        state
+            .license_runtime
+            .authorize(ctx.tenant_id, Some(module_id.as_str()))
+            .map_err(ApiError::from)?;
+    }
+
     let registry = crate::compiled_module_registry();
     if !registry.is_compiled(module_id) {
         return Err(ApiError::bad_request(format!(
@@ -262,7 +284,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/system/modules", get(list_compiled_modules))
         .route("/api/v1/me/entitlements", get(get_my_entitlements))
         .route(
-            "/api/v1/me/entitlements/{module_id}",
+            "/api/v1/me/entitlements/:module_id",
             put(update_my_entitlement),
         )
 }

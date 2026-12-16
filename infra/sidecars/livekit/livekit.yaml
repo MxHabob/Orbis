@@ -1,11 +1,22 @@
-# LiveKit Sidecar Configuration for ORBIS LIVE
+# LiveKit Sidecar Configuration for ORBIS LIVE (On-Premise LAN & Cloud)
 port: 7880
+
 rtc:
   tcp_port: 7881
   port_range_start: 50000
   port_range_end: 60000
-  use_external_ip: true
+  # Set to false for On-Premise LAN (uses local LAN host candidates without STUN/Cloud).
+  # Set to true for Cloud VPS behind NAT.
+  use_external_ip: false
+
+keys:
+  # Match LIVEKIT_API_KEY / LIVEKIT_API_SECRET in orbis-server (or pass LIVEKIT_KEYS env var)
+  orbis_live_key: orbis_live_secret_change_me_in_production_32b
+
+webhook:
+  api_key: orbis_live_key
+  urls:
+    - http://host.docker.internal:8080/api/v1/live/webhooks/livekit
+
 logging:
   level: info
-# Provide LIVEKIT_KEYS via environment variables in staging/production:
-# LIVEKIT_KEYS="orbis_key: <your-secret>"

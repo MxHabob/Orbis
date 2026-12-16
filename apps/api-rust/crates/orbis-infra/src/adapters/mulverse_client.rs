@@ -37,6 +37,12 @@ pub struct TrialChallenge {
     pub challenge: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OrbisKeyEntitlement {
+    pub key: String,
+    pub value: Option<String>,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct OrbisConnectionResponse {
     pub connected: bool,
@@ -44,6 +50,12 @@ pub struct OrbisConnectionResponse {
     pub customer_id: String,
     #[serde(alias = "product_organization_id")]
     pub application_customer_id: String,
+    #[serde(default)]
+    pub license_id: Option<String>,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default)]
+    pub entitlements: Vec<OrbisKeyEntitlement>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

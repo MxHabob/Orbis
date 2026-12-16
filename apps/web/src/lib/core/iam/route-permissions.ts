@@ -41,6 +41,7 @@ export const MODULE_PERMISSIONS = {
     "lms:discussion:write",
     "lms:analytics:read",
   ],
+  live: ["live:session:read", "live:session:manage", "live:session:join"],
   templates: [
     "template:read",
     "template:write",

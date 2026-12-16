@@ -192,7 +192,7 @@ jobs:
           mkdir -p docker-context
           cp apps/api-rust/target/release/orbis-server docker-context/orbis-server
           cp apps/api-rust/target/release/orbis-worker docker-context/orbis-worker
-          cp apps/api-rust/deploy/docker/Dockerfile.runtime docker-context/Dockerfile
+          cp infra/api-rust/docker/Dockerfile.runtime docker-context/Dockerfile
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -295,10 +295,10 @@ jobs:
           fi
           bundle="orbis-api-docker"
           mkdir -p "$bundle"
-          cp apps/api-rust/deploy/docker/compose.yaml "$bundle/"
-          cp apps/api-rust/deploy/docker/README.md "$bundle/"
+          cp infra/api-rust/docker/compose.yaml "$bundle/"
+          cp infra/api-rust/docker/README.md "$bundle/"
           sed "s|^ORBIS_API_IMAGE=.*|ORBIS_API_IMAGE=ghcr.io/mxhabob/orbis-api@${image_digest}|" \
-            apps/api-rust/deploy/docker/.env.example > "$bundle/.env.example"
+            infra/api-rust/docker/.env.example > "$bundle/.env.example"
           tar -czf "Orbis-API-Docker-${VERSION}.tar.gz" "$bundle"
           echo "image_digest=$image_digest" >> "$GITHUB_OUTPUT"
 

@@ -22,6 +22,7 @@ pub enum LessonType {
     H5p,
     Scorm,
     LtiTool,
+    LiveSession,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
