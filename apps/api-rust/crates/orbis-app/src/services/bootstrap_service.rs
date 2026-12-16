@@ -531,6 +531,17 @@ fn all_admin_permission_pairs() -> Vec<(&'static str, &'static str)> {
             &["read", "write", "create", "update", "delete"][..],
         ),
         ("group", &["read", "write", "delete", "assign"][..]),
+        (
+            "lms",
+            &[
+                "course:read",
+                "course:write",
+                "grade:write",
+                "quiz:attempt",
+                "discussion:write",
+                "analytics:read",
+            ][..],
+        ),
         ("system", &["autopilot"][..]),
     ]
     .into_iter()

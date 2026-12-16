@@ -3334,6 +3334,25 @@ export interface OrbisApiClient {
     enabled: boolean,
   ): Promise<import("@orbis/sdk").OrganizationEntitlementsDto>;
 
+  // ── ORBIS LIVE ──────────────────────────────────────────
+  getLiveStatus(): Promise<import("./domains/live").LiveModuleStatusDto>;
+  listLiveSessions(params?: {
+    sectionSubjectId?: string;
+    status?: string;
+  }): Promise<import("./domains/live").LiveSessionDto[]>;
+  createLiveSession(
+    req: import("./domains/live").CreateLiveSessionRequest,
+  ): Promise<import("./domains/live").LiveSessionDto>;
+  startLiveSession(
+    sessionId: string,
+  ): Promise<import("./domains/live").LiveSessionDto>;
+  endLiveSession(
+    sessionId: string,
+  ): Promise<import("./domains/live").LiveSessionDto>;
+  getLiveJoinToken(
+    sessionId: string,
+  ): Promise<import("./domains/live").JoinTokenResponseDto>;
+
   // ── ORBIS LEARNING ──────────────────────────────────────
   listLearningCourses(
     sectionSubjectId?: string,
@@ -3347,6 +3366,9 @@ export interface OrbisApiClient {
   getLearningCourseAnalytics(
     courseId: string,
   ): Promise<import("./domains/learning").LmsCourseAnalyticsDto>;
+  syncLearningCourseGrades(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsSyncGradesDto>;
   createLearningModule(
     courseId: string,
     req: {
@@ -3385,6 +3407,85 @@ export interface OrbisApiClient {
   exportLearningCaliperEvents(
     courseId: string,
   ): Promise<import("./domains/learning").LmsCaliperEnvelopeDto>;
+  updateLearningCourse(
+    courseId: string,
+    req: import("./domains/learning").UpdateLmsCourseRequest,
+  ): Promise<import("./domains/learning").LmsCourseDto>;
+  deleteLearningCourse(
+    courseId: string,
+  ): Promise<{ deleted: boolean; id: string }>;
+  updateLearningModule(
+    moduleId: string,
+    req: {
+      title?: string;
+      title_ar?: string;
+      sort_order?: number;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsModuleDto>;
+  deleteLearningModule(
+    moduleId: string,
+  ): Promise<{ deleted: boolean; id: string }>;
+  updateLearningLesson(
+    lessonId: string,
+    req: {
+      title?: string;
+      title_ar?: string;
+      lesson_type?: string;
+      duration_secs?: number;
+      sort_order?: number;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsLessonDto>;
+  deleteLearningLesson(
+    lessonId: string,
+  ): Promise<{ deleted: boolean; id: string }>;
+  listLearningQuestionBanks(): Promise<
+    import("./domains/learning").LmsQuestionBankDto[]
+  >;
+  deleteLearningQuestionBank(
+    bankId: string,
+  ): Promise<{ deleted: boolean; id: string }>;
+  listLearningQuestions(
+    bankId: string,
+  ): Promise<import("./domains/learning").LmsQuestionDto[]>;
+  listLearningAssignments(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsAssignmentDto[]>;
+  createLearningAssignment(
+    courseId: string,
+    req: {
+      title: string;
+      title_ar?: string;
+      max_score: string;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsAssignmentDto>;
+  updateLearningAssignment(
+    assignmentId: string,
+    req: {
+      title?: string;
+      title_ar?: string;
+      max_score?: string;
+      is_published?: boolean;
+    },
+  ): Promise<import("./domains/learning").LmsAssignmentDto>;
+  deleteLearningAssignment(
+    assignmentId: string,
+  ): Promise<{ deleted: boolean; id: string }>;
+  listLearningQuizzes(
+    courseId: string,
+  ): Promise<import("./domains/learning").LmsQuizDto[]>;
+  createLearningQuiz(
+    courseId: string,
+    req: {
+      title: string;
+      title_ar?: string;
+      max_attempts?: number;
+      time_limit_mins?: number;
+    },
+  ): Promise<import("./domains/learning").LmsQuizDto>;
+  deleteLearningQuiz(quizId: string): Promise<{ deleted: boolean; id: string }>;
   getLearningLtiConfig(): Promise<import("./domains/learning").LmsLtiConfigDto>;
 
   // ── Bootstrap & Regional Initialization ─────────────────────

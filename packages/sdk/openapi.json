@@ -15308,11 +15308,17 @@
       },
       "MulverseConnectionDto": {
         "type": "object",
-        "required": ["connected"],
+        "required": ["connected", "scopes", "entitlements"],
         "properties": {
           "application_customer_id": { "type": "string", "nullable": true },
           "connected": { "type": "boolean" },
-          "customer_id": { "type": "string", "nullable": true }
+          "customer_id": { "type": "string", "nullable": true },
+          "entitlements": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/MulverseEntitlementDto" }
+          },
+          "license_id": { "type": "string", "nullable": true },
+          "scopes": { "type": "array", "items": { "type": "string" } }
         }
       },
       "NotificationDto": {

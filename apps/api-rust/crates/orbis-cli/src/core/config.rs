@@ -18,9 +18,11 @@ pub fn http_client() -> &'static reqwest::Client {
 
 pub const DEFAULT_API_IMAGE: &str = "ghcr.io/mxhabob/orbis-api:1.2.14";
 pub const DEFAULT_WEB_IMAGE: &str = "ghcr.io/mxhabob/orbis-web:latest";
-pub const DEFAULT_POSTGRES_IMAGE: &str = "postgres:16-alpine";
+pub const DEFAULT_POSTGRES_IMAGE: &str = "postgres:17-alpine";
 pub const DEFAULT_API_PORT: u16 = 3000;
 pub const DEFAULT_WEB_PORT: u16 = 4173;
+pub const DEFAULT_LIVEKIT_IMAGE: &str = "livekit/livekit-server:v1.14";
+pub const DEFAULT_LIVEKIT_PORT: u16 = 7880;
 
 /// Supported deployment targets (extensible for future platforms).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +78,18 @@ fn default_web_container_name() -> String {
     "orbis-web".to_string()
 }
 
+fn default_live_port() -> u16 {
+    DEFAULT_LIVEKIT_PORT
+}
+
+fn default_live_image() -> String {
+    DEFAULT_LIVEKIT_IMAGE.to_string()
+}
+
+fn default_live_container_name() -> String {
+    "orbis-livekit".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CliState {
     pub target: DeployTarget,
@@ -96,6 +110,18 @@ pub struct CliState {
     pub web_image: String,
     #[serde(default = "default_web_container_name")]
     pub web_container_name: String,
+    #[serde(default)]
+    pub live_enabled: bool,
+    #[serde(default = "default_live_port")]
+    pub live_port: u16,
+    #[serde(default = "default_live_image")]
+    pub live_image: String,
+    #[serde(default = "default_live_container_name")]
+    pub live_container_name: String,
+    #[serde(default)]
+    pub live_api_key: String,
+    #[serde(default)]
+    pub live_api_secret: String,
 }
 
 impl Default for CliState {
@@ -114,6 +140,12 @@ impl Default for CliState {
             web_port: DEFAULT_WEB_PORT,
             web_image: DEFAULT_WEB_IMAGE.to_string(),
             web_container_name: default_web_container_name(),
+            live_enabled: false,
+            live_port: DEFAULT_LIVEKIT_PORT,
+            live_image: DEFAULT_LIVEKIT_IMAGE.to_string(),
+            live_container_name: default_live_container_name(),
+            live_api_key: String::new(),
+            live_api_secret: String::new(),
         }
     }
 }

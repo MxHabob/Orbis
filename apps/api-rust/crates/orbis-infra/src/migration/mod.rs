@@ -76,6 +76,8 @@ mod m20261214_000004_portrait_exam_registers;
 mod m20261214_000005_door_sign_pagination;
 mod m20261214_000006_organization_entitlements;
 mod m20261214_000007_lms_schema;
+mod m20261216_000001_seed_lms_admin_permissions;
+mod m20261216_000002_live_schema;
 
 pub struct Migrator;
 
@@ -194,6 +196,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261214_000005_door_sign_pagination::Migration),
             Box::new(m20261214_000006_organization_entitlements::Migration),
             Box::new(m20261214_000007_lms_schema::Migration),
+            Box::new(m20261216_000001_seed_lms_admin_permissions::Migration),
+            Box::new(m20261216_000002_live_schema::Migration),
         ]
     }
 }

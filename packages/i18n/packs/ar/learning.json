@@ -48,5 +48,19 @@
   "learning_no_modules": "لا تتوفر بيانات للموديولات.",
   "learning_badge_core": "أساسي",
   "learning_badge_optional": "اختياري",
-  "learning_error_generic": "حدث خطأ غير متوقع"
+  "learning_sync_grades": "مزامنة الدرجات",
+  "learning_grades_synced": "تمت مزامنة درجات التعلّم لـ {count} طالب",
+  "learning_subject_label": "المادة الدراسية",
+  "learning_section_subject_label": "إسناد الشعبة",
+  "learning_lesson_type_label": "نوع المحتوى",
+  "learning_open_lms": "فتح المقرر",
+  "learning_saved_success": "تم الحفظ بنجاح",
+  "learning_error_generic": "حدث خطأ غير متوقع",
+  "learning_publish": "نشر",
+  "learning_unpublish": "إلغاء النشر",
+  "learning_archive": "أرشفة",
+  "learning_assignments_title": "الواجبات والتكاليف",
+  "learning_quizzes_title": "الاختبارات القصيرة",
+  "learning_module_label": "الوحدة",
+  "learning_lesson_label": "الدرس"
 }

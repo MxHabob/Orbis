@@ -10,6 +10,7 @@
 
 import {
   BookOpen,
+  Camera,
   ClipboardCheck,
   Home,
   Mulverse,
@@ -101,6 +102,7 @@ export function CustomDrawerContent(props: {
 
   const workspace = getRoleWorkspace(activeRole);
   const learningEnabled = isModuleEnabled("learning");
+  const liveEnabled = isModuleEnabled("live");
   const canApprove = hasAnyPermission([
     "approvals:read",
     "approvals:decide",
@@ -154,6 +156,15 @@ export function CustomDrawerContent(props: {
       });
     }
 
+    if (liveEnabled) {
+      list.push({
+        id: "live",
+        label: t("live_title"),
+        icon: <Camera size={20} color={theme.text} />,
+        route: "/(app)/live",
+      });
+    }
+
     if (workspace === "staff" && canApprove) {
       list.push({
         id: "approvals",
@@ -171,7 +182,7 @@ export function CustomDrawerContent(props: {
     });
 
     return list;
-  }, [canApprove, learningEnabled, t, theme.text, workspace]);
+  }, [canApprove, learningEnabled, liveEnabled, t, theme.text, workspace]);
 
   return (
     <View

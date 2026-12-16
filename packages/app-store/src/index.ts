@@ -40,6 +40,13 @@ import printer from "./printer/config";
 import mulverseCloud from "./mulverse-cloud/config";
 import cloudStorage from "./cloud-storage/config";
 import ocrService from "./ocr-service/config";
+import lti13 from "./lti-13/config";
+import xapiLrs from "./xapi-lrs/config";
+import caliper12 from "./caliper-12/config";
+import zoom from "./zoom/config";
+import googleMeet from "./google-meet/config";
+import jitsiMeet from "./jitsi-meet/config";
+import livekitCloud from "./livekit-cloud/config";
 
 // ── Payment Gateways ────────────────────────────────────────────
 import moyasar from "./moyasar/config";
@@ -92,6 +99,10 @@ const appDefinitions: OrbisApp[] = [
   smsProvider,
   yemenMobileSms,
   pushNotifications,
+  zoom,
+  googleMeet,
+  jitsiMeet,
+  livekitCloud,
   // Identity
   googleWorkspace,
   microsoft365,
@@ -107,6 +118,10 @@ const appDefinitions: OrbisApp[] = [
   cloudStorage,
   // AI & Automation Services
   ocrService,
+  // Learning & LMS Standards
+  lti13,
+  xapiLrs,
+  caliper12,
 ];
 
 export const apps: OrbisApp[] = appDefinitions.map(addConnectionSummary);

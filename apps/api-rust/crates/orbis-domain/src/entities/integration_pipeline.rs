@@ -27,6 +27,10 @@ pub enum IntegrationCapability {
     IdentitySso,
     SurveillanceFace,
     SolverSchedule,
+    // Learning Standards & External LRS
+    LearningLti13,
+    LearningXapiLrs,
+    LearningCaliperSensor,
 }
 
 /// How an integration executes requests under the hood.

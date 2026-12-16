@@ -362,3 +362,529 @@ pub async fn get_course_tree(
 
     Ok(LearningResponse::ok(CourseTreeDto { course, modules }))
 }
+
+#[derive(Serialize)]
+pub struct SyncCourseGradesDto {
+    pub course_id: Uuid,
+    pub section_subject_id: Uuid,
+    pub synced_students: usize,
+}
+
+/// Sync graded LMS assignments & quiz attempts for a linked course into Orbis `grades`.
+pub async fn sync_course_grades(
+    Extension(caller): Extension<LearningCaller>,
+    Path(course_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<SyncCourseGradesDto>>, LearningApiError> {
+    let backend = state.db.get_database_backend();
+    let course_row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT section_subject_id FROM lms_courses WHERE id = $1 AND org_id = $2",
+            vec![course_id.into(), caller.org_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LearningApiError::not_found("Course not found"))?;
+
+    let section_subject_id: Option<Uuid> = course_row.try_get("", "section_subject_id")?;
+    let section_subject_id = section_subject_id.ok_or_else(|| {
+        LearningApiError::bad_request("Link this course to a section subject before syncing grades")
+    })?;
+
+    let ss_row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT period_id FROM section_subjects WHERE id = $1 AND org_id = $2",
+            vec![section_subject_id.into(), caller.org_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LearningApiError::not_found("Linked section subject not found"))?;
+    let period_id: Option<Uuid> = ss_row.try_get("", "period_id")?;
+
+    let mut totals: std::collections::HashMap<Uuid, (f64, f64)> = std::collections::HashMap::new();
+
+    let assignment_rows = state
+        .db
+        .query_all(Statement::from_sql_and_values(
+            backend,
+            "SELECT s.student_id, s.score, a.max_score
+             FROM lms_assignment_submissions s
+             INNER JOIN lms_assignments a ON a.id = s.assignment_id AND a.org_id = s.org_id
+             WHERE a.course_id = $1 AND s.org_id = $2 AND s.status = 'graded' AND s.score IS NOT NULL",
+            vec![course_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    for r in assignment_rows {
+        let sid: Uuid = r.try_get("", "student_id")?;
+        let score: rust_decimal::Decimal = r.try_get("", "score")?;
+        let max_score: rust_decimal::Decimal = r.try_get("", "max_score")?;
+        let entry = totals.entry(sid).or_insert((0.0, 0.0));
+        entry.0 += score.to_string().parse::<f64>().unwrap_or(0.0);
+        entry.1 += max_score.to_string().parse::<f64>().unwrap_or(0.0);
+    }
+
+    let quiz_rows = state
+        .db
+        .query_all(Statement::from_sql_and_values(
+            backend,
+            "SELECT qa.student_id, qa.total_score, qa.max_score
+             FROM lms_quiz_attempts qa
+             INNER JOIN lms_quizzes q ON q.id = qa.quiz_id AND q.org_id = qa.org_id
+             WHERE q.course_id = $1 AND qa.org_id = $2 AND qa.status = 'graded' AND qa.total_score IS NOT NULL",
+            vec![course_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    for r in quiz_rows {
+        let sid: Uuid = r.try_get("", "student_id")?;
+        let score: rust_decimal::Decimal = r.try_get("", "total_score")?;
+        let max_score: rust_decimal::Decimal = r.try_get("", "max_score")?;
+        let entry = totals.entry(sid).or_insert((0.0, 0.0));
+        entry.0 += score.to_string().parse::<f64>().unwrap_or(0.0);
+        entry.1 += max_score.to_string().parse::<f64>().unwrap_or(0.0);
+    }
+
+    let now = Utc::now();
+    let mut synced_students = 0usize;
+    for (student_id, (score_f, max_f)) in totals {
+        let score_dec = rust_decimal::Decimal::from_f64_retain(score_f).unwrap_or_default();
+        let max_dec = rust_decimal::Decimal::from_f64_retain(max_f).unwrap_or_default();
+
+        let existing = state
+            .db
+            .query_one(Statement::from_sql_and_values(
+                backend,
+                "SELECT id FROM grades
+                 WHERE org_id = $1 AND student_id = $2 AND section_subject_id = $3 AND component_code = 'LMS'",
+                vec![
+                    caller.org_id.into(),
+                    student_id.into(),
+                    section_subject_id.into(),
+                ],
+            ))
+            .await?;
+
+        if let Some(row) = existing {
+            let grade_id: Uuid = row.try_get("", "id")?;
+            state
+                .db
+                .execute(Statement::from_sql_and_values(
+                    backend,
+                    "UPDATE grades SET score = $1, max_score = $2, updated_at = $3 WHERE id = $4 AND org_id = $5",
+                    vec![
+                        score_dec.into(),
+                        max_dec.into(),
+                        now.into(),
+                        grade_id.into(),
+                        caller.org_id.into(),
+                    ],
+                ))
+                .await?;
+        } else {
+            let grade_id = Uuid::new_v4();
+            state
+                .db
+                .execute(Statement::from_sql_and_values(
+                    backend,
+                    "INSERT INTO grades (id, org_id, period_id, student_id, section_subject_id, component_code, component_type, score, max_score, created_at, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, 'LMS', 'lms', $6, $7, $8, $9)",
+                    vec![
+                        grade_id.into(),
+                        caller.org_id.into(),
+                        period_id.into(),
+                        student_id.into(),
+                        section_subject_id.into(),
+                        score_dec.into(),
+                        max_dec.into(),
+                        now.into(),
+                        now.into(),
+                    ],
+                ))
+                .await?;
+        }
+        synced_students += 1;
+    }
+
+    Ok(LearningResponse::ok(SyncCourseGradesDto {
+        course_id,
+        section_subject_id,
+        synced_students,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateCourseRequest {
+    pub subject_id: Option<Uuid>,
+    pub section_subject_id: Option<Uuid>,
+    pub title: Option<String>,
+    pub title_ar: Option<String>,
+    pub description: Option<String>,
+    pub status: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct DeleteResultDto {
+    pub deleted: bool,
+    pub id: Uuid,
+}
+
+pub async fn update_course(
+    Extension(caller): Extension<LearningCaller>,
+    Path(course_id): Path<Uuid>,
+    State(state): State<LearningState>,
+    Json(req): Json<UpdateCourseRequest>,
+) -> Result<Json<LearningResponse<CourseDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let backend = state.db.get_database_backend();
+    let existing = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, org_id, subject_id, section_subject_id, title, title_ar, description, status
+             FROM lms_courses WHERE id = $1 AND org_id = $2",
+            vec![course_id.into(), caller.org_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LearningApiError::not_found("Course not found"))?;
+
+    let title = req
+        .title
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| existing.try_get("", "title").unwrap_or_default());
+    let title_ar = match req.title_ar {
+        Some(v) => {
+            let trimmed = v.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        }
+        None => existing.try_get("", "title_ar").ok().flatten(),
+    };
+    let description = req
+        .description
+        .or_else(|| existing.try_get("", "description").ok().flatten());
+    let subject_id = req
+        .subject_id
+        .or_else(|| existing.try_get("", "subject_id").ok().flatten());
+    let section_subject_id = req
+        .section_subject_id
+        .or_else(|| existing.try_get("", "section_subject_id").ok().flatten());
+    let status = match req.status {
+        Some(s) => match s.as_str() {
+            "draft" | "published" | "archived" => s,
+            _ => return Err(LearningApiError::bad_request("Invalid course status")),
+        },
+        None => existing
+            .try_get("", "status")
+            .unwrap_or_else(|_| "draft".to_string()),
+    };
+
+    let now = Utc::now();
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE lms_courses
+             SET subject_id = $1, section_subject_id = $2, title = $3, title_ar = $4, description = $5, status = $6, updated_at = $7
+             WHERE id = $8 AND org_id = $9",
+            vec![
+                subject_id.into(),
+                section_subject_id.into(),
+                title.clone().into(),
+                title_ar.clone().into(),
+                description.clone().into(),
+                status.clone().into(),
+                now.into(),
+                course_id.into(),
+                caller.org_id.into(),
+            ],
+        ))
+        .await?;
+
+    Ok(LearningResponse::ok(CourseDto {
+        id: course_id,
+        org_id: caller.org_id,
+        subject_id,
+        section_subject_id,
+        title,
+        title_ar,
+        description,
+        status,
+    }))
+}
+
+pub async fn delete_course(
+    Extension(caller): Extension<LearningCaller>,
+    Path(course_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<DeleteResultDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let res = state
+        .db
+        .execute(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "DELETE FROM lms_courses WHERE id = $1 AND org_id = $2",
+            vec![course_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LearningApiError::not_found("Course not found"));
+    }
+    Ok(LearningResponse::ok(DeleteResultDto {
+        deleted: true,
+        id: course_id,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateModuleRequest {
+    pub title: Option<String>,
+    pub title_ar: Option<String>,
+    pub sort_order: Option<i32>,
+    pub is_published: Option<bool>,
+}
+
+pub async fn update_module(
+    Extension(caller): Extension<LearningCaller>,
+    Path(module_id): Path<Uuid>,
+    State(state): State<LearningState>,
+    Json(req): Json<UpdateModuleRequest>,
+) -> Result<Json<LearningResponse<ModuleDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let backend = state.db.get_database_backend();
+    let existing = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, course_id, title, title_ar, sort_order, is_published
+             FROM lms_modules WHERE id = $1 AND org_id = $2",
+            vec![module_id.into(), caller.org_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LearningApiError::not_found("Module not found"))?;
+
+    let course_id: Uuid = existing.try_get("", "course_id")?;
+    let title = req
+        .title
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| existing.try_get("", "title").unwrap_or_default());
+    let title_ar = match req.title_ar {
+        Some(v) => {
+            let trimmed = v.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        }
+        None => existing.try_get("", "title_ar").ok().flatten(),
+    };
+    let sort_order = req
+        .sort_order
+        .unwrap_or_else(|| existing.try_get("", "sort_order").unwrap_or(0));
+    let is_published = req
+        .is_published
+        .unwrap_or_else(|| existing.try_get("", "is_published").unwrap_or(false));
+
+    let now = Utc::now();
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE lms_modules
+             SET title = $1, title_ar = $2, sort_order = $3, is_published = $4, updated_at = $5
+             WHERE id = $6 AND org_id = $7",
+            vec![
+                title.clone().into(),
+                title_ar.clone().into(),
+                sort_order.into(),
+                is_published.into(),
+                now.into(),
+                module_id.into(),
+                caller.org_id.into(),
+            ],
+        ))
+        .await?;
+
+    Ok(LearningResponse::ok(ModuleDto {
+        id: module_id,
+        course_id,
+        title,
+        title_ar,
+        sort_order,
+        is_published,
+        lessons: Vec::new(),
+    }))
+}
+
+pub async fn delete_module(
+    Extension(caller): Extension<LearningCaller>,
+    Path(module_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<DeleteResultDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let res = state
+        .db
+        .execute(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "DELETE FROM lms_modules WHERE id = $1 AND org_id = $2",
+            vec![module_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LearningApiError::not_found("Module not found"));
+    }
+    Ok(LearningResponse::ok(DeleteResultDto {
+        deleted: true,
+        id: module_id,
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateLessonRequest {
+    pub title: Option<String>,
+    pub title_ar: Option<String>,
+    pub lesson_type: Option<String>,
+    pub duration_secs: Option<i32>,
+    pub sort_order: Option<i32>,
+    pub is_published: Option<bool>,
+}
+
+pub async fn update_lesson(
+    Extension(caller): Extension<LearningCaller>,
+    Path(lesson_id): Path<Uuid>,
+    State(state): State<LearningState>,
+    Json(req): Json<UpdateLessonRequest>,
+) -> Result<Json<LearningResponse<LessonDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let backend = state.db.get_database_backend();
+    let existing = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, module_id, title, title_ar, lesson_type, storage_object_key, duration_secs, sort_order, is_published
+             FROM lms_lessons WHERE id = $1 AND org_id = $2",
+            vec![lesson_id.into(), caller.org_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LearningApiError::not_found("Lesson not found"))?;
+
+    let module_id: Uuid = existing.try_get("", "module_id")?;
+    let title = req
+        .title
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .unwrap_or_else(|| existing.try_get("", "title").unwrap_or_default());
+    let title_ar = match req.title_ar {
+        Some(v) => {
+            let trimmed = v.trim().to_string();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed)
+            }
+        }
+        None => existing.try_get("", "title_ar").ok().flatten(),
+    };
+    let lesson_type = req.lesson_type.unwrap_or_else(|| {
+        existing
+            .try_get("", "lesson_type")
+            .unwrap_or_else(|_| "article".to_string())
+    });
+    let storage_object_key = existing.try_get("", "storage_object_key").ok().flatten();
+    let duration_secs = req
+        .duration_secs
+        .or_else(|| existing.try_get("", "duration_secs").ok().flatten());
+    let sort_order = req
+        .sort_order
+        .unwrap_or_else(|| existing.try_get("", "sort_order").unwrap_or(0));
+    let is_published = req
+        .is_published
+        .unwrap_or_else(|| existing.try_get("", "is_published").unwrap_or(false));
+
+    let now = Utc::now();
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE lms_lessons
+             SET title = $1, title_ar = $2, lesson_type = $3, duration_secs = $4, sort_order = $5, is_published = $6, updated_at = $7
+             WHERE id = $8 AND org_id = $9",
+            vec![
+                title.clone().into(),
+                title_ar.clone().into(),
+                lesson_type.clone().into(),
+                duration_secs.into(),
+                sort_order.into(),
+                is_published.into(),
+                now.into(),
+                lesson_id.into(),
+                caller.org_id.into(),
+            ],
+        ))
+        .await?;
+
+    Ok(LearningResponse::ok(LessonDto {
+        id: lesson_id,
+        module_id,
+        title,
+        title_ar,
+        lesson_type,
+        storage_object_key,
+        duration_secs,
+        sort_order,
+        is_published,
+    }))
+}
+
+pub async fn delete_lesson(
+    Extension(caller): Extension<LearningCaller>,
+    Path(lesson_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<DeleteResultDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let res = state
+        .db
+        .execute(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "DELETE FROM lms_lessons WHERE id = $1 AND org_id = $2",
+            vec![lesson_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LearningApiError::not_found("Lesson not found"));
+    }
+    Ok(LearningResponse::ok(DeleteResultDto {
+        deleted: true,
+        id: lesson_id,
+    }))
+}

@@ -9,4 +9,4 @@ assets. It runs in a browser or inside the [Tauri host](../desktop/).
 
 Configure the API URL in `.env` using `.env.example`. Browser deployments should
 serve `index.html` for client routes and follow the
-[API origin configuration](../api-rust/deploy/README.md#client-connections).
+[API origin configuration](../../infra/api-rust/README.md#client-connections).

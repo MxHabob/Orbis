@@ -34,6 +34,7 @@ export const categories: CategoryDef[] = [
     name: "Payment Gateways",
     name_ar: "بوابات الدفع الإلكتروني",
   },
+  { id: "learning", name: "Learning & LMS", name_ar: "التعليم والمناهج" },
   { id: "automation", name: "Automation", name_ar: "الأتمتة" },
 ];
 

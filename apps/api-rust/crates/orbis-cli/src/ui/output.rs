@@ -38,12 +38,13 @@ pub fn init_terminal() {
     }
 }
 
-// ── Antigravity / Gemini CLI Color Tokens ───────────────────────────────
+// ── Orbis / Mulverse Brand Color Tokens ───────────────────────────────
+pub const COLOR_LIME: (u8, u8, u8) = (163, 230, 53); // Orbis Brand Lime (#A3E635)
 pub const COLOR_CYAN: (u8, u8, u8) = (56, 189, 248); // Sky Cyan (#38BDF8)
 pub const COLOR_INDIGO: (u8, u8, u8) = (99, 102, 241); // Indigo (#6366F1)
 pub const COLOR_PURPLE: (u8, u8, u8) = (168, 85, 247); // Purple (#A855F7)
 pub const COLOR_PINK: (u8, u8, u8) = (236, 72, 153); // Pink (#EC4899)
-pub const COLOR_DOT: (u8, u8, u8) = (216, 180, 254); // Light Purple Dot (#D8B4FE)
+pub const COLOR_DOT: (u8, u8, u8) = (190, 242, 100); // Soft Lime Dot (#BEF264)
 pub const COLOR_EMERALD: (u8, u8, u8) = (52, 211, 153); // Green (#34D399)
 pub const COLOR_AMBER: (u8, u8, u8) = (251, 191, 36); // Amber (#FBBF24)
 pub const COLOR_ROSE: (u8, u8, u8) = (248, 113, 113); // Red (#F87171)
@@ -93,15 +94,10 @@ fn color_gradient_row(text: &str, is_shadow: bool) -> String {
         }
 
         let t = (i as f32) / ((total_len - 1) as f32);
-        let (r, g, b) = if t <= 0.33 {
-            let factor = t / 0.33;
-            lerp_rgb(COLOR_CYAN, COLOR_INDIGO, factor)
-        } else if t <= 0.66 {
-            let factor = (t - 0.33) / 0.33;
-            lerp_rgb(COLOR_INDIGO, COLOR_PURPLE, factor)
+        let (r, g, b) = if t <= 0.55 {
+            lerp_rgb(COLOR_LIME, COLOR_EMERALD, t / 0.55)
         } else {
-            let factor = (t - 0.66) / 0.34;
-            lerp_rgb(COLOR_PURPLE, COLOR_PINK, factor)
+            lerp_rgb(COLOR_EMERALD, COLOR_CYAN, (t - 0.55) / 0.45)
         };
 
         if is_shadow {
@@ -116,81 +112,86 @@ fn color_gradient_row(text: &str, is_shadow: bool) -> String {
     out
 }
 
-/// Renders the authentic Antigravity / Gemini CLI Header Layout with 3D ORBIS CLI Banner
+/// Renders the Orbis CLI Header Layout using pure ASCII for identical rendering on Windows and Linux.
 pub fn print_banner(db_exists: bool, setup_completed: bool, available_update: Option<&str>) {
     // Clear screen cleanly
     print!("{}[2J{}[1;1H", 27 as char, 27 as char);
 
     let status_text = if setup_completed {
-        "● ready".truecolor(COLOR_EMERALD.0, COLOR_EMERALD.1, COLOR_EMERALD.2)
+        "[READY]"
+            .truecolor(COLOR_LIME.0, COLOR_LIME.1, COLOR_LIME.2)
+            .bold()
     } else if db_exists {
-        "◐ pending setup".truecolor(COLOR_AMBER.0, COLOR_AMBER.1, COLOR_AMBER.2)
+        "[PENDING SETUP]"
+            .truecolor(COLOR_AMBER.0, COLOR_AMBER.1, COLOR_AMBER.2)
+            .bold()
     } else {
-        "○ uninitialized".truecolor(COLOR_ROSE.0, COLOR_ROSE.1, COLOR_ROSE.2)
+        "[UNINITIALIZED]"
+            .truecolor(COLOR_ROSE.0, COLOR_ROSE.1, COLOR_ROSE.2)
+            .bold()
     };
 
-    let c1 = |s: &str| s.truecolor(COLOR_CYAN.0, COLOR_CYAN.1, COLOR_CYAN.2).bold();
-    let c3 = |s: &str| {
-        s.truecolor(COLOR_PURPLE.0, COLOR_PURPLE.1, COLOR_PURPLE.2)
+    let c_lime = |s: &str| s.truecolor(COLOR_LIME.0, COLOR_LIME.1, COLOR_LIME.2).bold();
+    let c_emerald = |s: &str| {
+        s.truecolor(COLOR_EMERALD.0, COLOR_EMERALD.1, COLOR_EMERALD.2)
             .bold()
     };
     let w = |s: &str| s.truecolor(COLOR_WHITE.0, COLOR_WHITE.1, COLOR_WHITE.2);
     let m = |s: &str| s.truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2);
 
-    // 3D Block Letter Banner for "> ORBIS CLI"
+    // Pure-ASCII Slant Banner — renders identically on Windows cmd/PowerShell and Linux/macOS.
     let raw_rows = [
-        "███     ▄████▄   ██████▄  ██████▄   ███    ▄█████     ▄████▄   ██      ███",
-        " ███   ██▀  ▀██  ██   ▀██ ██   ▀██  ███   ██▀   ▀    ██▀  ▀▀   ██      ███",
-        "  ███  ██    ██  ██████▀  ███████   ███   ▀█████▄    ██        ██      ███",
-        "  ███  ██    ██  ██  ▀██▄ ██   ▀██  ███      ▀▀██    ██        ██      ███",
-        " ███   ██▄  ▄██  ██    ██ ██    ██  ███   ██   ██    ██▄  ▄▄   ██▄  ▄▄ ███",
-        "███     ▀████▀   ██    ██ ██████▀   ███   ▀█████▀     ▀████▀   ███████ ███",
-        "░░░      ░░░░    ░░    ░░ ░░░░░░    ░░░    ░░░░░       ░░░░    ░░░░░░░ ░░░",
+        r"   ____  _____  ____  _____  _____     _____ _      _____ ",
+        r"  / __ \|  __ \|  _ \|_   _|/ ____|   / ____| |    |_   _|",
+        r" | |  | | |__) | |_) | | | | (___    | |    | |      | |  ",
+        r" | |  | |  _  /|  _ <  | |  \___ \   | |    | |      | |  ",
+        r" | |__| | | \ \| |_) |_| |_ ____) |  | |____| |____ _| |_ ",
+        r"  \____/|_|  \_\____/|_____|_____/    \_____|______|_____|",
     ];
 
     println!();
-    for (i, row) in raw_rows.iter().enumerate() {
-        let is_shadow = i == raw_rows.len() - 1;
-        println!("  {}", color_gradient_row(row, is_shadow));
+    for row in &raw_rows {
+        println!("  {}", color_gradient_row(row, false));
     }
     println!();
 
-    // Metadata Subtitle
-    let version_label = format!("Orbis CLI {}", env!("CARGO_PKG_VERSION"));
+    let version_label = format!("Orbis CLI v{}", env!("CARGO_PKG_VERSION"));
     println!(
-        "  {}  {}  {}  {}  {}",
+        "  {}  {}  {}  {}  {}  {}",
         w(&version_label).bold(),
-        m("•"),
-        "by Mulverse"
-            .truecolor(COLOR_CYAN.0, COLOR_CYAN.1, COLOR_CYAN.2)
-            .bold(),
-        m("•"),
-        "https://www.mulverse.com".truecolor(COLOR_MUTED.0, COLOR_MUTED.1, COLOR_MUTED.2)
+        status_text,
+        m("|"),
+        c_lime("by Mulverse"),
+        m("|"),
+        m("https://www.mulverse.com")
     );
     println!(
         "  {}",
-        m("Enterprise Educational Platform • SeaORM Dual-Engine Architecture")
+        m("Enterprise Educational Platform - Core, Learning, Live & Autopilot")
+    );
+    println!(
+        "  {}",
+        m("--------------------------------------------------------------------")
     );
     println!();
 
-    // Tips for Getting Started
-    println!("  {}", m("Tips for getting started:"));
+    println!("  {}", w("Quick Start:").bold());
     println!(
-        "  1. Run {} (or select Initialize) to configure Docker/Native API, database, and license.",
-        c3("init")
+        "  1. {}   Configure Docker/Native API, database, and license",
+        c_lime("orbis init  ")
     );
     println!(
-        "  2. Run {} to verify Docker, database connectivity, and system readiness.",
-        c1("doctor")
+        "  2. {}   Start Orbis API server, Web UI, or LiveKit SFU",
+        c_emerald("orbis start ")
     );
     println!(
-        "  3. Run {} to start the Orbis API server (downloads API or sets up Docker if needed).",
-        c1("start")
+        "  3. {}   Verify Docker, database, and TLS readiness",
+        c_emerald("orbis doctor")
     );
     println!(
-        "  4. Run {} to reset an admin password, or {} for all commands.",
-        c1("reset-password"),
-        c1("--help")
+        "  4. {}   Manage LiveKit SFU, or run {} for all commands",
+        c_emerald("orbis live  "),
+        c_lime("orbis --help")
     );
     println!();
 

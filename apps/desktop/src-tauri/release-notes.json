@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.35",
+      "releaseDate": "2026-12-16",
+      "title": "Orbis v1.2.35",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "implement Orbis Live, app-store integrations, infra consolidation, and CLI/Mulverse hardening (live)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.34",
       "releaseDate": "2026-12-15",
       "title": "Orbis v1.2.34",
@@ -33,7 +51,7 @@
     },
     {
       "version": "1.2.33",
-      "releaseDate": "2026-12-13",
+      "releaseDate": "2026-12-15",
       "title": "Orbis v1.2.33",
       "subtitle": "Rebuilt the academic results & grading evaluation engine and the school timetable scheduling engine from the ground up to enforce institution-configured passing policies and eliminate scheduling gaps and false capacity blockers.",
       "sections": [

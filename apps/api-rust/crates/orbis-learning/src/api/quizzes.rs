@@ -449,3 +449,136 @@ pub async fn submit_quiz_attempt(
         max_score: Some(max_score),
     }))
 }
+
+pub async fn list_question_banks(
+    Extension(caller): Extension<LearningCaller>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<Vec<QuestionBankDto>>>, LearningApiError> {
+    let rows = state
+        .db
+        .query_all(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "SELECT id, title, title_ar FROM lms_question_banks WHERE org_id = $1 ORDER BY created_at DESC",
+            vec![caller.org_id.into()],
+        ))
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(QuestionBankDto {
+            id: row.try_get("", "id")?,
+            title: row.try_get("", "title")?,
+            title_ar: row.try_get("", "title_ar")?,
+        });
+    }
+    Ok(LearningResponse::ok(items))
+}
+
+pub async fn delete_question_bank(
+    Extension(caller): Extension<LearningCaller>,
+    Path(bank_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<super::courses::DeleteResultDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let res = state
+        .db
+        .execute(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "DELETE FROM lms_question_banks WHERE id = $1 AND org_id = $2",
+            vec![bank_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LearningApiError::not_found("Question bank not found"));
+    }
+    Ok(LearningResponse::ok(super::courses::DeleteResultDto {
+        deleted: true,
+        id: bank_id,
+    }))
+}
+
+pub async fn list_questions(
+    Extension(caller): Extension<LearningCaller>,
+    Path(bank_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<Vec<QuestionDto>>>, LearningApiError> {
+    let rows = state
+        .db
+        .query_all(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "SELECT id, bank_id, question_type, default_points
+             FROM lms_questions
+             WHERE bank_id = $1 AND org_id = $2
+             ORDER BY created_at DESC",
+            vec![bank_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(QuestionDto {
+            id: row.try_get("", "id")?,
+            bank_id: row.try_get("", "bank_id")?,
+            question_type: row.try_get("", "question_type")?,
+            default_points: row.try_get("", "default_points")?,
+        });
+    }
+    Ok(LearningResponse::ok(items))
+}
+
+pub async fn list_quizzes(
+    Extension(caller): Extension<LearningCaller>,
+    Path(course_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<Vec<QuizDto>>>, LearningApiError> {
+    let rows = state
+        .db
+        .query_all(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "SELECT id, course_id, title, max_attempts
+             FROM lms_quizzes
+             WHERE course_id = $1 AND org_id = $2
+             ORDER BY created_at DESC",
+            vec![course_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        items.push(QuizDto {
+            id: row.try_get("", "id")?,
+            course_id: row.try_get("", "course_id")?,
+            title: row.try_get("", "title")?,
+            max_attempts: row.try_get("", "max_attempts")?,
+        });
+    }
+    Ok(LearningResponse::ok(items))
+}
+
+pub async fn delete_quiz(
+    Extension(caller): Extension<LearningCaller>,
+    Path(quiz_id): Path<Uuid>,
+    State(state): State<LearningState>,
+) -> Result<Json<LearningResponse<super::courses::DeleteResultDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
+    let res = state
+        .db
+        .execute(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "DELETE FROM lms_quizzes WHERE id = $1 AND org_id = $2",
+            vec![quiz_id.into(), caller.org_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LearningApiError::not_found("Quiz not found"));
+    }
+    Ok(LearningResponse::ok(super::courses::DeleteResultDto {
+        deleted: true,
+        id: quiz_id,
+    }))
+}

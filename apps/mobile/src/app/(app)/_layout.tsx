@@ -82,6 +82,7 @@ export default function AppProtectedLayout() {
           }}
         />
         <Stack.Screen name="learning" options={{ headerShown: false }} />
+        <Stack.Screen name="live" options={{ headerShown: false }} />
         <Stack.Screen name="webviewer" options={{ headerShown: false }} />
       </Stack>
       <MobileReauthModal />

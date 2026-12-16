@@ -2768,6 +2768,9 @@ export type MulverseConnectionDto = {
   application_customer_id?: string | null;
   connected: boolean;
   customer_id?: string | null;
+  entitlements: Array<unknown>;
+  license_id?: string | null;
+  scopes: Array<string>;
 };
 
 export type NotificationDto = {

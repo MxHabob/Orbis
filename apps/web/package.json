@@ -2,7 +2,7 @@
   "name": "@orbis/web",
   "productName": "Orbis",
   "private": true,
-  "version": "1.2.34",
+  "version": "1.2.35",
   "type": "module",
   "scripts": {
     "dev": "bun run i18n:compile && vite dev --clearScreen false",
@@ -41,6 +41,7 @@
     "@tauri-apps/plugin-updater": "^2.9.0",
     "@tauri-apps/plugin-upload": "~2.4.0",
     "@types/qrcode": "^1.5.6",
+    "livekit-client": "^2.26.3",
     "marked": "^18.0.13",
     "qrcode": "^1.5.4",
     "xlsx": "^0.18.5",

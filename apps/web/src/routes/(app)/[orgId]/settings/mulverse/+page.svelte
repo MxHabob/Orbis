@@ -4,6 +4,7 @@ import { createMutation, createQuery } from "@tanstack/svelte-query";
 import { api, queryClient, queryKeys } from "$lib/api";
 import type { MulverseDeploymentDto, MulverseEndpointDto } from "$lib/api";
 import { toast } from "@orbis/ui";
+import { entitlementsStore } from "$lib/stores";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
@@ -98,6 +99,31 @@ const integrations = createQuery(() => ({
   queryKey: queryKeys.integration.list(data.orgId),
   queryFn: () => api.listIntegrations(),
   retry: false,
+}));
+
+const entitlementsQuery = createQuery(() => ({
+  queryKey: ["myEntitlements", data.orgId],
+  queryFn: () => api.getMyEntitlements(),
+  retry: false,
+}));
+
+const toggleEntitlementMutation = createMutation(() => ({
+  mutationFn: ({
+    moduleId,
+    enabled,
+  }: {
+    moduleId: import("@orbis/sdk").OrbisModuleId;
+    enabled: boolean;
+  }) => api.updateMyEntitlement(moduleId, enabled),
+  onSuccess: async () => {
+    await queryClient.invalidateQueries({
+      queryKey: ["myEntitlements", data.orgId],
+    });
+    await entitlementsStore.load().catch(() => {});
+  },
+  onError: (err) => {
+    toast.error(err instanceof Error ? err.message : m.common_load_error());
+  },
 }));
 
 function isIntegrationEnabled(...providerNames: string[]): boolean {
@@ -464,6 +490,69 @@ function statusMessage(status: string): string {
             {m.settings_mulverse_browse_integrations()}
           </Button>
         </Card>
+      {/if}
+    </section>
+
+    <section class="space-y-4" aria-labelledby="mulverse-modules-heading">
+      <div>
+        <h2 id="mulverse-modules-heading" class="text-lg font-semibold tracking-tight text-foreground">
+          {m.settings_mulverse_modules_title()}
+        </h2>
+        <p class="mt-1 text-sm leading-6 text-muted-foreground">
+          {m.settings_mulverse_modules_desc()}
+        </p>
+      </div>
+
+      {#if connection.data?.connected}
+        {@const connRecord = connection.data as typeof connection.data & { license_id?: string | null; scopes?: string[] }}
+        {#if connRecord.license_id || (connRecord.scopes && connRecord.scopes.length > 0)}
+          <Card class="flex flex-wrap items-center gap-3 border-border/50 bg-card/60 p-4 shadow-xs">
+            {#if connRecord.license_id}
+              <Badge variant="outline" class="font-mono text-xs">
+                {m.settings_mulverse_license_id()}: {connRecord.license_id}
+              </Badge>
+            {/if}
+            {#if connRecord.scopes && connRecord.scopes.length > 0}
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="text-xs text-muted-foreground">{m.settings_mulverse_scopes()}:</span>
+                {#each connRecord.scopes as scope (scope)}
+                  <Badge variant="secondary" class="font-mono text-[11px]">{scope}</Badge>
+                {/each}
+              </div>
+            {/if}
+          </Card>
+        {/if}
+      {/if}
+
+      {#if entitlementsQuery.data}
+        <div class="grid gap-4 md:grid-cols-3">
+          {#each entitlementsQuery.data.compiled_modules.filter((mod) => !mod.mandatory) as mod (mod.id)}
+            {@const isEnabled = entitlementsQuery.data.enabled_modules.includes(mod.id)}
+            <Card class="flex flex-col justify-between gap-4 border-border/50 bg-card/60 p-5 shadow-xs">
+              <div class="space-y-1">
+                <div class="flex items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold text-foreground">{mod.display_name}</h3>
+                  <Badge variant={isEnabled ? "success" : "secondary"}>
+                    {isEnabled ? m.settings_mulverse_enabled() : m.settings_mulverse_disable()}
+                  </Badge>
+                </div>
+                <p class="font-mono text-xs text-muted-foreground">{mod.route_prefix}</p>
+              </div>
+              <Button
+                size="sm"
+                variant={isEnabled ? "outline" : "default"}
+                disabled={toggleEntitlementMutation.isPending}
+                onclick={() =>
+                  toggleEntitlementMutation.mutate({
+                    moduleId: mod.id as import("@orbis/sdk").OrbisModuleId,
+                    enabled: !isEnabled,
+                  })}
+              >
+                {isEnabled ? m.settings_mulverse_disable() : m.settings_mulverse_enable()}
+              </Button>
+            </Card>
+          {/each}
+        </div>
       {/if}
     </section>
 

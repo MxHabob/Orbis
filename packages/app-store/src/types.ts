@@ -16,6 +16,7 @@ export type AppCategory =
   | "ai-service" // AI capabilities (OCR, STT, TTS)
   | "ai-vision" // AI and Computer Vision (Authen)
   | "payment-gateway" // Payment Gateways (Mada, Moyasar, Tabby, Tamara, etc.)
+  | "learning" // Learning Standards & External LRS (LTI 1.3, xAPI, Caliper)
   | "automation"; // Webhooks, REST APIs, workflow engines
 
 /** Connection status — mirrors AdapterStatus in infra-integration */

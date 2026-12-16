@@ -5,13 +5,7 @@ using <MainViewport>, <SidebarNav>, Entitlements gate, and <PermissionGate>.
 -->
 <script lang="ts">
 import * as m from "$lib/paraglide/messages";
-import {
-  AcademicCap,
-  BookOpen,
-  ChartBar,
-  ClipboardCheck,
-  DocumentCheck,
-} from "@orbis/icons";
+import { AcademicCap, BookOpen, ChartBar, ClipboardCheck } from "@orbis/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
 import MainViewport from "$lib/shell/main-viewport.svelte";
@@ -59,11 +53,6 @@ const navGroups = $derived([
               path: "analytics",
               label: m.learning_nav_analytics(),
               icon: ChartBar,
-            },
-            {
-              path: "standards",
-              label: m.learning_nav_standards(),
-              icon: DocumentCheck,
             },
           ],
         },

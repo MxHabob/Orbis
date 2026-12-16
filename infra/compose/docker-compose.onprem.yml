@@ -1,7 +1,7 @@
 # On-Premises School / University Deployment (PostgreSQL + Server + Worker + Optional LiveKit Sidecar)
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: orbis
@@ -44,7 +44,7 @@ services:
 
   # Optional sidecar for ORBIS LIVE (start with: docker compose --profile live up -d)
   livekit:
-    image: livekit/livekit-server:latest
+    image: livekit/livekit-server:v1.14
     profiles: ["live"]
     restart: unless-stopped
     command: --config /etc/livekit.yaml

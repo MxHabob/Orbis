@@ -38,6 +38,12 @@ export interface LmsCourseTreeDto {
   modules: LmsModuleDto[];
 }
 
+export interface LmsSyncGradesDto {
+  course_id: string;
+  section_subject_id: string;
+  synced_students: number;
+}
+
 export interface LmsCourseAnalyticsDto {
   course_id: string;
   total_events: number;
@@ -86,6 +92,33 @@ export interface LmsCaliperEnvelopeDto {
   data: Record<string, unknown>[];
 }
 
+export interface LmsAssignmentDto {
+  id: string;
+  course_id: string;
+  assessment_instrument_id?: string | null;
+  title: string;
+  title_ar?: string | null;
+  submission_mode: string;
+  max_score: string;
+  is_published: boolean;
+}
+
+export interface LmsQuizDto {
+  id: string;
+  course_id: string;
+  title: string;
+  max_attempts: number;
+}
+
+export interface UpdateLmsCourseRequest {
+  subject_id?: string;
+  section_subject_id?: string;
+  title?: string;
+  title_ar?: string;
+  description?: string;
+  status?: "draft" | "published" | "archived";
+}
+
 export function createLearningApi(transport: ApiTransport) {
   return {
     async listLearningCourses(
@@ -94,30 +127,25 @@ export function createLearningApi(transport: ApiTransport) {
       const query = sectionSubjectId
         ? `?section_subject_id=${encodeURIComponent(sectionSubjectId)}`
         : "";
-      const res = await transport.fetchApi<{ data: LmsCourseDto[] }>(
+      const res = await transport.fetchApi<LmsCourseDto[]>(
         `/api/v1/learning/courses${query}`,
       );
-      return res.data ?? [];
+      return Array.isArray(res) ? res : [];
     },
 
     async createLearningCourse(
       req: CreateLmsCourseRequest,
     ): Promise<LmsCourseDto> {
-      const res = await transport.fetchApi<{ data: LmsCourseDto }>(
-        "/api/v1/learning/courses",
-        {
-          method: "POST",
-          body: JSON.stringify(req),
-        },
-      );
-      return res.data;
+      return transport.fetchApi<LmsCourseDto>("/api/v1/learning/courses", {
+        method: "POST",
+        body: JSON.stringify(req),
+      });
     },
 
     async getLearningCourseTree(courseId: string): Promise<LmsCourseTreeDto> {
-      const res = await transport.fetchApi<{ data: LmsCourseTreeDto }>(
+      return transport.fetchApi<LmsCourseTreeDto>(
         `/api/v1/learning/courses/${encodeURIComponent(courseId)}/tree`,
       );
-      return res.data;
     },
 
     async createLearningModule(
@@ -129,14 +157,13 @@ export function createLearningApi(transport: ApiTransport) {
         is_published?: boolean;
       },
     ): Promise<LmsModuleDto> {
-      const res = await transport.fetchApi<{ data: LmsModuleDto }>(
+      return transport.fetchApi<LmsModuleDto>(
         `/api/v1/learning/courses/${encodeURIComponent(courseId)}/modules`,
         {
           method: "POST",
           body: JSON.stringify(req),
         },
       );
-      return res.data;
     },
 
     async createLearningLesson(
@@ -149,23 +176,30 @@ export function createLearningApi(transport: ApiTransport) {
         is_published?: boolean;
       },
     ): Promise<LmsLessonDto> {
-      const res = await transport.fetchApi<{ data: LmsLessonDto }>(
+      return transport.fetchApi<LmsLessonDto>(
         `/api/v1/learning/modules/${encodeURIComponent(moduleId)}/lessons`,
         {
           method: "POST",
           body: JSON.stringify(req),
         },
       );
-      return res.data;
     },
 
     async getLearningCourseAnalytics(
       courseId: string,
     ): Promise<LmsCourseAnalyticsDto> {
-      const res = await transport.fetchApi<{ data: LmsCourseAnalyticsDto }>(
+      return transport.fetchApi<LmsCourseAnalyticsDto>(
         `/api/v1/learning/courses/${encodeURIComponent(courseId)}/analytics`,
       );
-      return res.data;
+    },
+
+    async syncLearningCourseGrades(
+      courseId: string,
+    ): Promise<LmsSyncGradesDto> {
+      return transport.fetchApi<LmsSyncGradesDto>(
+        `/api/v1/learning/courses/${encodeURIComponent(courseId)}/sync-grades`,
+        { method: "POST" },
+      );
     },
 
     async createLearningQuestionBank(req: {
@@ -173,67 +207,231 @@ export function createLearningApi(transport: ApiTransport) {
       title_ar?: string;
       subject_id?: string;
     }): Promise<LmsQuestionBankDto> {
-      const res = await transport.fetchApi<{ data: LmsQuestionBankDto }>(
+      return transport.fetchApi<LmsQuestionBankDto>(
         "/api/v1/learning/question-banks",
         {
           method: "POST",
           body: JSON.stringify(req),
         },
       );
-      return res.data;
     },
 
     async importLearningQtiQuestion(
       bankId: string,
       req: { xml: string; default_points?: string },
     ): Promise<LmsQuestionDto> {
-      const res = await transport.fetchApi<{ data: LmsQuestionDto }>(
+      return transport.fetchApi<LmsQuestionDto>(
         `/api/v1/learning/question-banks/${encodeURIComponent(bankId)}/import-qti`,
         {
           method: "POST",
           body: JSON.stringify(req),
         },
       );
-      return res.data;
     },
 
     async listLearningDiscussions(
       courseId: string,
     ): Promise<LmsDiscussionThreadDto[]> {
-      const res = await transport.fetchApi<{ data: LmsDiscussionThreadDto[] }>(
+      const res = await transport.fetchApi<LmsDiscussionThreadDto[]>(
         `/api/v1/learning/courses/${encodeURIComponent(courseId)}/discussions`,
       );
-      return res.data ?? [];
+      return Array.isArray(res) ? res : [];
     },
 
     async createLearningDiscussion(
       courseId: string,
       req: { title: string; body: string },
     ): Promise<LmsDiscussionThreadDto> {
-      const res = await transport.fetchApi<{ data: LmsDiscussionThreadDto }>(
+      return transport.fetchApi<LmsDiscussionThreadDto>(
         `/api/v1/learning/courses/${encodeURIComponent(courseId)}/discussions`,
         {
           method: "POST",
           body: JSON.stringify(req),
         },
       );
-      return res.data;
     },
 
     async exportLearningCaliperEvents(
       courseId: string,
     ): Promise<LmsCaliperEnvelopeDto> {
-      const res = await transport.fetchApi<{ data: LmsCaliperEnvelopeDto }>(
+      return transport.fetchApi<LmsCaliperEnvelopeDto>(
         `/api/v1/learning/courses/${encodeURIComponent(courseId)}/caliper-events`,
       );
-      return res.data;
     },
 
     async getLearningLtiConfig(): Promise<LmsLtiConfigDto> {
-      const res = await transport.fetchApi<{ data: LmsLtiConfigDto }>(
-        "/api/v1/learning/lti/config",
+      return transport.fetchApi<LmsLtiConfigDto>("/api/v1/learning/lti/config");
+    },
+
+    async updateLearningCourse(
+      courseId: string,
+      req: UpdateLmsCourseRequest,
+    ): Promise<LmsCourseDto> {
+      return transport.fetchApi<LmsCourseDto>(
+        `/api/v1/learning/courses/${encodeURIComponent(courseId)}`,
+        { method: "PATCH", body: JSON.stringify(req) },
       );
-      return res.data;
+    },
+
+    async deleteLearningCourse(
+      courseId: string,
+    ): Promise<{ deleted: boolean; id: string }> {
+      return transport.fetchApi<{ deleted: boolean; id: string }>(
+        `/api/v1/learning/courses/${encodeURIComponent(courseId)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async updateLearningModule(
+      moduleId: string,
+      req: {
+        title?: string;
+        title_ar?: string;
+        sort_order?: number;
+        is_published?: boolean;
+      },
+    ): Promise<LmsModuleDto> {
+      return transport.fetchApi<LmsModuleDto>(
+        `/api/v1/learning/modules/${encodeURIComponent(moduleId)}`,
+        { method: "PATCH", body: JSON.stringify(req) },
+      );
+    },
+
+    async deleteLearningModule(
+      moduleId: string,
+    ): Promise<{ deleted: boolean; id: string }> {
+      return transport.fetchApi<{ deleted: boolean; id: string }>(
+        `/api/v1/learning/modules/${encodeURIComponent(moduleId)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async updateLearningLesson(
+      lessonId: string,
+      req: {
+        title?: string;
+        title_ar?: string;
+        lesson_type?: string;
+        duration_secs?: number;
+        sort_order?: number;
+        is_published?: boolean;
+      },
+    ): Promise<LmsLessonDto> {
+      return transport.fetchApi<LmsLessonDto>(
+        `/api/v1/learning/lessons/${encodeURIComponent(lessonId)}`,
+        { method: "PATCH", body: JSON.stringify(req) },
+      );
+    },
+
+    async deleteLearningLesson(
+      lessonId: string,
+    ): Promise<{ deleted: boolean; id: string }> {
+      return transport.fetchApi<{ deleted: boolean; id: string }>(
+        `/api/v1/learning/lessons/${encodeURIComponent(lessonId)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async listLearningQuestionBanks(): Promise<LmsQuestionBankDto[]> {
+      const res = await transport.fetchApi<LmsQuestionBankDto[]>(
+        "/api/v1/learning/question-banks",
+      );
+      return Array.isArray(res) ? res : [];
+    },
+
+    async deleteLearningQuestionBank(
+      bankId: string,
+    ): Promise<{ deleted: boolean; id: string }> {
+      return transport.fetchApi<{ deleted: boolean; id: string }>(
+        `/api/v1/learning/question-banks/${encodeURIComponent(bankId)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async listLearningQuestions(bankId: string): Promise<LmsQuestionDto[]> {
+      const res = await transport.fetchApi<LmsQuestionDto[]>(
+        `/api/v1/learning/question-banks/${encodeURIComponent(bankId)}/questions`,
+      );
+      return Array.isArray(res) ? res : [];
+    },
+
+    async listLearningAssignments(
+      courseId: string,
+    ): Promise<LmsAssignmentDto[]> {
+      const res = await transport.fetchApi<LmsAssignmentDto[]>(
+        `/api/v1/learning/courses/${encodeURIComponent(courseId)}/assignments`,
+      );
+      return Array.isArray(res) ? res : [];
+    },
+
+    async createLearningAssignment(
+      courseId: string,
+      req: {
+        title: string;
+        title_ar?: string;
+        max_score: string;
+        is_published?: boolean;
+      },
+    ): Promise<LmsAssignmentDto> {
+      return transport.fetchApi<LmsAssignmentDto>(
+        `/api/v1/learning/courses/${encodeURIComponent(courseId)}/assignments`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
+
+    async updateLearningAssignment(
+      assignmentId: string,
+      req: {
+        title?: string;
+        title_ar?: string;
+        max_score?: string;
+        is_published?: boolean;
+      },
+    ): Promise<LmsAssignmentDto> {
+      return transport.fetchApi<LmsAssignmentDto>(
+        `/api/v1/learning/assignments/${encodeURIComponent(assignmentId)}`,
+        { method: "PATCH", body: JSON.stringify(req) },
+      );
+    },
+
+    async deleteLearningAssignment(
+      assignmentId: string,
+    ): Promise<{ deleted: boolean; id: string }> {
+      return transport.fetchApi<{ deleted: boolean; id: string }>(
+        `/api/v1/learning/assignments/${encodeURIComponent(assignmentId)}`,
+        { method: "DELETE" },
+      );
+    },
+
+    async listLearningQuizzes(courseId: string): Promise<LmsQuizDto[]> {
+      const res = await transport.fetchApi<LmsQuizDto[]>(
+        `/api/v1/learning/courses/${encodeURIComponent(courseId)}/quizzes`,
+      );
+      return Array.isArray(res) ? res : [];
+    },
+
+    async createLearningQuiz(
+      courseId: string,
+      req: {
+        title: string;
+        title_ar?: string;
+        max_attempts?: number;
+        time_limit_mins?: number;
+      },
+    ): Promise<LmsQuizDto> {
+      return transport.fetchApi<LmsQuizDto>(
+        `/api/v1/learning/courses/${encodeURIComponent(courseId)}/quizzes`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
+
+    async deleteLearningQuiz(
+      quizId: string,
+    ): Promise<{ deleted: boolean; id: string }> {
+      return transport.fetchApi<{ deleted: boolean; id: string }>(
+        `/api/v1/learning/quizzes/${encodeURIComponent(quizId)}`,
+        { method: "DELETE" },
+      );
     },
   };
 }

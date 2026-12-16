@@ -1,0 +1,956 @@
+//! Orbis Live REST API handlers, enrollment verification, auto-attendance, and LiveKit webhooks.
+
+use axum::{
+    Extension, Json,
+    body::Bytes,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
+use chrono::{DateTime, Utc};
+use sea_orm::{ConnectionTrait, DatabaseConnection, Statement};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::livekit::{LiveKitConfig, VideoGrant, issue_access_token, verify_webhook_signature};
+
+/// Shared state injected into `orbis-live` router.
+#[derive(Clone)]
+pub struct LiveState {
+    pub db: DatabaseConnection,
+}
+
+/// Authenticated caller metadata injected by the host server middleware.
+#[derive(Debug, Clone, Copy)]
+pub struct LiveCaller {
+    pub org_id: Uuid,
+    pub user_id: Option<Uuid>,
+    pub can_manage_sessions: bool,
+}
+
+#[derive(Serialize)]
+pub struct LiveResponse<T: Serialize> {
+    pub data: T,
+}
+
+impl<T: Serialize> LiveResponse<T> {
+    pub fn ok(data: T) -> Json<Self> {
+        Json(Self { data })
+    }
+}
+
+#[derive(Debug)]
+pub struct LiveApiError {
+    pub status: StatusCode,
+    pub message: String,
+}
+
+impl LiveApiError {
+    pub fn bad_request(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            message: msg.into(),
+        }
+    }
+
+    pub fn unauthorized(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::UNAUTHORIZED,
+            message: msg.into(),
+        }
+    }
+
+    pub fn forbidden(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::FORBIDDEN,
+            message: msg.into(),
+        }
+    }
+
+    pub fn not_found(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::NOT_FOUND,
+            message: msg.into(),
+        }
+    }
+
+    pub fn internal(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: msg.into(),
+        }
+    }
+}
+
+impl IntoResponse for LiveApiError {
+    fn into_response(self) -> Response {
+        (
+            self.status,
+            Json(serde_json::json!({
+                "code": "LIVE_ERROR",
+                "message": self.message,
+            })),
+        )
+            .into_response()
+    }
+}
+
+impl From<sea_orm::DbErr> for LiveApiError {
+    fn from(err: sea_orm::DbErr) -> Self {
+        Self::internal(err.to_string())
+    }
+}
+
+#[derive(Serialize)]
+pub struct LiveModuleStatusDto {
+    pub module: &'static str,
+    pub status: &'static str,
+    pub livekit_configured: bool,
+    pub livekit_url: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct LiveSessionDto {
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub section_subject_id: Option<Uuid>,
+    pub scheduled_lesson_id: Option<Uuid>,
+    pub lms_lesson_id: Option<Uuid>,
+    pub host_user_id: Uuid,
+    pub title: String,
+    pub title_ar: Option<String>,
+    pub provider: String,
+    pub room_name: String,
+    pub external_join_url: Option<String>,
+    pub status: String,
+    pub scheduled_start_at: Option<DateTime<Utc>>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub ended_at: Option<DateTime<Utc>>,
+    pub recording_storage_key: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Deserialize)]
+pub struct ListSessionsQuery {
+    pub section_subject_id: Option<Uuid>,
+    pub status: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct CreateLiveSessionRequest {
+    pub title: String,
+    pub title_ar: Option<String>,
+    pub provider: Option<String>,
+    pub external_join_url: Option<String>,
+    pub section_subject_id: Option<Uuid>,
+    pub scheduled_lesson_id: Option<Uuid>,
+    pub lms_lesson_id: Option<Uuid>,
+    pub scheduled_start_at: Option<DateTime<Utc>>,
+    pub settings_json: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct JoinTokenResponseDto {
+    pub session_id: Uuid,
+    pub provider: String,
+    pub room_name: String,
+    pub role: String,
+    pub server_url: Option<String>,
+    pub token: Option<String>,
+    pub external_join_url: Option<String>,
+}
+
+const VALID_PROVIDERS: [&str; 5] = [
+    "livekit",
+    "external_zoom",
+    "external_meet",
+    "external_jitsi",
+    "external_url",
+];
+
+fn row_to_session_dto(row: &sea_orm::QueryResult) -> Result<LiveSessionDto, LiveApiError> {
+    Ok(LiveSessionDto {
+        id: row.try_get("", "id")?,
+        org_id: row.try_get("", "org_id")?,
+        section_subject_id: row.try_get("", "section_subject_id")?,
+        scheduled_lesson_id: row.try_get("", "scheduled_lesson_id")?,
+        lms_lesson_id: row.try_get("", "lms_lesson_id")?,
+        host_user_id: row.try_get("", "host_user_id")?,
+        title: row.try_get("", "title")?,
+        title_ar: row.try_get("", "title_ar")?,
+        provider: row.try_get("", "provider")?,
+        room_name: row.try_get("", "room_name")?,
+        external_join_url: row.try_get("", "external_join_url")?,
+        status: row.try_get("", "status")?,
+        scheduled_start_at: row.try_get("", "scheduled_start_at")?,
+        started_at: row.try_get("", "started_at")?,
+        ended_at: row.try_get("", "ended_at")?,
+        recording_storage_key: row.try_get("", "recording_storage_key")?,
+        created_at: row.try_get("", "created_at")?,
+    })
+}
+
+/// Return module readiness and LiveKit configuration presence.
+pub async fn status() -> Json<LiveResponse<LiveModuleStatusDto>> {
+    let lk = LiveKitConfig::from_env();
+    LiveResponse::ok(LiveModuleStatusDto {
+        module: "live",
+        status: "ready",
+        livekit_configured: lk.is_some(),
+        livekit_url: lk.map(|c| c.url),
+    })
+}
+
+/// List live virtual classroom sessions for the caller's organization.
+pub async fn list_sessions(
+    Extension(caller): Extension<LiveCaller>,
+    Query(query): Query<ListSessionsQuery>,
+    State(state): State<LiveState>,
+) -> Result<Json<LiveResponse<Vec<LiveSessionDto>>>, LiveApiError> {
+    let backend = state.db.get_database_backend();
+    let rows = if caller.can_manage_sessions {
+        state
+            .db
+            .query_all(Statement::from_sql_and_values(
+                backend,
+                "SELECT id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id,
+                        host_user_id, title, title_ar, provider, room_name, external_join_url,
+                        status, scheduled_start_at, started_at, ended_at, recording_storage_key, created_at
+                 FROM live_sessions
+                 WHERE org_id = $1
+                   AND ($2 IS NULL OR section_subject_id = $2)
+                   AND ($3 IS NULL OR status = $3)
+                 ORDER BY COALESCE(scheduled_start_at, created_at) DESC
+                 LIMIT 100",
+                vec![
+                    caller.org_id.into(),
+                    query.section_subject_id.into(),
+                    query.status.into(),
+                ],
+            ))
+            .await?
+    } else {
+        let user_id = caller
+            .user_id
+            .ok_or_else(|| LiveApiError::unauthorized("User session required"))?;
+        state
+            .db
+            .query_all(Statement::from_sql_and_values(
+                backend,
+                "SELECT ls.id, ls.org_id, ls.section_subject_id, ls.scheduled_lesson_id, ls.lms_lesson_id,
+                        ls.host_user_id, ls.title, ls.title_ar, ls.provider, ls.room_name, ls.external_join_url,
+                        ls.status, ls.scheduled_start_at, ls.started_at, ls.ended_at, ls.recording_storage_key, ls.created_at
+                 FROM live_sessions ls
+                 WHERE ls.org_id = $1
+                   AND ($2 IS NULL OR ls.section_subject_id = $2)
+                   AND ($3 IS NULL OR ls.status = $3)
+                   AND (
+                       ls.section_subject_id IS NULL
+                       OR EXISTS (
+                           SELECT 1
+                           FROM section_subjects ss
+                           INNER JOIN enrollments e ON e.org_id = ls.org_id AND e.section_id = ss.section_id
+                           INNER JOIN students s ON s.id = e.student_id AND s.org_id = ls.org_id
+                           WHERE ss.id = ls.section_subject_id
+                             AND s.user_id = $4
+                             AND s.is_deleted = false
+                             AND LOWER(e.status) = 'active'
+                       )
+                   )
+                 ORDER BY COALESCE(ls.scheduled_start_at, ls.created_at) DESC
+                 LIMIT 100",
+                vec![
+                    caller.org_id.into(),
+                    query.section_subject_id.into(),
+                    query.status.into(),
+                    user_id.into(),
+                ],
+            ))
+            .await?
+    };
+
+    let sessions = rows
+        .iter()
+        .map(row_to_session_dto)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(LiveResponse::ok(sessions))
+}
+
+/// Create a new live session (Self-hosted LiveKit or External Provider URL).
+pub async fn create_session(
+    Extension(caller): Extension<LiveCaller>,
+    State(state): State<LiveState>,
+    Json(req): Json<CreateLiveSessionRequest>,
+) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
+    if !caller.can_manage_sessions {
+        return Err(LiveApiError::forbidden(
+            "Insufficient permission to create live sessions",
+        ));
+    }
+    let host_user_id = caller
+        .user_id
+        .ok_or_else(|| LiveApiError::unauthorized("User session required"))?;
+
+    let title = req.title.trim();
+    if title.is_empty() {
+        return Err(LiveApiError::bad_request("Session title is required"));
+    }
+
+    let provider = req
+        .provider
+        .as_deref()
+        .unwrap_or("livekit")
+        .trim()
+        .to_ascii_lowercase();
+    if !VALID_PROVIDERS.contains(&provider.as_str()) {
+        return Err(LiveApiError::bad_request(format!(
+            "Unsupported live provider '{provider}'"
+        )));
+    }
+
+    let id = Uuid::new_v4();
+    let room_name = format!(
+        "orbis-{}-{}",
+        &caller.org_id.simple().to_string()[..8],
+        &id.simple().to_string()[..12]
+    );
+    let mut external_join_url = req
+        .external_join_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string);
+    if provider == "external_jitsi" && external_join_url.is_none() {
+        external_join_url = Some(format!("https://meet.jit.si/{room_name}"));
+    }
+    if provider != "livekit" && external_join_url.is_none() {
+        return Err(LiveApiError::bad_request(
+            "external_join_url is required for external live providers",
+        ));
+    }
+    if let Some(ref url) = external_join_url
+        && !(url.starts_with("https://") || url.starts_with("http://"))
+    {
+        return Err(LiveApiError::bad_request(
+            "external_join_url must start with https:// or http://",
+        ));
+    }
+    let now = Utc::now();
+
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "INSERT INTO live_sessions (
+                id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id,
+                host_user_id, title, title_ar, provider, room_name, external_join_url,
+                status, scheduled_start_at, settings_json, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'scheduled', $12, $13, $14, $15)",
+            vec![
+                id.into(),
+                caller.org_id.into(),
+                req.section_subject_id.into(),
+                req.scheduled_lesson_id.into(),
+                req.lms_lesson_id.into(),
+                host_user_id.into(),
+                title.into(),
+                req.title_ar.clone().into(),
+                provider.clone().into(),
+                room_name.clone().into(),
+                external_join_url.clone().into(),
+                req.scheduled_start_at.into(),
+                req.settings_json.into(),
+                now.into(),
+                now.into(),
+            ],
+        ))
+        .await?;
+
+    Ok(LiveResponse::ok(LiveSessionDto {
+        id,
+        org_id: caller.org_id,
+        section_subject_id: req.section_subject_id,
+        scheduled_lesson_id: req.scheduled_lesson_id,
+        lms_lesson_id: req.lms_lesson_id,
+        host_user_id,
+        title: title.to_string(),
+        title_ar: req.title_ar,
+        provider,
+        room_name,
+        external_join_url,
+        status: "scheduled".to_string(),
+        scheduled_start_at: req.scheduled_start_at,
+        started_at: None,
+        ended_at: None,
+        recording_storage_key: None,
+        created_at: now,
+    }))
+}
+
+/// Start a scheduled live session.
+pub async fn start_session(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
+    update_session_status(caller, session_id, &state.db, "live").await
+}
+
+/// End an active live session.
+pub async fn end_session(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
+    update_session_status(caller, session_id, &state.db, "ended").await
+}
+
+async fn update_session_status(
+    caller: LiveCaller,
+    session_id: Uuid,
+    db: &DatabaseConnection,
+    next_status: &str,
+) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
+    if !caller.can_manage_sessions {
+        return Err(LiveApiError::forbidden(
+            "Insufficient permission to manage live sessions",
+        ));
+    }
+
+    let now = Utc::now();
+    let backend = db.get_database_backend();
+    let sql = if next_status == "live" {
+        "UPDATE live_sessions SET status = 'live', started_at = COALESCE(started_at, $3), updated_at = $3
+         WHERE org_id = $1 AND id = $2"
+    } else {
+        "UPDATE live_sessions SET status = 'ended', ended_at = COALESCE(ended_at, $3), updated_at = $3
+         WHERE org_id = $1 AND id = $2"
+    };
+
+    let res = db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            sql,
+            vec![caller.org_id.into(), session_id.into(), now.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LiveApiError::not_found("Live session not found"));
+    }
+
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id,
+                    host_user_id, title, title_ar, provider, room_name, external_join_url,
+                    status, scheduled_start_at, started_at, ended_at, recording_storage_key, created_at
+             FROM live_sessions WHERE org_id = $1 AND id = $2",
+            vec![caller.org_id.into(), session_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LiveApiError::not_found("Live session not found"))?;
+
+    Ok(LiveResponse::ok(row_to_session_dto(&row)?))
+}
+
+/// Issue a LiveKit JWT join token or return the external meeting join URL after strict enrollment checks.
+pub async fn join_token(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+) -> Result<Json<LiveResponse<JoinTokenResponseDto>>, LiveApiError> {
+    let user_id = caller
+        .user_id
+        .ok_or_else(|| LiveApiError::unauthorized("User session required"))?;
+    let backend = state.db.get_database_backend();
+
+    let session_row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, section_subject_id, scheduled_lesson_id, host_user_id, provider,
+                    room_name, external_join_url, status, started_at
+             FROM live_sessions WHERE org_id = $1 AND id = $2",
+            vec![caller.org_id.into(), session_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LiveApiError::not_found("Live session not found"))?;
+
+    let status: String = session_row.try_get("", "status")?;
+    if status == "ended" || status == "cancelled" {
+        return Err(LiveApiError::bad_request(
+            "This live session has already ended",
+        ));
+    }
+
+    let host_user_id: Uuid = session_row.try_get("", "host_user_id")?;
+    let is_host = caller.can_manage_sessions || host_user_id == user_id;
+    if !is_host && status != "live" {
+        return Err(LiveApiError::bad_request(
+            "This live session has not started yet",
+        ));
+    }
+
+    let section_subject_id: Option<Uuid> = session_row.try_get("", "section_subject_id")?;
+    let scheduled_lesson_id: Option<Uuid> = session_row.try_get("", "scheduled_lesson_id")?;
+    let started_at: Option<DateTime<Utc>> = session_row.try_get("", "started_at")?;
+
+    // Resolve student_id if caller is a student, and enforce section enrollment when section_subject_id is set.
+    let student_id = resolve_and_authorize_student(
+        &state.db,
+        caller.org_id,
+        user_id,
+        section_subject_id,
+        is_host,
+    )
+    .await?;
+
+    let role = if is_host { "host" } else { "student" };
+    let now = Utc::now();
+    let provider: String = session_row.try_get("", "provider")?;
+    let room_name: String = session_row.try_get("", "room_name")?;
+    let external_join_url: Option<String> = session_row.try_get("", "external_join_url")?;
+
+    // Upsert participant record
+    let participant_id = Uuid::new_v4();
+    let joined_at_initial = if provider == "livekit" {
+        None
+    } else {
+        Some(now)
+    };
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "INSERT INTO live_session_participants (
+                id, org_id, session_id, user_id, student_id, role, joined_at, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (org_id, session_id, user_id)
+             DO UPDATE SET student_id = COALESCE(EXCLUDED.student_id, live_session_participants.student_id),
+                           role = EXCLUDED.role,
+                           joined_at = COALESCE(live_session_participants.joined_at, EXCLUDED.joined_at),
+                           updated_at = EXCLUDED.updated_at",
+            vec![
+                participant_id.into(),
+                caller.org_id.into(),
+                session_id.into(),
+                user_id.into(),
+                student_id.into(),
+                role.into(),
+                joined_at_initial.into(),
+                now.into(),
+                now.into(),
+            ],
+        ))
+        .await?;
+
+    if provider == "livekit" {
+        let cfg = LiveKitConfig::from_env().ok_or_else(|| {
+            LiveApiError::internal(
+                "LiveKit is not configured (LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET)",
+            )
+        })?;
+        let token = issue_access_token(
+            &cfg,
+            &user_id.to_string(),
+            None,
+            VideoGrant {
+                room_join: true,
+                room: room_name.clone(),
+                room_admin: is_host,
+                can_publish: is_host,
+                can_subscribe: true,
+                can_publish_data: true,
+            },
+            900,
+        )
+        .map_err(LiveApiError::internal)?;
+
+        Ok(LiveResponse::ok(JoinTokenResponseDto {
+            session_id,
+            provider,
+            room_name,
+            role: role.to_string(),
+            server_url: Some(cfg.url),
+            token: Some(token),
+            external_join_url: None,
+        }))
+    } else {
+        // External provider: mark attendance on verified join click if student & academic link exist.
+        if let Some(sid) = student_id {
+            let _ = record_live_attendance(
+                &state.db,
+                caller.org_id,
+                session_id,
+                sid,
+                section_subject_id,
+                scheduled_lesson_id,
+                started_at,
+                now,
+            )
+            .await;
+        }
+        Ok(LiveResponse::ok(JoinTokenResponseDto {
+            session_id,
+            provider,
+            room_name,
+            role: role.to_string(),
+            server_url: None,
+            token: None,
+            external_join_url,
+        }))
+    }
+}
+
+async fn resolve_and_authorize_student(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+    user_id: Uuid,
+    section_subject_id: Option<Uuid>,
+    is_host: bool,
+) -> Result<Option<Uuid>, LiveApiError> {
+    let backend = db.get_database_backend();
+    let student_row = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id FROM students WHERE org_id = $1 AND user_id = $2 AND is_deleted = false LIMIT 1",
+            vec![org_id.into(), user_id.into()],
+        ))
+        .await?;
+    let student_id = student_row.and_then(|r| r.try_get::<Uuid>("", "id").ok());
+
+    if is_host {
+        return Ok(student_id);
+    }
+
+    if let Some(ss_id) = section_subject_id {
+        let sid = student_id.ok_or_else(|| {
+            LiveApiError::forbidden("Only enrolled students or instructors can join this session")
+        })?;
+        let enrolled = db
+            .query_one(Statement::from_sql_and_values(
+                backend,
+                "SELECT 1 AS ok
+                 FROM section_subjects ss
+                 INNER JOIN enrollments e ON e.org_id = $1 AND e.section_id = ss.section_id
+                 WHERE ss.id = $2 AND e.student_id = $3 AND LOWER(e.status) = 'active'
+                 LIMIT 1",
+                vec![org_id.into(), ss_id.into(), sid.into()],
+            ))
+            .await?;
+        if enrolled.is_none() {
+            return Err(LiveApiError::forbidden(
+                "You are not actively enrolled in this section",
+            ));
+        }
+    }
+
+    Ok(student_id)
+}
+
+#[derive(Deserialize)]
+struct LiveKitWebhookPayload {
+    event: String,
+    room: Option<LiveKitWebhookRoom>,
+    participant: Option<LiveKitWebhookParticipant>,
+}
+
+#[derive(Deserialize)]
+struct LiveKitWebhookRoom {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct LiveKitWebhookParticipant {
+    identity: String,
+}
+
+/// Handle signed LiveKit Server Webhooks (`participant_joined`, `participant_left`).
+pub async fn handle_livekit_webhook(
+    State(state): State<LiveState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, LiveApiError> {
+    let cfg = LiveKitConfig::from_env()
+        .ok_or_else(|| LiveApiError::internal("LiveKit webhook secret not configured"))?;
+    let auth_header = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| LiveApiError::unauthorized("Missing Authorization header"))?;
+
+    verify_webhook_signature(&cfg, auth_header, &body).map_err(LiveApiError::unauthorized)?;
+
+    let payload: LiveKitWebhookPayload = serde_json::from_slice(&body)
+        .map_err(|e| LiveApiError::bad_request(format!("Invalid webhook JSON: {e}")))?;
+
+    let room_name = match payload.room.map(|r| r.name) {
+        Some(name) => name,
+        None => return Ok(StatusCode::OK),
+    };
+    let identity_str = match payload.participant.map(|p| p.identity) {
+        Some(id) => id,
+        None => return Ok(StatusCode::OK),
+    };
+    let Ok(user_id) = Uuid::parse_str(&identity_str) else {
+        return Ok(StatusCode::OK);
+    };
+
+    let backend = state.db.get_database_backend();
+    let Some(session_row) = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id, started_at
+             FROM live_sessions WHERE room_name = $1 LIMIT 1",
+            vec![room_name.into()],
+        ))
+        .await?
+    else {
+        return Ok(StatusCode::OK);
+    };
+
+    let session_id: Uuid = session_row.try_get("", "id")?;
+    let org_id: Uuid = session_row.try_get("", "org_id")?;
+    let section_subject_id: Option<Uuid> = session_row.try_get("", "section_subject_id")?;
+    let scheduled_lesson_id: Option<Uuid> = session_row.try_get("", "scheduled_lesson_id")?;
+    let lms_lesson_id: Option<Uuid> = session_row.try_get("", "lms_lesson_id")?;
+    let started_at: Option<DateTime<Utc>> = session_row.try_get("", "started_at")?;
+    let now = Utc::now();
+
+    match payload.event.as_str() {
+        "participant_joined" => {
+            state
+                .db
+                .execute(Statement::from_sql_and_values(
+                    backend,
+                    "UPDATE live_session_participants
+                     SET joined_at = COALESCE(joined_at, $4), updated_at = $4
+                     WHERE org_id = $1 AND session_id = $2 AND user_id = $3",
+                    vec![org_id.into(), session_id.into(), user_id.into(), now.into()],
+                ))
+                .await?;
+
+            if let Some(p_row) = state
+                .db
+                .query_one(Statement::from_sql_and_values(
+                    backend,
+                    "SELECT student_id FROM live_session_participants
+                     WHERE org_id = $1 AND session_id = $2 AND user_id = $3 LIMIT 1",
+                    vec![org_id.into(), session_id.into(), user_id.into()],
+                ))
+                .await?
+                && let Ok(Some(student_id)) = p_row.try_get::<Option<Uuid>>("", "student_id")
+            {
+                let _ = record_live_attendance(
+                    &state.db,
+                    org_id,
+                    session_id,
+                    student_id,
+                    section_subject_id,
+                    scheduled_lesson_id,
+                    started_at,
+                    now,
+                )
+                .await;
+            }
+        }
+        "participant_left" => {
+            if let Some(p_row) = state
+                .db
+                .query_one(Statement::from_sql_and_values(
+                    backend,
+                    "SELECT student_id, joined_at FROM live_session_participants
+                     WHERE org_id = $1 AND session_id = $2 AND user_id = $3 LIMIT 1",
+                    vec![org_id.into(), session_id.into(), user_id.into()],
+                ))
+                .await?
+            {
+                let joined_at: Option<DateTime<Utc>> = p_row.try_get("", "joined_at")?;
+                let delta_secs = joined_at
+                    .map(|j| (now - j).num_seconds().max(0) as i32)
+                    .unwrap_or(0);
+                state
+                    .db
+                    .execute(Statement::from_sql_and_values(
+                        backend,
+                        "UPDATE live_session_participants
+                         SET left_at = $4, duration_secs = duration_secs + $5, updated_at = $4
+                         WHERE org_id = $1 AND session_id = $2 AND user_id = $3",
+                        vec![
+                            org_id.into(),
+                            session_id.into(),
+                            user_id.into(),
+                            now.into(),
+                            delta_secs.into(),
+                        ],
+                    ))
+                    .await?;
+
+                if let (Some(lesson_id), Ok(Some(student_id))) = (
+                    lms_lesson_id,
+                    p_row.try_get::<Option<Uuid>>("", "student_id"),
+                ) && delta_secs >= 60
+                {
+                    let _ = record_lms_live_completion(
+                        &state.db, org_id, lesson_id, student_id, session_id, now,
+                    )
+                    .await;
+                }
+            }
+        }
+        _ => {}
+    }
+
+    Ok(StatusCode::OK)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn record_live_attendance(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+    session_id: Uuid,
+    student_id: Uuid,
+    section_subject_id: Option<Uuid>,
+    scheduled_lesson_id: Option<Uuid>,
+    started_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> Result<(), sea_orm::DbErr> {
+    if section_subject_id.is_none() && scheduled_lesson_id.is_none() {
+        return Ok(());
+    }
+    let backend = db.get_database_backend();
+    let section_id: Option<Uuid> = if let Some(ss_id) = section_subject_id {
+        db.query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT section_id FROM section_subjects WHERE id = $1 LIMIT 1",
+            vec![ss_id.into()],
+        ))
+        .await?
+        .and_then(|r| r.try_get::<Option<Uuid>>("", "section_id").ok())
+        .flatten()
+    } else {
+        None
+    };
+
+    let status = match started_at {
+        Some(start) if (now - start).num_minutes() > 10 => "late",
+        _ => "present",
+    };
+    let attendance_date = now.date_naive();
+    let att_id = Uuid::new_v4();
+
+    if let Some(lesson_id) = scheduled_lesson_id {
+        db.execute(Statement::from_sql_and_values(
+            backend,
+            "INSERT INTO attendances (
+                id, org_id, student_id, section_id, section_subject_id, scheduled_lesson_id,
+                attendance_date, status, notes, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Auto-marked via Orbis Live', $9, $9)
+             ON CONFLICT (student_id, scheduled_lesson_id, attendance_date)
+             WHERE scheduled_lesson_id IS NOT NULL
+             DO NOTHING",
+            vec![
+                att_id.into(),
+                org_id.into(),
+                student_id.into(),
+                section_id.into(),
+                section_subject_id.into(),
+                lesson_id.into(),
+                attendance_date.into(),
+                status.into(),
+                now.into(),
+            ],
+        ))
+        .await?;
+    } else if let Some(ss_id) = section_subject_id {
+        db.execute(Statement::from_sql_and_values(
+            backend,
+            "INSERT INTO attendances (
+                id, org_id, student_id, section_id, section_subject_id, scheduled_lesson_id,
+                attendance_date, status, notes, created_at, updated_at
+             ) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, 'Auto-marked via Orbis Live', $8, $8)
+             ON CONFLICT (student_id, section_subject_id, attendance_date)
+             WHERE scheduled_lesson_id IS NULL
+             DO NOTHING",
+            vec![
+                att_id.into(),
+                org_id.into(),
+                student_id.into(),
+                section_id.into(),
+                ss_id.into(),
+                attendance_date.into(),
+                status.into(),
+                now.into(),
+            ],
+        ))
+        .await?;
+    }
+
+    db.execute(Statement::from_sql_and_values(
+        backend,
+        "UPDATE live_session_participants SET attendance_marked = true, updated_at = $4
+         WHERE org_id = $1 AND session_id = $2 AND student_id = $3",
+        vec![
+            org_id.into(),
+            session_id.into(),
+            student_id.into(),
+            now.into(),
+        ],
+    ))
+    .await?;
+
+    Ok(())
+}
+
+async fn record_lms_live_completion(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+    lesson_id: Uuid,
+    student_id: Uuid,
+    session_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), sea_orm::DbErr> {
+    let backend = db.get_database_backend();
+    let progress_id = Uuid::new_v4();
+    db.execute(Statement::from_sql_and_values(
+        backend,
+        "INSERT INTO lms_lesson_progress (id, org_id, lesson_id, student_id, status, progress_pct, completed_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'completed', 100, $5, $5)
+         ON CONFLICT (org_id, lesson_id, student_id)
+         DO UPDATE SET status = 'completed', progress_pct = 100, completed_at = COALESCE(lms_lesson_progress.completed_at, EXCLUDED.completed_at), updated_at = EXCLUDED.updated_at",
+        vec![progress_id.into(), org_id.into(), lesson_id.into(), student_id.into(), now.into()],
+    ))
+    .await?;
+
+    if let Some(course_row) = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT m.course_id FROM lms_lessons l
+             INNER JOIN lms_modules m ON m.id = l.module_id
+             WHERE l.org_id = $1 AND l.id = $2 LIMIT 1",
+            vec![org_id.into(), lesson_id.into()],
+        ))
+        .await?
+    {
+        let course_id: Uuid = course_row.try_get("", "course_id")?;
+        let event_id = Uuid::new_v4();
+        let payload = serde_json::json!({ "live_session_id": session_id });
+        db.execute(Statement::from_sql_and_values(
+            backend,
+            "INSERT INTO lms_activity_events (id, org_id, student_id, course_id, verb, object_type, object_id, payload_json, occurred_at)
+             VALUES ($1, $2, $3, $4, 'attended', 'live_session', $5, $6, $7)",
+            vec![
+                event_id.into(),
+                org_id.into(),
+                student_id.into(),
+                course_id.into(),
+                lesson_id.into(),
+                payload.to_string().into(),
+                now.into(),
+            ],
+        ))
+        .await?;
+    }
+
+    Ok(())
+}
