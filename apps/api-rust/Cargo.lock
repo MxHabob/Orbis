@@ -2494,7 +2494,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-app"
-version = "1.2.34"
+version = "1.2.35"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-cli"
-version = "1.2.34"
+version = "1.2.35"
 dependencies = [
  "anyhow",
  "bcrypt",
@@ -2644,7 +2644,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-server"
-version = "1.2.34"
+version = "1.2.35"
 dependencies = [
  "aes-gcm",
  "axum",
