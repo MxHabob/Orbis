@@ -151,30 +151,37 @@ export default function LiveSessionsScreen() {
 
       <ScreenScrollView
         edges={["bottom", "left", "right"]}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={{
+          width: "100%",
+          maxWidth: 680,
+          alignSelf: "center",
+          paddingHorizontal: 16,
+          paddingTop: 12,
+          paddingBottom: 100,
+        }}
         onRefresh={() => sessionsQuery.refetch()}
         refreshing={sessionsQuery.isRefetching}
       >
-        {!entitlementsLoading && !liveEnabled ? (
+        {entitlementsLoading || sessionsQuery.isLoading ? (
+          <View className="gap-three rounded-md border border-border bg-card p-three">
+            <Skeleton width="100%" height={44} borderRadius={6} />
+            <Skeleton width="100%" height={44} borderRadius={6} />
+            <Skeleton width="100%" height={44} borderRadius={6} />
+          </View>
+        ) : !liveEnabled ? (
           <EmptyState
-            icon={<Camera size={32} color={theme.mutedForeground} />}
+            icon={<Camera size={28} color={theme.mutedForeground} />}
             title={t("live_disabled_title")}
             description={t("live_disabled_desc")}
           />
-        ) : sessionsQuery.isLoading ? (
-          <View className="gap-three p-four">
-            <Skeleton height={64} />
-            <Skeleton height={64} />
-            <Skeleton height={64} />
-          </View>
         ) : (sessionsQuery.data ?? []).length === 0 ? (
           <EmptyState
-            icon={<Camera size={32} color={theme.mutedForeground} />}
+            icon={<Camera size={28} color={theme.mutedForeground} />}
             title={t("live_empty_title")}
             description={t("live_empty_desc")}
           />
         ) : (
-          <View className="m-four rounded-md border border-border bg-card overflow-hidden">
+          <View className="overflow-hidden rounded-md border border-border bg-card">
             {(sessionsQuery.data ?? []).map((session, idx) => (
               <React.Fragment key={session.id}>
                 {idx > 0 && <Divider />}
@@ -185,9 +192,11 @@ export default function LiveSessionsScreen() {
                       : session.title
                   }
                   subtitle={`${session.provider} · ${session.room_name}`}
+                  left={<Camera size={19} color={theme.mutedForeground} />}
                   right={
                     <View className="flex-row items-center gap-two">
                       <Badge
+                        size="sm"
                         variant={
                           session.status === "live" ? "success" : "secondary"
                         }
