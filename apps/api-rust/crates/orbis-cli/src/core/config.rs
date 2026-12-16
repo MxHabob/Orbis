@@ -18,10 +18,10 @@ pub fn http_client() -> &'static reqwest::Client {
 
 pub const DEFAULT_API_IMAGE: &str = "ghcr.io/mxhabob/orbis-api:1.2.14";
 pub const DEFAULT_WEB_IMAGE: &str = "ghcr.io/mxhabob/orbis-web:latest";
-pub const DEFAULT_POSTGRES_IMAGE: &str = "postgres:16-alpine";
+pub const DEFAULT_POSTGRES_IMAGE: &str = "postgres:17-alpine";
 pub const DEFAULT_API_PORT: u16 = 3000;
 pub const DEFAULT_WEB_PORT: u16 = 4173;
-pub const DEFAULT_LIVEKIT_IMAGE: &str = "livekit/livekit-server:v1.8";
+pub const DEFAULT_LIVEKIT_IMAGE: &str = "livekit/livekit-server:v1.14";
 pub const DEFAULT_LIVEKIT_PORT: u16 = 7880;
 
 /// Supported deployment targets (extensible for future platforms).
