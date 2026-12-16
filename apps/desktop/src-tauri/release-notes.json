@@ -2,18 +2,52 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.36",
+      "releaseDate": "2026-12-16",
+      "title": "Orbis v1.2.36",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "use ubuntu:24.04 runtime base image to match GLIBC 2.39 (docker)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.35",
       "releaseDate": "2026-12-16",
       "title": "Orbis v1.2.35",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Introduces Orbis Live (dual-provider virtual classrooms with self-hosted LiveKit SFU and Zoom/Google Meet/Jitsi external integrations), automatic attendance & LMS Caliper 1.2 integration, `orbis live` CLI sidecar management, Mulverse license entitlement gating, and unified `infra/` deployment consolidation.",
       "sections": [
         {
           "type": "feature",
           "title": "Added",
           "items": [
             {
-              "title": "Added",
-              "description": "implement Orbis Live, app-store integrations, infra consolidation, and CLI/Mulverse hardening (live)"
+              "title": "Orbis Live (`orbis-live`)",
+              "description": "Virtual classroom session management, strict enrollment authorization, LiveKit JWT issuance & signed webhooks, automatic attendance marking, and LMS progress/Caliper 1.2 events."
+            },
+            {
+              "title": "Cross-Platform Live UI",
+              "description": "Web/Desktop LiveKit classroom stage (`livekit-client`), Mobile LiveKit screen (`@livekit/react-native`), and shared `ConnectedIntegrationsBar` component."
+            },
+            {
+              "title": "App Store Integrations",
+              "description": "Added `Zoom`, `Google Meet`, `Jitsi Meet`, `LiveKit Cloud`, `LTI 1.3`, `xAPI LRS`, and `Caliper 1.2` with official brand icons."
+            },
+            {
+              "title": "CLI & Infrastructure",
+              "description": "Added `orbis live` Docker SFU management, redesigned cross-platform Orbis Lime ASCII banner, improved Docker permission diagnostics, and consolidated deployment configs into `infra/`."
+            },
+            {
+              "title": "Security & Licensing",
+              "description": "Added HTTP security headers, request body limits, and license-gated module entitlement checks."
             }
           ]
         }
