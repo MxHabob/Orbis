@@ -48,7 +48,7 @@ async fn fetch_admins(db: &DatabaseConnection) -> Result<Vec<AdminRow>> {
             INNER JOIN persons p ON p.id = u.person_id
             INNER JOIN user_role_assignments ura ON ura.user_id = u.id
         WHERE u.status = 'active'
-            AND u.is_deleted = 0
+            AND u.is_deleted = FALSE
             AND ura.role_id IN ('super_admin', 'admin')
         ORDER BY u.created_at ASC
     "#;

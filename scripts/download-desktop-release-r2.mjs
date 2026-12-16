@@ -50,18 +50,21 @@ export function desktopArtifactEntries(manifest, version, endpoint) {
   }
   if (!manifest.notes?.trim())
     throw new Error("Updater manifest is missing release notes.");
-  const directory = new URL(`releases/v${version}/`, endpoint);
+  const directory = new URL(`releases/v${version}/desktop/`, endpoint);
+  const legacyDirectory = new URL(`releases/v${version}/`, endpoint);
   return desktopTargets.flatMap((target) => {
     const entry = manifest.platforms?.[target.target];
     if (!entry && target.optional) return [];
     const url = new URL(entry?.url ?? "", directory);
     const name = decodeURIComponent(url.pathname.split("/").at(-1));
+    const matchesDesktopUrl = url.href === new URL(name, directory).href;
+    const matchesLegacyUrl = url.href === new URL(name, legacyDirectory).href;
     if (
       typeof entry?.signature !== "string" ||
       !entry.signature.trim() ||
       !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name) ||
       !target.pattern.test(name) ||
-      url.href !== new URL(name, directory).href
+      (!matchesDesktopUrl && !matchesLegacyUrl)
     ) {
       throw new Error(
         `Invalid signed artifact for ${target.target} in ${version}.`,
@@ -166,7 +169,8 @@ export async function downloadDesktopRelease({
     throw new Error("Expected a desktop release version.");
   if (!artifactDir) throw new Error("RELEASE_ARTIFACT_DIR is required.");
   const endpoint = normalizeUpdaterEndpoint(updaterEndpoint);
-  const directory = new URL(`releases/v${version}/`, endpoint);
+  const directory = new URL(`releases/v${version}/desktop/`, endpoint);
+  const legacyDirectory = new URL(`releases/v${version}/`, endpoint);
   async function get(url, optional = false) {
     const response = await fetcher(url, {
       redirect: "error",
@@ -178,7 +182,9 @@ export async function downloadDesktopRelease({
     return response;
   }
 
-  const tagged = await get(new URL("latest.json", directory), true);
+  const tagged =
+    (await get(new URL("latest.json", directory), true)) ??
+    (await get(new URL("latest.json", legacyDirectory), true));
   const legacy = tagged ? null : await (await get(endpoint, true))?.json();
   const manifest = tagged
     ? await tagged.json()

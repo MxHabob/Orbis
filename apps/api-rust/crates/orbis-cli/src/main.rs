@@ -87,14 +87,17 @@ enum MenuChoice {
     Restart,
     Logs,
     Info,
+    Upgrade,
     License,
     Doctor,
     Backup,
+    Restore,
     Web,
     Live,
     Tls,
     LaunchDesktop,
     ResetPassword,
+    Modules,
     SelfUpdate,
     Exit,
 }
@@ -158,9 +161,11 @@ fn build_menu(
         push("Restart API Server", MenuChoice::Restart);
         push("Stream API Logs", MenuChoice::Logs);
         push("API Endpoints & Mobile Guide", MenuChoice::Info);
+        push("Upgrade API & Web UI (Docker)", MenuChoice::Upgrade);
         push("Manage License", MenuChoice::License);
         push("Run Diagnostics (Doctor)", MenuChoice::Doctor);
         push("Backup Database", MenuChoice::Backup);
+        push("Restore Database", MenuChoice::Restore);
         push("Manage Web UI (Docker)", MenuChoice::Web);
         push("Manage LiveKit SFU (Docker)", MenuChoice::Live);
         push("Local HTTPS / TLS Certificates", MenuChoice::Tls);
@@ -168,6 +173,7 @@ fn build_menu(
         if status.has_admin {
             push("Reset Admin Password", MenuChoice::ResetPassword);
         }
+        push("List Modules & Entitlements", MenuChoice::Modules);
         push("Reconfigure Environment (Init)", MenuChoice::Init);
     } else {
         push("Initialize Environment (Setup Wizard)", MenuChoice::Init);
@@ -233,14 +239,23 @@ async fn main() -> Result<()> {
                 }
                 Ok(())
             }
+            MenuChoice::Upgrade => commands::start::upgrade_interactive().await,
             MenuChoice::License => commands::license::execute(None).await,
             MenuChoice::Doctor => commands::doctor::execute().await,
             MenuChoice::Backup => commands::backup::execute().await,
+            MenuChoice::Restore => {
+                let path = ui::prompts::prompt_text("Path to backup file:")?;
+                commands::backup::restore(&std::path::PathBuf::from(path.trim())).await
+            }
             MenuChoice::Web => commands::start::web(None).await,
             MenuChoice::Live => commands::start::live(None).await,
             MenuChoice::Tls => commands::tls::execute(None).await,
             MenuChoice::LaunchDesktop => commands::start::launch_desktop(),
             MenuChoice::ResetPassword => commands::reset_password::execute(None, false).await,
+            MenuChoice::Modules => {
+                print_modules_registry();
+                Ok(())
+            }
             MenuChoice::SelfUpdate => core::r2::self_update_cli().await,
             MenuChoice::Exit => break,
         };

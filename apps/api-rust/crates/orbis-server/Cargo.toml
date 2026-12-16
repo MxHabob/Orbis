@@ -1,6 +1,6 @@
 [package]
 name = "orbis-server"
-version = "1.2.37"
+version = "1.2.38"
 edition = "2024"
 default-run = "orbis-server"
 
@@ -40,13 +40,12 @@ hex.workspace = true
 aes-gcm = "0.10"
 rust_decimal.workspace = true
 utoipa = { version = "4.2.3", features = ["axum_extras", "uuid", "chrono", "decimal"] }
-utoipa-swagger-ui = { version = "6.0.0", features = ["axum"] }
 tower-http = { workspace = true, features = ["cors"] }
 mdns-sd = "0.21.6"
 roxmltree = "0.20.0"
 sha2.workspace = true
 base64 = "0.23.1"
-zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [[bin]]
 name = "export_openapi"

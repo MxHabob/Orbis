@@ -406,13 +406,11 @@ jobs:
           aws --version
           node release-tools/apps/desktop/scripts/upload-tauri-updater-r2.mjs
 
-      - name: Publish release with essential end-user desktop artifacts
+      - name: Publish GitHub Release (notes only; artifacts hosted in R2)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
           generate_release_notes: true
-          files: |
-            github-release-assets/*
 
   sync-mulverse:
     name: Sync signed desktop release to Mulverse

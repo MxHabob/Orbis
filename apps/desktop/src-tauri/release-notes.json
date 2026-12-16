@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.38",
+      "releaseDate": "2026-12-16",
+      "title": "Orbis v1.2.38",
+      "subtitle": "Hardens production API endpoints by disabling OpenAPI/Swagger exposure and sanitizing internal errors, improves Orbis CLI Docker/TLS/upgrade workflows and interactive menu actions, and unifies Cloudflare R2 release storage under `releases/vX.Y.Z/` with 3-release retention.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "harden production API, unify R2 layout, and drop GH release assets (security,cli,release)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.37",
       "releaseDate": "2026-12-16",
       "title": "Orbis v1.2.37",

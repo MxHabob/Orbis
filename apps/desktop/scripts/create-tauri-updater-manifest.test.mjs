@@ -30,7 +30,7 @@ test("creates Windows updater metadata using the signed setup installer on R2", 
       notes: "# Orbis v1.2.3\n\n## Summary\n\nMaintenance release.",
       platforms: {
         "windows-x86_64": {
-          url: "https://updates.mulverse.com/orbis/releases/v1.2.3/Orbis_1.2.3_x64-setup.exe",
+          url: "https://updates.mulverse.com/orbis/releases/v1.2.3/desktop/Orbis_1.2.3_x64-setup.exe",
           signature: "signed-signature",
         },
       },
@@ -47,7 +47,7 @@ test("creates macOS updater metadata for the Apple Silicon archive", () => {
 
   assert.equal(
     manifest.platforms["darwin-aarch64"].url,
-    "https://updates.mulverse.com/orbis/releases/v1.2.3/Orbis.app.tar.gz",
+    "https://updates.mulverse.com/orbis/releases/v1.2.3/desktop/Orbis.app.tar.gz",
   );
 });
 
@@ -72,7 +72,7 @@ test("creates Linux updater metadata for the x86_64 AppImage", () => {
 
   assert.equal(
     manifest.platforms["linux-x86_64"].url,
-    "https://updates.mulverse.com/orbis/releases/v1.2.3/Orbis-1.2.3-linux-x86_64.AppImage",
+    "https://updates.mulverse.com/orbis/releases/v1.2.3/desktop/Orbis-1.2.3-linux-x86_64.AppImage",
   );
 });
 
@@ -220,10 +220,10 @@ test("plans Orbis R2 uploads under the isolated product prefix", () => {
     assert.deepEqual(
       plan.map((item) => item.destination),
       [
-        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${windowsName}`,
-        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${macName}`,
-        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${linuxName}`,
-        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/latest.json`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/desktop/${windowsName}`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/desktop/${macName}`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/desktop/${linuxName}`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/desktop/latest.json`,
         "s3://mulverse-desktop-updates/orbis/latest.json",
       ],
     );
@@ -298,17 +298,17 @@ test("validates R2 retention policy floor and uploads installers + downloads.jso
     const destinations = plan.map((item) => item.destination);
     assert.ok(
       destinations.includes(
-        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${macDmgName}`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/desktop/${macDmgName}`,
       ),
     );
     assert.ok(
       destinations.includes(
-        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/${linuxDebName}`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/desktop/${linuxDebName}`,
       ),
     );
     assert.ok(
       destinations.includes(
-        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/SHA256SUMS.txt`,
+        `s3://mulverse-desktop-updates/orbis/releases/${release.tag}/desktop/SHA256SUMS.txt`,
       ),
     );
     assert.equal(

@@ -55,7 +55,7 @@ export function createUpdaterManifest({
   const latestUrl = new URL(endpoint);
   const productPath = latestUrl.pathname.replace(/\/latest\.json$/, "");
   const artifactUrl = new URL(
-    `${productPath}/releases/${tag}/${encodeURIComponent(artifactName)}`,
+    `${productPath}/releases/${tag}/desktop/${encodeURIComponent(artifactName)}`,
     latestUrl.origin,
   ).toString();
   const normalizedNotes = notes.replace(/\r\n?/g, "\n").trim();
@@ -144,7 +144,7 @@ if (
         if (debSig) {
           manifest.platforms["linux-x86_64-deb"] = {
             url: new URL(
-              `${productPath}/releases/${tag}/${encodeURIComponent(debArtifactName)}`,
+              `${productPath}/releases/${tag}/desktop/${encodeURIComponent(debArtifactName)}`,
               latestUrl.origin,
             ).toString(),
             signature: debSig,

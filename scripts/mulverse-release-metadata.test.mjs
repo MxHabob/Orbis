@@ -22,7 +22,7 @@ function metadata(application) {
       fileName,
       platform: mobile ? "android" : "oci",
       architecture: mobile ? "universal" : "multiarch",
-      downloadUrl: `${origin}/orbis/registry/${application}/releases/v${version}/${fileName}`,
+      downloadUrl: `${origin}/orbis/releases/v${version}/${application === "api" ? "docker" : application}/${fileName}`,
       checksum: "a".repeat(64),
       size: 123,
       signature: null,

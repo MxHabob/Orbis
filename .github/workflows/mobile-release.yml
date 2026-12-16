@@ -191,13 +191,11 @@ jobs:
           path: mobile-artifacts
           merge-multiple: false
 
-      - name: Publish Android assets
+      - name: Ensure GitHub Release exists (APK hosted in R2)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
           generate_release_notes: false
-          files: |
-            mobile-artifacts/**
 
       - name: Checkout Mulverse release metadata tooling
         uses: actions/checkout@v4
