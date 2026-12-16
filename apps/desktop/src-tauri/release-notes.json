@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.2.36",
+      "version": "1.2.37",
       "releaseDate": "2026-12-16",
-      "title": "Orbis v1.2.36",
-      "subtitle": "Discover what's new in this release.",
+      "title": "Orbis v1.2.37",
+      "subtitle": "Fixes PostgreSQL report catalog provisioning during organization onboarding and resolves non-root `server.json` permissions for Local HTTPS management in the Orbis CLI.",
       "sections": [
         {
           "type": "fix",
@@ -13,7 +13,25 @@
           "items": [
             {
               "title": "Fixed",
-              "description": "use ubuntu:24.04 runtime base image to match GLIBC 2.39 (docker)"
+              "description": "use boolean TRUE for report is_system and resolve user-writable server.json path (infra,cli)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.36",
+      "releaseDate": "2026-12-16",
+      "title": "Orbis v1.2.36",
+      "subtitle": "Fixes the Docker API runtime image (`Dockerfile.runtime`) to use `ubuntu:24.04` (GLIBC 2.39) matching the CI build runner so `orbis-server` migrations and server startup run cleanly in Docker.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Docker Runtime GLIBC Compatibility",
+              "description": "Switched `infra/api-rust/docker/Dockerfile.runtime` from `debian:bookworm-slim` (GLIBC 2.36) to `ubuntu:24.04` (GLIBC 2.39)."
             }
           ]
         }
