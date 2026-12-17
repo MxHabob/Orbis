@@ -59,6 +59,8 @@ export function SearchInput({
         clearButtonMode="never"
         autoCapitalize="none"
         autoCorrect={false}
+        scrollEnabled={false}
+        style={{ textAlignVertical: "center", includeFontPadding: false }}
         {...props}
       />
 

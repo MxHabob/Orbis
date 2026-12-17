@@ -458,8 +458,13 @@ export default function ClassAttendanceScreen() {
               placeholderTextColor={theme.mutedForeground}
               autoFocus
               returnKeyType="search"
+              scrollEnabled={false}
               className="min-h-9 flex-1 py-1 text-sm text-foreground"
-              style={{ textAlign: isArabic ? "right" : "left" }}
+              style={{
+                textAlign: isArabic ? "right" : "left",
+                textAlignVertical: "center",
+                includeFontPadding: false,
+              }}
             />
             <Pressable
               accessibilityRole="button"

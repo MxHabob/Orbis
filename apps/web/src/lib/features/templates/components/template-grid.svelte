@@ -102,8 +102,8 @@ function getPageCount(template: any): number {
   <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-5">
     {#each Array(6) as _}
       <Card class="flex flex-col h-full bg-card/40 border-border/40 rounded-2xl min-w-0">
-        <CardHeader class="p-4 pb-2">
-          <div class="flex items-start justify-between gap-3">
+        <CardHeader class="p-3.5 pb-1.5">
+          <div class="flex items-start justify-between gap-2.5">
             <Skeleton class="h-5 w-1/2 rounded" />
             <Skeleton class="h-5 w-16 rounded" />
           </div>
@@ -122,7 +122,7 @@ function getPageCount(template: any): number {
         </CardContent>
 
         <CardFooter
-          class="p-3 border-t border-border/40 bg-muted/10 flex flex-wrap items-center justify-between gap-2"
+          class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
           onclick={(e: MouseEvent) => e.stopPropagation()}
         >
           <Skeleton class="h-7 w-7 rounded-md shrink-0" />
@@ -150,7 +150,7 @@ function getPageCount(template: any): number {
     </Button>
   </div>
 {:else}
-  <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-5 text-start">
+  <div class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-5 text-start">
     {#each templates as template (template.id)}
       <Card
         class="flex flex-col h-full min-w-0 cursor-pointer transition-all hover:border-primary/50 hover:shadow-sm"
@@ -164,9 +164,9 @@ function getPageCount(template: any): number {
           }
         }}
       >
-        <CardHeader class="p-4 pb-2">
-          <div class="flex items-start justify-between gap-3">
-            <CardTitle class="text-sm font-bold text-foreground line-clamp-1 leading-snug" title={l(template.nameAr ?? template.name_ar, template.name)}>
+        <CardHeader class="flex-col items-stretch gap-1.5 px-4 py-3">
+          <div class="flex w-full min-w-0 items-center justify-between gap-2">
+            <CardTitle class="min-w-0 truncate text-sm font-bold text-foreground leading-snug" title={l(template.nameAr ?? template.name_ar, template.name)}>
               {l(template.nameAr ?? template.name_ar, template.name)}
             </CardTitle>
             <Badge variant={template.status === 'published' ? 'success' : (template.status === 'archived' ? 'outline' : 'secondary')} class="shrink-0 h-5 px-1.5 text-[10px] leading-none">
@@ -180,7 +180,7 @@ function getPageCount(template: any): number {
           {/if}
         </CardHeader>
         
-        <CardContent class="grow px-4 pb-4 flex flex-col gap-3">
+        <CardContent class="flex-1 p-4 gap-3">
           <p class="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
             {l(template.description_ar, template.description) || m.settings_templates_no_description()}
           </p>
@@ -214,7 +214,7 @@ function getPageCount(template: any): number {
         </CardContent>
 
         <CardFooter
-          class="p-3 border-t border-border/40 bg-muted/10 flex flex-wrap items-center justify-between gap-2"
+          class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
           onclick={(e: MouseEvent) => e.stopPropagation()}
         >
           <Button

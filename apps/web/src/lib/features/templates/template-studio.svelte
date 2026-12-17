@@ -324,6 +324,14 @@ function handleKeydown(e: KeyboardEvent) {
     e.target instanceof HTMLElement &&
     (e.target.isContentEditable ||
       !!e.target.closest("input, textarea, select, [role=combobox]"));
+  const isTextInputFocused =
+    e.target instanceof HTMLElement &&
+    (e.target.isContentEditable ||
+      e.target.tagName === "TEXTAREA" ||
+      (e.target.tagName === "INPUT" &&
+        !["range", "color", "checkbox", "radio", "button", "submit", "reset"].includes(
+          (e.target as HTMLInputElement).type,
+        )));
 
   if (store.editorMode === "preview") {
     if (e.key === "Escape") closePreview();
@@ -395,14 +403,14 @@ function handleKeydown(e: KeyboardEvent) {
     return;
   }
 
-  if (isCtrl && e.code === "KeyZ" && !isInputFocused) {
+  if (isCtrl && e.code === "KeyZ" && !isTextInputFocused) {
     e.preventDefault();
     if (e.shiftKey) {
       store.redo();
     } else {
       store.undo();
     }
-  } else if (isCtrl && e.code === "KeyY" && !isInputFocused) {
+  } else if (isCtrl && e.code === "KeyY" && !isTextInputFocused) {
     e.preventDefault();
     store.redo();
   } else if (isCtrl && e.code === "KeyS") {

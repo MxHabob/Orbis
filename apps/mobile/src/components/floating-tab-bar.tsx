@@ -60,7 +60,8 @@ function shouldHideFloatingBar(segments: string[], pathname: string): boolean {
     segments.includes("(modal)") ||
     segments.includes("ai-chat") ||
     segments.includes("webviewer") ||
-    segments.includes("profile")
+    segments.includes("profile") ||
+    (segments.includes("live") && segments.includes("[sessionId]"))
   ) {
     return true;
   }

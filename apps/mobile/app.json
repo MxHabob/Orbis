@@ -79,6 +79,8 @@
       ],
       "expo-web-browser",
       "./plugins/with-android-cleartext-traffic.cjs",
+      "./plugins/with-android-network-security.cjs",
+      "./plugins/with-livekit-setup.cjs",
       "./plugins/with-android-window-layout.cjs",
       "./plugins/with-android-release-signing.cjs",
       "./plugins/with-android-native-build-config.cjs",

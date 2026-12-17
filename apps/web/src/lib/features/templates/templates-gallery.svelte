@@ -316,7 +316,7 @@ async function setDefaultTemplate(id: string) {
 </script>
 
 <div class="h-full w-full overflow-y-auto bg-background/30 scrollbar-hide">
-  <div class="w-full p-6 md:p-8 flex flex-col gap-8">
+  <div class="w-full px-6 pb-6 pt-3 md:px-8 md:pb-8 md:pt-4 flex flex-col gap-6">
     <div class="flex flex-wrap items-center justify-between gap-4">
       
       <div class="flex flex-wrap items-center gap-3 shrink-0">

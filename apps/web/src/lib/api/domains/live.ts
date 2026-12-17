@@ -47,6 +47,14 @@ export interface CreateLiveSessionRequest {
   scheduled_start_at?: string | null;
 }
 
+export interface UpdateLiveSessionRequest {
+  title: string;
+  title_ar?: string | null;
+  provider?: LiveProvider;
+  external_join_url?: string | null;
+  scheduled_start_at?: string | null;
+}
+
 export interface JoinTokenResponseDto {
   session_id: string;
   provider: string;
@@ -100,6 +108,33 @@ export function createLiveApi(transport: ApiTransport) {
       return transport.fetchApi<LiveSessionDto>(
         `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/end`,
         { method: "POST" },
+      );
+    },
+
+    async cancelLiveSession(sessionId: string): Promise<LiveSessionDto> {
+      return transport.fetchApi<LiveSessionDto>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/cancel`,
+        { method: "POST" },
+      );
+    },
+
+    async updateLiveSession(
+      sessionId: string,
+      req: UpdateLiveSessionRequest,
+    ): Promise<LiveSessionDto> {
+      return transport.fetchApi<LiveSessionDto>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(req),
+        },
+      );
+    },
+
+    async deleteLiveSession(sessionId: string): Promise<void> {
+      await transport.fetchApi<void>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}`,
+        { method: "DELETE" },
       );
     },
 

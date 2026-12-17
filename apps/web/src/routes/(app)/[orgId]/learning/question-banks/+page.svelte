@@ -12,8 +12,16 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { toast } from "@orbis/ui";
+import { api } from "$lib/api";
 import { Button } from "@orbis/ui/button";
 import { Dialog, DialogContent } from "@orbis/ui/dialog";
+import { Input } from "@orbis/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import { createSubjectsQuery } from "$lib/features/academics/queries";
 import QtiImportForm from "$lib/features/learning/components/qti-import-form.svelte";
 import QuestionBankCreateSheet from "$lib/features/learning/components/question-bank-create-sheet.svelte";
@@ -29,7 +37,7 @@ import { confirmStore } from "$lib/stores";
 const orgId = $derived(page.params.orgId || "");
 const banksQuery = createLearningQuestionBanksQuery();
 const subjectsQuery = createSubjectsQuery(() => orgId);
-const { deleteQuestionBank } = createLearningMutations();
+const { deleteQuestionBank, createQuestion } = createLearningMutations();
 
 const banks = $derived(banksQuery.data ?? []);
 const subjects = $derived(subjectsQuery.data ?? []);
@@ -41,6 +49,64 @@ let bankSheetOpen = $state(false);
 let qtiDialogOpen = $state(false);
 let activeBankId = $state("");
 let questionsDialogOpen = $state(false);
+let showCreateQuestion = $state(false);
+let newQuestionType = $state<"mcq_single" | "true_false" | "short_answer">(
+  "mcq_single",
+);
+let newQuestionPrompt = $state("");
+let newQuestionOptionA = $state("");
+let newQuestionOptionB = $state("");
+let newQuestionOptionC = $state("");
+let newQuestionAnswer = $state("A");
+let newQuestionPoints = $state("1");
+let isCreatingQuestion = $state(false);
+
+async function handleCreateQuestion(e: SubmitEvent) {
+  e.preventDefault();
+  if (!activeBankId || !newQuestionPrompt.trim()) return;
+  isCreatingQuestion = true;
+  try {
+    const options =
+      newQuestionType === "mcq_single"
+        ? [
+            { id: "A", text: newQuestionOptionA.trim() || "A" },
+            { id: "B", text: newQuestionOptionB.trim() || "B" },
+            ...(newQuestionOptionC.trim()
+              ? [{ id: "C", text: newQuestionOptionC.trim() }]
+              : []),
+          ]
+        : newQuestionType === "true_false"
+          ? [
+              { id: "true", text: "True" },
+              { id: "false", text: "False" },
+            ]
+          : undefined;
+
+    await createQuestion.mutateAsync({
+      bankId: activeBankId,
+      data: {
+        question_type: newQuestionType,
+        prompt: { text: newQuestionPrompt.trim() },
+        options,
+        answer_key: { value: newQuestionAnswer.trim() || "A" },
+        default_points: newQuestionPoints.trim() || "1",
+      },
+    });
+
+    newQuestionPrompt = "";
+    newQuestionOptionA = "";
+    newQuestionOptionB = "";
+    newQuestionOptionC = "";
+    showCreateQuestion = false;
+    await questionsQuery.refetch();
+  } catch (err) {
+    toast.error(
+      err instanceof Error ? err.message : m.learning_error_generic(),
+    );
+  } finally {
+    isCreatingQuestion = false;
+  }
+}
 
 const questionsQuery = createLearningQuestionsQuery(() =>
   questionsDialogOpen ? activeBankId : "",
@@ -280,7 +346,7 @@ function handleGridAction(event: GridActionEvent) {
 </svelte:head>
 
 <div class="relative flex h-full flex-col overflow-hidden bg-background">
-  <div class="min-h-0 flex-1 px-4 pb-4 pt-4">
+  <div class="min-h-0 flex-1 px-4 pb-4 pt-2">
     <OrbisGrid
       {columns}
       source={gridSource}
@@ -371,18 +437,87 @@ function handleGridAction(event: GridActionEvent) {
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-semibold">{m.learning_banks_title()}</h2>
-        <Button
-          size="sm"
-          variant="outline"
-          onclick={() => {
-            questionsDialogOpen = false;
-            qtiDialogOpen = true;
-          }}
-        >
-          <Plus size={14} />
-          {m.learning_import_qti_title()}
-        </Button>
+        <div class="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onclick={() => (showCreateQuestion = !showCreateQuestion)}
+          >
+            <Plus size={14} />
+            {m.common_action_add()}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onclick={() => {
+              questionsDialogOpen = false;
+              qtiDialogOpen = true;
+            }}
+          >
+            <Plus size={14} />
+            {m.learning_import_qti_title()}
+          </Button>
+        </div>
       </div>
+
+      {#if showCreateQuestion}
+        <form
+          onsubmit={handleCreateQuestion}
+          class="space-y-3 rounded-md border border-border bg-muted/20 p-3"
+        >
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <Select type="single" bind:value={newQuestionType}>
+              <SelectTrigger class="h-8 text-xs">
+                {newQuestionType === "mcq_single"
+                  ? "MCQ"
+                  : newQuestionType === "true_false"
+                    ? "True / False"
+                    : "Short Answer"}
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="mcq_single">MCQ</SelectItem>
+                <SelectItem value="true_false">True / False</SelectItem>
+                <SelectItem value="short_answer">Short Answer</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              type="text"
+              bind:value={newQuestionAnswer}
+              placeholder="Answer (A / true / text)"
+              class="h-8 text-xs"
+            />
+            <Input
+              type="number"
+              min="1"
+              bind:value={newQuestionPoints}
+              placeholder="Points"
+              class="h-8 text-xs"
+            />
+          </div>
+          <Input
+            type="text"
+            bind:value={newQuestionPrompt}
+            placeholder={m.learning_bank_title_placeholder()}
+            class="h-8 text-xs"
+            required
+          />
+          {#if newQuestionType === "mcq_single"}
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Input type="text" bind:value={newQuestionOptionA} placeholder="Option A" class="h-8 text-xs" />
+              <Input type="text" bind:value={newQuestionOptionB} placeholder="Option B" class="h-8 text-xs" />
+              <Input type="text" bind:value={newQuestionOptionC} placeholder="Option C" class="h-8 text-xs" />
+            </div>
+          {/if}
+          <div class="flex justify-end gap-2">
+            <Button type="button" size="xs" variant="ghost" onclick={() => (showCreateQuestion = false)}>
+              {m.common_action_cancel()}
+            </Button>
+            <Button type="submit" size="xs" disabled={isCreatingQuestion}>
+              {m.common_action_save()}
+            </Button>
+          </div>
+        </form>
+      {/if}
       <div class="h-72">
         <OrbisGrid
           columns={questionColumns}

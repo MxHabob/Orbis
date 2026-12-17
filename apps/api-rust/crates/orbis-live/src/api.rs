@@ -149,6 +149,15 @@ pub struct CreateLiveSessionRequest {
     pub settings_json: Option<String>,
 }
 
+#[derive(Deserialize)]
+pub struct UpdateLiveSessionRequest {
+    pub title: String,
+    pub title_ar: Option<String>,
+    pub provider: Option<String>,
+    pub external_join_url: Option<String>,
+    pub scheduled_start_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Serialize)]
 pub struct JoinTokenResponseDto {
     pub session_id: Uuid,
@@ -405,6 +414,139 @@ pub async fn end_session(
     update_session_status(caller, session_id, &state.db, "ended").await
 }
 
+/// Cancel a scheduled live session.
+pub async fn cancel_session(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
+    update_session_status(caller, session_id, &state.db, "cancelled").await
+}
+
+/// Update an existing live session's metadata.
+pub async fn update_session(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+    Json(req): Json<UpdateLiveSessionRequest>,
+) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
+    if !caller.can_manage_sessions {
+        return Err(LiveApiError::forbidden(
+            "Insufficient permission to manage live sessions",
+        ));
+    }
+
+    let title = req.title.trim().to_string();
+    if title.is_empty() {
+        return Err(LiveApiError::bad_request("Session title is required"));
+    }
+
+    let provider = req
+        .provider
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("livekit")
+        .to_string();
+    if !VALID_PROVIDERS.contains(&provider.as_str()) {
+        return Err(LiveApiError::bad_request("Unsupported live provider"));
+    }
+
+    let external_join_url = req
+        .external_join_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if provider != "livekit" && external_join_url.is_none() {
+        return Err(LiveApiError::bad_request(
+            "External join URL is required for external live providers",
+        ));
+    }
+
+    let now = Utc::now();
+    let backend = state.db.get_database_backend();
+    let res = state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE live_sessions
+             SET title = $3, title_ar = $4, provider = $5, external_join_url = $6, scheduled_start_at = $7, updated_at = $8
+             WHERE org_id = $1 AND id = $2",
+            vec![
+                caller.org_id.into(),
+                session_id.into(),
+                title.into(),
+                req.title_ar
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .into(),
+                provider.into(),
+                external_join_url.into(),
+                req.scheduled_start_at.into(),
+                now.into(),
+            ],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LiveApiError::not_found("Live session not found"));
+    }
+
+    let row = state
+        .db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id,
+                    host_user_id, title, title_ar, provider, room_name, external_join_url,
+                    status, scheduled_start_at, started_at, ended_at, recording_storage_key, created_at
+             FROM live_sessions WHERE org_id = $1 AND id = $2",
+            vec![caller.org_id.into(), session_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LiveApiError::not_found("Live session not found"))?;
+
+    Ok(LiveResponse::ok(row_to_session_dto(&row)?))
+}
+
+/// Delete a live session and its participant records.
+pub async fn delete_session(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+) -> Result<Json<LiveResponse<()>>, LiveApiError> {
+    if !caller.can_manage_sessions {
+        return Err(LiveApiError::forbidden(
+            "Insufficient permission to manage live sessions",
+        ));
+    }
+
+    let backend = state.db.get_database_backend();
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "DELETE FROM live_session_participants WHERE org_id = $1 AND session_id = $2",
+            vec![caller.org_id.into(), session_id.into()],
+        ))
+        .await?;
+
+    let res = state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "DELETE FROM live_sessions WHERE org_id = $1 AND id = $2",
+            vec![caller.org_id.into(), session_id.into()],
+        ))
+        .await?;
+    if res.rows_affected() == 0 {
+        return Err(LiveApiError::not_found("Live session not found"));
+    }
+
+    Ok(LiveResponse::ok(()))
+}
+
 async fn update_session_status(
     caller: LiveCaller,
     session_id: Uuid,
@@ -421,6 +563,9 @@ async fn update_session_status(
     let backend = db.get_database_backend();
     let sql = if next_status == "live" {
         "UPDATE live_sessions SET status = 'live', started_at = COALESCE(started_at, $3), updated_at = $3
+         WHERE org_id = $1 AND id = $2"
+    } else if next_status == "cancelled" {
+        "UPDATE live_sessions SET status = 'cancelled', updated_at = $3
          WHERE org_id = $1 AND id = $2"
     } else {
         "UPDATE live_sessions SET status = 'ended', ended_at = COALESCE(ended_at, $3), updated_at = $3
@@ -454,8 +599,51 @@ async fn update_session_status(
 }
 
 /// Issue a LiveKit JWT join token or return the external meeting join URL after strict enrollment checks.
+fn is_private_or_loopback_host(host: &str) -> bool {
+    if host == "localhost" || host == "127.0.0.1" {
+        return true;
+    }
+    if host.starts_with("10.") || host.starts_with("192.168.") {
+        return true;
+    }
+    if let Some(rest) = host.strip_prefix("172.")
+        && let Some((second, _)) = rest.split_once('.')
+        && let Ok(octet) = second.parse::<u8>()
+    {
+        return (16..=31).contains(&octet);
+    }
+    false
+}
+
+fn resolve_livekit_client_url(configured_url: &str, headers: &HeaderMap) -> String {
+    let Some(rest) = configured_url.strip_prefix("ws://") else {
+        return configured_url.to_string();
+    };
+    let (cfg_host, port_part) = match rest.split_once(':') {
+        Some((h, p)) => (h, format!(":{p}")),
+        None => (rest, String::new()),
+    };
+    if !is_private_or_loopback_host(cfg_host) {
+        return configured_url.to_string();
+    }
+    let Some(raw_host) = headers.get("host").and_then(|v| v.to_str().ok()) else {
+        return configured_url.to_string();
+    };
+    let req_host = if raw_host.starts_with('[') {
+        raw_host
+    } else {
+        raw_host.split(':').next().unwrap_or("")
+    }
+    .trim();
+    if req_host.is_empty() {
+        return configured_url.to_string();
+    }
+    format!("ws://{req_host}{port_part}")
+}
+
 pub async fn join_token(
     Extension(caller): Extension<LiveCaller>,
+    headers: HeaderMap,
     Path(session_id): Path<Uuid>,
     State(state): State<LiveState>,
 ) -> Result<Json<LiveResponse<JoinTokenResponseDto>>, LiveApiError> {
@@ -566,12 +754,14 @@ pub async fn join_token(
         )
         .map_err(LiveApiError::internal)?;
 
+        let resolved_url = resolve_livekit_client_url(&cfg.url, &headers);
+
         Ok(LiveResponse::ok(JoinTokenResponseDto {
             session_id,
             provider,
             room_name,
             role: role.to_string(),
-            server_url: Some(cfg.url),
+            server_url: Some(resolved_url),
             token: Some(token),
             external_join_url: None,
         }))

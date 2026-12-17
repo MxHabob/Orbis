@@ -173,16 +173,65 @@
             "type": "Text",
             "id": "rcp-payer",
             "props": {
-              "content": "استلمنا من: {{receipt.payerName}}   ({{receipt.payerPhone}})\nالطالب / المستفيد: {{receipt.studentName}}\nطريقة الدفع: {{receipt.paymentMethod}}   |   الصندوق / الحساب: {{receipt.accountName}}\nالمرجع: {{receipt.referenceNumber}}\nوذلك مقابل: {{receipt.description}}",
-              "fontSize": 9.5,
+              "content": "استلمنا من: {{receipt.payerName}}   ({{receipt.payerPhone}})\nطريقة الدفع: {{receipt.paymentMethod}}   |   الصندوق / الحساب: {{receipt.accountName}}   |   المرجع: {{receipt.referenceNumber}}",
+              "fontSize": 9,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "normal",
               "color": "#1e293b",
               "textAlign": "start",
               "direction": "rtl",
-              "lineHeight": 1.75
+              "lineHeight": 1.6
             },
-            "position": { "x": 78, "y": 35, "width": 122, "height": 58 }
+            "position": { "x": 78, "y": 35, "width": 122, "height": 22 }
+          },
+          {
+            "type": "Table",
+            "id": "rcp-lines",
+            "props": {
+              "dataSource": "rows",
+              "fitToBounds": true,
+              "showHeader": true,
+              "showTotals": true,
+              "showGrid": true,
+              "showBorder": true,
+              "direction": "rtl",
+              "columns": [
+                {
+                  "header": "#",
+                  "headerAr": "م",
+                  "field": "seq",
+                  "width": "8%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "header": "Student / Item",
+                  "headerAr": "الطالب / البند",
+                  "field": "item_name",
+                  "width": "48%",
+                  "alignment": "start",
+                  "headerAlignment": "start"
+                },
+                {
+                  "header": "Details",
+                  "headerAr": "التفاصيل",
+                  "field": "notes",
+                  "width": "24%",
+                  "alignment": "start",
+                  "headerAlignment": "start"
+                },
+                {
+                  "header": "Amount",
+                  "headerAr": "المبلغ",
+                  "field": "total",
+                  "width": "20%",
+                  "alignment": "end",
+                  "headerAlignment": "end",
+                  "total": "sum"
+                }
+              ]
+            },
+            "position": { "x": 10, "y": 59, "width": 190, "height": 36 }
           },
           {
             "type": "QRCode",

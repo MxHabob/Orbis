@@ -433,5 +433,132 @@ export function createLearningApi(transport: ApiTransport) {
         { method: "DELETE" },
       );
     },
+
+    async upsertLearningLessonProgress(
+      lessonId: string,
+      req: {
+        student_id: string;
+        course_id: string;
+        progress_pct: number;
+        last_position_secs?: number;
+      },
+    ): Promise<{
+      lesson_id: string;
+      student_id: string;
+      status: string;
+      progress_pct: number;
+      last_position_secs: number | null;
+    }> {
+      return transport.fetchApi(
+        `/api/v1/learning/lessons/${encodeURIComponent(lessonId)}/progress`,
+        { method: "PUT", body: JSON.stringify(req) },
+      );
+    },
+
+    async submitLearningAssignment(
+      assignmentId: string,
+      req: {
+        student_id: string;
+        text_body?: string;
+        attachment_keys?: string[];
+      },
+    ): Promise<{
+      id: string;
+      assignment_id: string;
+      student_id: string;
+      status: string;
+    }> {
+      return transport.fetchApi(
+        `/api/v1/learning/assignments/${encodeURIComponent(assignmentId)}/submissions`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
+
+    async gradeLearningSubmission(
+      submissionId: string,
+      req: { score: string; feedback?: string },
+    ): Promise<{ id: string; status: string }> {
+      return transport.fetchApi(
+        `/api/v1/learning/submissions/${encodeURIComponent(submissionId)}/grade`,
+        { method: "PUT", body: JSON.stringify(req) },
+      );
+    },
+
+    async createLearningQuestion(
+      bankId: string,
+      req: {
+        question_type: string;
+        difficulty?: string;
+        prompt: unknown;
+        options?: unknown;
+        answer_key?: unknown;
+        default_points: string;
+      },
+    ): Promise<LmsQuestionDto> {
+      return transport.fetchApi<LmsQuestionDto>(
+        `/api/v1/learning/question-banks/${encodeURIComponent(bankId)}/questions`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
+
+    async attachLearningQuizQuestion(
+      quizId: string,
+      req: { question_id: string; points: string; sort_order?: number },
+    ): Promise<{ attached: boolean }> {
+      return transport.fetchApi<{ attached: boolean }>(
+        `/api/v1/learning/quizzes/${encodeURIComponent(quizId)}/questions`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
+
+    async startLearningQuizAttempt(
+      quizId: string,
+      req: { student_id: string },
+    ): Promise<{
+      id: string;
+      quiz_id: string;
+      student_id: string;
+      status: string;
+      total_score: string | null;
+      max_score: string | null;
+    }> {
+      return transport.fetchApi(
+        `/api/v1/learning/quizzes/${encodeURIComponent(quizId)}/attempts`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
+
+    async submitLearningQuizAttempt(
+      attemptId: string,
+      req: { answers: Array<{ question_id: string; answer: unknown }> },
+    ): Promise<{
+      id: string;
+      quiz_id: string;
+      student_id: string;
+      status: string;
+      total_score: string | null;
+      max_score: string | null;
+    }> {
+      return transport.fetchApi(
+        `/api/v1/learning/attempts/${encodeURIComponent(attemptId)}/submit`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
+
+    async createLearningDiscussionPost(
+      threadId: string,
+      req: { body: string },
+    ): Promise<{
+      id: string;
+      thread_id: string;
+      body: string;
+      author_user_id: string;
+      created_at: string;
+    }> {
+      return transport.fetchApi(
+        `/api/v1/learning/discussions/${encodeURIComponent(threadId)}/posts`,
+        { method: "POST", body: JSON.stringify(req) },
+      );
+    },
   };
 }

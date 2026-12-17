@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import * as m from "$lib/paraglide/messages";
 import CanvasNode from "./canvas-node.svelte";
 /**
@@ -90,6 +91,12 @@ const isEditing = $derived(store.editingNodeId === node.id);
 const nodeProps = $derived("props" in node ? (node as any).props || {} : {});
 let editEl: HTMLTextAreaElement | undefined = $state();
 let editDraft = $state("");
+
+$effect(() => {
+  if (isEditing) {
+    editDraft = untrack(() => nodeProps.content ?? "");
+  }
+});
 
 function focusEditable(element: HTMLTextAreaElement) {
   element.focus();
@@ -324,7 +331,8 @@ function getTotalDisplayText(col: any): string {
               outline: 2px solid #3b82f6;
               outline-offset: 1px;
               border-radius: 2px;
-              background: rgba(255,255,255,0.96);
+              background: {nodeProps.backgroundColor || 'transparent'};
+              caret-color: {resolveTemplateColor(nodeProps.color || '#000000')};
               cursor: text;
               box-sizing: border-box;
             "

@@ -190,6 +190,7 @@ export function createEditorStore(initialDoc: TemplateDocument) {
   }
 
   function undo(): void {
+    if (liveEdit) commitLiveMove();
     if (undoStack.length === 0) return;
     const entry = undoStack[undoStack.length - 1]!;
     const docAfter = JSON.stringify(document);

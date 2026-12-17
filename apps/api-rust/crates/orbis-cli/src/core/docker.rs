@@ -471,12 +471,13 @@ fn container_runtime_matches(
     container: &str,
     tls: Option<&orbis_infra::config::TlsConfig>,
     live_cfg: Option<(&str, &str)>,
+    expect_host_network: bool,
 ) -> bool {
     let Ok(out) = Command::new("docker")
         .args([
             "inspect",
             "-f",
-            "{{range .Config.Env}}{{println .}}{{end}}",
+            "{{.HostConfig.NetworkMode}}|{{range .Config.Env}}{{println .}}{{end}}",
             container,
         ])
         .output()
@@ -486,7 +487,13 @@ fn container_runtime_matches(
     if !out.status.success() {
         return false;
     }
-    let env_str = String::from_utf8_lossy(&out.stdout);
+    let full_str = String::from_utf8_lossy(&out.stdout);
+    let mut parts = full_str.splitn(2, '|');
+    let network_mode = parts.next().unwrap_or("").trim();
+    if expect_host_network && network_mode != "host" {
+        return false;
+    }
+    let env_str = parts.next().unwrap_or("");
     let has_tls_true = env_str.lines().any(|l| l == "TLS_ENABLED=true");
     let tls_ok = match tls {
         Some(cfg) => {
@@ -536,19 +543,20 @@ pub fn start_or_recreate_api(
             None
         }
     });
+    let use_host_network = cfg!(target_os = "linux") && bind_host == "0.0.0.0";
     let live_ref = live_cfg.as_ref().map(|(u, k, _)| (u.as_str(), k.as_str()));
     let should_recreate = recreate
         || (container_exists(container)
-            && !container_runtime_matches(container, tls.as_ref(), live_ref));
+            && !container_runtime_matches(container, tls.as_ref(), live_ref, use_host_network));
 
     if should_recreate && container_exists(container) {
         let _ = run_docker(&["rm", "-f", container]);
     }
 
     if !container_exists(container) {
-        let port_map = format!("{bind_host}:{port}:3000");
         let cfg_vol = format!("{CONFIG_VOLUME}:/etc/orbis");
         let lic_vol = format!("{LICENSE_VOLUME}:/var/lib/orbis/license");
+        let container_port = if use_host_network { port } else { 3000 };
 
         let mut args = vec![
             "run".to_string(),
@@ -556,13 +564,29 @@ pub fn start_or_recreate_api(
             "--name".to_string(),
             container.to_string(),
             "--network".to_string(),
-            network.to_string(),
+            if use_host_network {
+                "host".to_string()
+            } else {
+                network.to_string()
+            },
             "--restart".to_string(),
             "unless-stopped".to_string(),
             "--add-host".to_string(),
             "host.docker.internal:host-gateway".to_string(),
-            "-p".to_string(),
-            port_map,
+        ];
+
+        if use_host_network {
+            args.extend([
+                "--add-host".to_string(),
+                "orbis-postgres:127.0.0.1".to_string(),
+                "--add-host".to_string(),
+                "orbis-livekit:127.0.0.1".to_string(),
+            ]);
+        } else {
+            args.extend(["-p".to_string(), format!("{bind_host}:{port}:3000")]);
+        }
+
+        args.extend([
             "-v".to_string(),
             cfg_vol,
             "-v".to_string(),
@@ -570,7 +594,7 @@ pub fn start_or_recreate_api(
             "-e".to_string(),
             "BIND_HOST=0.0.0.0".to_string(),
             "-e".to_string(),
-            "PORT=3000".to_string(),
+            format!("PORT={container_port}"),
             "-e".to_string(),
             "ORBIS_ENV=production".to_string(),
             "-e".to_string(),
@@ -579,7 +603,7 @@ pub fn start_or_recreate_api(
             "ORBIS_SERVER_CONFIG_FILE=/etc/orbis/server.json".to_string(),
             "-e".to_string(),
             "ORBIS_LICENSE_DATA_DIR=/var/lib/orbis/license".to_string(),
-        ];
+        ]);
 
         if let Some(tls_cfg) = tls {
             write_file_to_volume(
@@ -755,23 +779,46 @@ pub fn start_livekit(
     if container_exists(container) {
         run_docker(&["rm", "-f", container])?;
     }
-    let port_map = format!("{port}:7880");
     let keys_env = format!("LIVEKIT_KEYS={api_key}: {api_secret}");
-    run_docker(&[
-        "run",
-        "-d",
-        "--name",
-        container,
-        "--restart",
-        "unless-stopped",
-        "-p",
-        &port_map,
-        "-p",
-        "7881:7881/tcp",
-        "-e",
-        &keys_env,
-        image,
-    ])?;
+    if cfg!(target_os = "linux") {
+        // Host networking allows LiveKit SFU to advertise the host's real LAN IP
+        // and bind WebRTC UDP/ICE ports directly without Docker NAT/bridge drops.
+        run_docker(&[
+            "run",
+            "-d",
+            "--name",
+            container,
+            "--restart",
+            "unless-stopped",
+            "--network",
+            "host",
+            "-e",
+            &keys_env,
+            image,
+            "--dev",
+            "--bind",
+            "0.0.0.0",
+        ])?;
+    } else {
+        let port_map = format!("{port}:7880");
+        run_docker(&[
+            "run",
+            "-d",
+            "--name",
+            container,
+            "--restart",
+            "unless-stopped",
+            "-p",
+            &port_map,
+            "-p",
+            "7881:7881/tcp",
+            "-p",
+            "7882:7882/udp",
+            "-e",
+            &keys_env,
+            image,
+        ])?;
+    }
     Ok(())
 }
 

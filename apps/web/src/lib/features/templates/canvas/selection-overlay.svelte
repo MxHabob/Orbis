@@ -312,6 +312,7 @@ function startDrag(e: MouseEvent, nodeId: string, handle: string) {
 
   window.addEventListener("mousemove", onDragMove);
   window.addEventListener("mouseup", onDragEnd);
+  window.addEventListener("blur", onDragEnd);
 }
 
 function onDragMove(e: MouseEvent) {
@@ -519,6 +520,7 @@ function onDragEnd() {
   activeSnapLines = [];
   window.removeEventListener("mousemove", onDragMove);
   window.removeEventListener("mouseup", onDragEnd);
+  window.removeEventListener("blur", onDragEnd);
 }
 
 // ── Rotation Handlers ────────────────────────────────────────
@@ -559,6 +561,7 @@ function startRotation(
 
   window.addEventListener("mousemove", onRotateMove);
   window.addEventListener("mouseup", onRotateEnd);
+  window.addEventListener("blur", onRotateEnd);
 }
 
 function onRotateMove(e: MouseEvent) {
@@ -597,6 +600,7 @@ function onRotateEnd() {
   rotateNodeId = null;
   window.removeEventListener("mousemove", onRotateMove);
   window.removeEventListener("mouseup", onRotateEnd);
+  window.removeEventListener("blur", onRotateEnd);
 }
 
 // ── Rubber Band Selection ────────────────────────────────────

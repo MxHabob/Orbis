@@ -8776,6 +8776,295 @@ export type ReverseJournalEntryResponses = {
 export type ReverseJournalEntryResponse =
   ReverseJournalEntryResponses[keyof ReverseJournalEntryResponses];
 
+export type SubmitLearningAssignmentData = {
+  body: unknown;
+  path: {
+    /**
+     * Assignment UUID
+     */
+    assignment_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/assignments/{assignment_id}/submissions";
+};
+
+export type SubmitLearningAssignmentResponses = {
+  200: unknown;
+};
+
+export type SubmitLearningQuizAttemptData = {
+  body: unknown;
+  path: {
+    /**
+     * Attempt UUID
+     */
+    attempt_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/attempts/{attempt_id}/submit";
+};
+
+export type SubmitLearningQuizAttemptResponses = {
+  200: unknown;
+};
+
+export type ListLearningCoursesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/learning/courses";
+};
+
+export type ListLearningCoursesResponses = {
+  200: unknown;
+};
+
+export type ListLearningAssignmentsData = {
+  body?: never;
+  path: {
+    /**
+     * Course UUID
+     */
+    course_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/courses/{course_id}/assignments";
+};
+
+export type ListLearningAssignmentsResponses = {
+  200: unknown;
+};
+
+export type ListLearningDiscussionsData = {
+  body?: never;
+  path: {
+    /**
+     * Course UUID
+     */
+    course_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/courses/{course_id}/discussions";
+};
+
+export type ListLearningDiscussionsResponses = {
+  200: unknown;
+};
+
+export type CreateLearningDiscussionData = {
+  body: unknown;
+  path: {
+    /**
+     * Course UUID
+     */
+    course_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/courses/{course_id}/discussions";
+};
+
+export type CreateLearningDiscussionResponses = {
+  200: unknown;
+};
+
+export type ListLearningQuizzesData = {
+  body?: never;
+  path: {
+    /**
+     * Course UUID
+     */
+    course_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/courses/{course_id}/quizzes";
+};
+
+export type ListLearningQuizzesResponses = {
+  200: unknown;
+};
+
+export type GetLearningCourseTreeData = {
+  body?: never;
+  path: {
+    /**
+     * Course UUID
+     */
+    course_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/courses/{course_id}/tree";
+};
+
+export type GetLearningCourseTreeResponses = {
+  200: unknown;
+};
+
+export type CreateLearningDiscussionPostData = {
+  body: unknown;
+  path: {
+    /**
+     * Thread UUID
+     */
+    thread_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/discussions/{thread_id}/posts";
+};
+
+export type CreateLearningDiscussionPostResponses = {
+  200: unknown;
+};
+
+export type UpsertLearningLessonProgressData = {
+  body: unknown;
+  path: {
+    /**
+     * Lesson UUID
+     */
+    lesson_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/lessons/{lesson_id}/progress";
+};
+
+export type UpsertLearningLessonProgressResponses = {
+  200: unknown;
+};
+
+export type StartLearningQuizAttemptData = {
+  body: unknown;
+  path: {
+    /**
+     * Quiz UUID
+     */
+    quiz_id: string;
+  };
+  query?: never;
+  url: "/api/v1/learning/quizzes/{quiz_id}/attempts";
+};
+
+export type StartLearningQuizAttemptResponses = {
+  200: unknown;
+};
+
+export type ListLiveSessionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/api/v1/live/sessions";
+};
+
+export type ListLiveSessionsResponses = {
+  200: unknown;
+};
+
+export type CreateLiveSessionData = {
+  body: unknown;
+  path?: never;
+  query?: never;
+  url: "/api/v1/live/sessions";
+};
+
+export type CreateLiveSessionResponses = {
+  200: unknown;
+};
+
+export type DeleteLiveSessionData = {
+  body?: never;
+  path: {
+    /**
+     * Session UUID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/live/sessions/{id}";
+};
+
+export type DeleteLiveSessionResponses = {
+  200: unknown;
+};
+
+export type UpdateLiveSessionData = {
+  body: unknown;
+  path: {
+    /**
+     * Session UUID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/live/sessions/{id}";
+};
+
+export type UpdateLiveSessionResponses = {
+  200: unknown;
+};
+
+export type CancelLiveSessionData = {
+  body?: never;
+  path: {
+    /**
+     * Session UUID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/live/sessions/{id}/cancel";
+};
+
+export type CancelLiveSessionResponses = {
+  200: unknown;
+};
+
+export type EndLiveSessionData = {
+  body?: never;
+  path: {
+    /**
+     * Session UUID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/live/sessions/{id}/end";
+};
+
+export type EndLiveSessionResponses = {
+  200: unknown;
+};
+
+export type RequestLiveJoinTokenData = {
+  body?: never;
+  path: {
+    /**
+     * Session UUID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/live/sessions/{id}/join-token";
+};
+
+export type RequestLiveJoinTokenResponses = {
+  200: unknown;
+};
+
+export type StartLiveSessionData = {
+  body?: never;
+  path: {
+    /**
+     * Session UUID
+     */
+    id: string;
+  };
+  query?: never;
+  url: "/api/v1/live/sessions/{id}/start";
+};
+
+export type StartLiveSessionResponses = {
+  200: unknown;
+};
+
 export type GetMyEntitlementsData = {
   body?: never;
   path?: never;

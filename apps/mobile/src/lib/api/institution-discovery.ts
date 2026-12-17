@@ -115,9 +115,11 @@ export function createDiscoveredLocalInstitution(
   const name = service.txt.name?.trim() || service.name.trim();
   if (name.length < 2 || name.length > 100) return null;
 
+  const scheme =
+    service.txt.scheme?.trim().toLowerCase() === "https" ? "https" : "http";
   const institution = createLocalInstitution(
     name,
-    `http://${address}:${service.port}`,
+    `${scheme}://${address}:${service.port}`,
   );
   const organizationId = service.txt.organization_id;
   const hasValidOrganizationId =

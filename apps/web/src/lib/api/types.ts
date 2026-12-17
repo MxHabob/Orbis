@@ -3350,6 +3350,14 @@ export interface OrbisApiClient {
   endLiveSession(
     sessionId: string,
   ): Promise<import("./domains/live").LiveSessionDto>;
+  cancelLiveSession(
+    sessionId: string,
+  ): Promise<import("./domains/live").LiveSessionDto>;
+  updateLiveSession(
+    sessionId: string,
+    req: import("./domains/live").UpdateLiveSessionRequest,
+  ): Promise<import("./domains/live").LiveSessionDto>;
+  deleteLiveSession(sessionId: string): Promise<void>;
   getLiveJoinToken(
     sessionId: string,
   ): Promise<import("./domains/live").JoinTokenResponseDto>;
@@ -3487,6 +3495,85 @@ export interface OrbisApiClient {
     },
   ): Promise<import("./domains/learning").LmsQuizDto>;
   deleteLearningQuiz(quizId: string): Promise<{ deleted: boolean; id: string }>;
+  upsertLearningLessonProgress(
+    lessonId: string,
+    req: {
+      student_id: string;
+      course_id: string;
+      progress_pct: number;
+      last_position_secs?: number;
+    },
+  ): Promise<{
+    lesson_id: string;
+    student_id: string;
+    status: string;
+    progress_pct: number;
+    last_position_secs: number | null;
+  }>;
+  submitLearningAssignment(
+    assignmentId: string,
+    req: {
+      student_id: string;
+      text_body?: string;
+      attachment_keys?: string[];
+    },
+  ): Promise<{
+    id: string;
+    assignment_id: string;
+    student_id: string;
+    status: string;
+  }>;
+  gradeLearningSubmission(
+    submissionId: string,
+    req: { score: string; feedback?: string },
+  ): Promise<{ id: string; status: string }>;
+  createLearningQuestion(
+    bankId: string,
+    req: {
+      question_type: string;
+      difficulty?: string;
+      prompt: unknown;
+      options?: unknown;
+      answer_key?: unknown;
+      default_points: string;
+    },
+  ): Promise<import("./domains/learning").LmsQuestionDto>;
+  attachLearningQuizQuestion(
+    quizId: string,
+    req: { question_id: string; points: string; sort_order?: number },
+  ): Promise<{ attached: boolean }>;
+  startLearningQuizAttempt(
+    quizId: string,
+    req: { student_id: string },
+  ): Promise<{
+    id: string;
+    quiz_id: string;
+    student_id: string;
+    status: string;
+    total_score: string | null;
+    max_score: string | null;
+  }>;
+  submitLearningQuizAttempt(
+    attemptId: string,
+    req: { answers: Array<{ question_id: string; answer: unknown }> },
+  ): Promise<{
+    id: string;
+    quiz_id: string;
+    student_id: string;
+    status: string;
+    total_score: string | null;
+    max_score: string | null;
+  }>;
+  createLearningDiscussionPost(
+    threadId: string,
+    req: { body: string },
+  ): Promise<{
+    id: string;
+    thread_id: string;
+    body: string;
+    author_user_id: string;
+    created_at: string;
+  }>;
   getLearningLtiConfig(): Promise<import("./domains/learning").LmsLtiConfigDto>;
 
   // ── Bootstrap & Regional Initialization ─────────────────────
