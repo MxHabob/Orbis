@@ -75,7 +75,9 @@ async fn save_student_with_event<C: ConnectionTrait>(
 
 fn nullif_trimmed(col: person::Column) -> SimpleExpr {
     let trimmed = Func::cust("TRIM").arg(Expr::col((person::Entity, col)));
-    Func::cust("NULLIF").args([trimmed.into(), Expr::val("").into()]).into()
+    Func::cust("NULLIF")
+        .args([trimmed.into(), Expr::val("").into()])
+        .into()
 }
 
 fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> SimpleExpr {
