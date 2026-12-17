@@ -321,6 +321,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let serve_result = if let Some(tls) = tls_config {
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let socket_addr: SocketAddr = addr.parse()?;
         let rustls_config = RustlsConfig::from_pem_file(&tls.cert_path, &tls.key_path).await?;
         println!("Server running on https://{}", addr);

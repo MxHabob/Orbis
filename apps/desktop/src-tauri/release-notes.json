@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.39",
+      "releaseDate": "2026-12-17",
+      "title": "Orbis v1.2.39",
+      "subtitle": "Fixes Local HTTPS startup in `orbis-server` and Docker `server.key` permissions, adds short tag support in `orbis upgrade`, and automatically wires LiveKit SFU configuration into `orbis-api`.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "install rustls ring provider, fix docker TLS cert permissions, and auto-wire LiveKit env (server,cli,live)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.38",
       "releaseDate": "2026-12-16",
       "title": "Orbis v1.2.38",
