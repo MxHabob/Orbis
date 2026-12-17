@@ -8,12 +8,20 @@ import { localizeHref } from "$lib/paraglide/runtime";
 
 onMount(async () => {
   try {
-    const hasOrg = await api.systemHasOrganization();
-    if (!hasOrg) {
+    const status = await api.bootstrapGetStatus();
+    if (status.status !== "completed") {
       await goto(localizeHref("/bootstrap"), { replaceState: true });
+      return;
     }
   } catch {
-    // Let LoginWorkspace handle offline/error states normally
+    try {
+      const hasOrg = await api.systemHasOrganization();
+      if (!hasOrg) {
+        await goto(localizeHref("/bootstrap"), { replaceState: true });
+      }
+    } catch {
+      // Let LoginWorkspace handle offline/error states normally
+    }
   }
 });
 </script>

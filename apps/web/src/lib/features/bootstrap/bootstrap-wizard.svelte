@@ -89,6 +89,54 @@ function navigateToWorkspace(organizationId: string) {
   });
 }
 
+const BOOTSTRAP_DRAFT_KEY = "orbis_bootstrap_draft_v1";
+
+function saveBootstrapDraft() {
+  if (typeof window === "undefined") return;
+  try {
+    const { adminPassword: _p1, ...safeValues } = form.values;
+    window.localStorage.setItem(
+      BOOTSTRAP_DRAFT_KEY,
+      JSON.stringify({ step: currentStep, values: safeValues }),
+    );
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+function restoreBootstrapDraft() {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(BOOTSTRAP_DRAFT_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as {
+      step?: OnboardingStep;
+      values?: Partial<OnboardingFormModel>;
+    };
+    if (parsed.values && typeof parsed.values === "object") {
+      for (const [k, v] of Object.entries(parsed.values)) {
+        if (k !== "adminPassword" && v !== undefined) {
+          form.setField(k as keyof OnboardingFormModel, v as never);
+        }
+      }
+    }
+    if (parsed.step && steps.some((s) => s.id === parsed.step)) {
+      currentStep = parsed.step;
+    }
+  } catch {
+    // Ignore malformed draft
+  }
+}
+
+function clearBootstrapDraft() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(BOOTSTRAP_DRAFT_KEY);
+  } catch {
+    // Ignore storage failures
+  }
+}
+
 async function initializeBootstrap() {
   isCheckingBootstrap = true;
   bootstrapStatusError = null;
@@ -96,6 +144,7 @@ async function initializeBootstrap() {
     await authStore.restore();
     const status = await api.bootstrapGetStatus();
     if (status.status === "completed") {
+      clearBootstrapDraft();
       const organizationId = authStore.orgId || status.organization_id;
       if (authStore.isAuthenticated && organizationId) {
         await navigateToWorkspace(organizationId);
@@ -110,6 +159,18 @@ async function initializeBootstrap() {
       form.values,
       detectSetupRegion() ?? form.values.countryCode,
     );
+    restoreBootstrapDraft();
+    if (status.status === "in_progress") {
+      if (status.organization_name && !form.values.organizationName) {
+        form.setField("organizationName", status.organization_name);
+      }
+      if (status.institution_type) {
+        form.setField(
+          "institutionType",
+          status.institution_type as OnboardingFormModel["institutionType"],
+        );
+      }
+    }
   } catch (error) {
     bootstrapStatusError = extractErrorMessage(error);
   } finally {
@@ -183,6 +244,7 @@ function nextStep() {
   if (currentStepIndex < steps.length - 1) {
     currentStep = steps[currentStepIndex + 1].id;
     errors = {};
+    saveBootstrapDraft();
     scrollToTop();
   }
 }
@@ -202,12 +264,14 @@ function skipStep() {
   if (currentStepIndex < steps.length - 1) {
     currentStep = steps[currentStepIndex + 1].id;
     errors = {};
+    saveBootstrapDraft();
     scrollToTop();
   }
 }
 
 async function handleLaunchBootstrap() {
   if (isSubmitting || isComplete) return;
+  saveBootstrapDraft();
 
   const validationErrors = validateBootstrapForm(form.values);
   if (Object.keys(validationErrors).length > 0) {
@@ -226,6 +290,7 @@ async function handleLaunchBootstrap() {
     if (!result.success) {
       throw new Error(m.ui_onboarding_review_initialization_failed());
     }
+    clearBootstrapDraft();
     bootstrapResult = result;
 
     const elapsedMs = Date.now() - startedAt;
