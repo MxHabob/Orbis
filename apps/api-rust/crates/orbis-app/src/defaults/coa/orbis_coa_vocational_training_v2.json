@@ -983,6 +983,14 @@
                   "type": "LIABILITY",
                   "nature": "دائن",
                   "level": 4
+                },
+                {
+                  "code": "210408",
+                  "name_ar": "مستحقات اشتراكات مالفيرس",
+                  "name_en": "Mulverse Subscriptions Payable",
+                  "type": "LIABILITY",
+                  "nature": "دائن",
+                  "level": 4
                 }
               ]
             },

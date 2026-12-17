@@ -52,8 +52,12 @@ import FinanceReversalDialog from "./components/finance-reversal-dialog.svelte";
 import { localizeHref } from "$lib/paraglide/runtime";
 import { effectiveContext } from "$lib/stores";
 import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
+import { page } from "$app/state";
 import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
-import { createDefaultDateRange } from "$lib/shared/components/date-range";
+import {
+  createDefaultDateRange,
+  getDateRangeForPreset,
+} from "$lib/shared/components/date-range";
 import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
 import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
 import {
@@ -147,8 +151,12 @@ let interBranchAmount = $state<number | null>(null);
 let provisioningBranchId = $state<string | null>(null);
 
 // Filters
-let searchQuery = $state("");
-let dateRange = $state(createDefaultDateRange());
+let searchQuery = $state(page.url.searchParams.get("search") ?? "");
+let dateRange = $state(
+  page.url.searchParams.get("period") === "year_to_date"
+    ? getDateRangeForPreset("year_to_date")
+    : createDefaultDateRange(),
+);
 
 const activeAccounts = $derived(accounts.filter((a) => a.is_active));
 const branches = $derived(

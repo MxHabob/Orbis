@@ -73,30 +73,31 @@ async fn save_student_with_event<C: ConnectionTrait>(
     .await
 }
 
+fn nullif_trimmed(col: person::Column) -> SimpleExpr {
+    let trimmed = Func::cust("TRIM").arg(Expr::col((person::Entity, col)));
+    Func::cust("NULLIF")
+        .args([trimmed.into(), Expr::val("").into()])
+        .into()
+}
+
 fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> SimpleExpr {
-    Expr::cust_with_exprs(
-        "LOWER(COALESCE(NULLIF(TRIM(?), ''), NULLIF(TRIM(?), ''), ''))",
-        [
-            Expr::col((person::Entity, ar_col)).into(),
-            Expr::col((person::Entity, en_col)).into(),
-        ],
-    )
+    Func::lower(Func::coalesce([
+        nullif_trimmed(ar_col),
+        nullif_trimmed(en_col),
+        Expr::val("").into(),
+    ]))
+    .into()
 }
 
 fn student_number_length_expr() -> SimpleExpr {
-    Expr::cust_with_exprs(
-        "LENGTH(?)",
-        [Expr::col((student::Entity, student::Column::StudentNumber)).into()],
-    )
+    Func::cust("LENGTH")
+        .arg(Expr::col((student::Entity, student::Column::StudentNumber)))
+        .into()
 }
 
 fn student_section_sort_expr() -> SimpleExpr {
-    Expr::cust_with_exprs(
-        "COALESCE((SELECT COALESCE(NULLIF(TRIM(sec.name_ar), ''), NULLIF(TRIM(sec.name), ''), sec.code, '') FROM enrollments e JOIN sections sec ON sec.id = e.section_id WHERE e.student_id = ? AND e.org_id = ? AND e.status IN ('active', 'pending_approval') ORDER BY e.created_at DESC LIMIT 1), '')",
-        [
-            Expr::col((student::Entity, student::Column::Id)).into(),
-            Expr::col((student::Entity, student::Column::OrgId)).into(),
-        ],
+    Expr::cust(
+        "COALESCE((SELECT COALESCE(NULLIF(TRIM(sec.name_ar), ''), NULLIF(TRIM(sec.name), ''), sec.code, '') FROM enrollments e JOIN sections sec ON sec.id = e.section_id WHERE e.student_id = students.id AND e.org_id = students.org_id AND e.status IN ('active', 'pending_approval') ORDER BY e.created_at DESC LIMIT 1), '')",
     )
 }
 

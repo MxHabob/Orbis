@@ -226,6 +226,11 @@ export const Permissions = {
   LmsDiscussionWrite: "lms:discussion:write",
   LmsAnalyticsRead: "lms:analytics:read",
 
+  // --- Orbis Live ---
+  LiveSessionRead: "live:session:read",
+  LiveSessionManage: "live:session:manage",
+  LiveSessionJoin: "live:session:join",
+
   // --- Special System Roles ---
   AutopilotBypass: "system:autopilot",
 } as const;
@@ -396,6 +401,25 @@ export const IAM_DOMAINS: IamDomainDef[] = [
           {
             key: "analytics:read",
             labelKey: "iam_action_lms_analytics_read_label",
+          },
+        ],
+      },
+      {
+        key: "live",
+        labelKey: "iam_resource_live_label",
+        descriptionKey: "iam_resource_live_description",
+        actions: [
+          {
+            key: "session:read",
+            labelKey: "iam_action_live_session_read_label",
+          },
+          {
+            key: "session:manage",
+            labelKey: "iam_action_live_session_manage_label",
+          },
+          {
+            key: "session:join",
+            labelKey: "iam_action_live_session_join_label",
           },
         ],
       },
@@ -863,6 +887,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
         "discussion:write",
         "analytics:read",
       ],
+      live: ["session:read", "session:manage", "session:join"],
     },
   },
   {
@@ -938,6 +963,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
         "discussion:write",
         "analytics:read",
       ],
+      live: ["session:read", "session:manage", "session:join"],
     },
   },
   {
@@ -1026,6 +1052,7 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       document: ["read"],
       notification: ["read"],
       lms: ["course:read", "quiz:attempt", "discussion:write"],
+      live: ["session:read", "session:join"],
     },
   },
   {

@@ -94,7 +94,11 @@ const BOOTSTRAP_DRAFT_KEY = "orbis_bootstrap_draft_v1";
 function saveBootstrapDraft() {
   if (typeof window === "undefined") return;
   try {
-    const { adminPassword: _p1, ...safeValues } = form.values;
+    const {
+      adminPassword: _p1,
+      adminConfirmPassword: _p2,
+      ...safeValues
+    } = form.values;
     window.localStorage.setItem(
       BOOTSTRAP_DRAFT_KEY,
       JSON.stringify({ step: currentStep, values: safeValues }),
@@ -115,13 +119,21 @@ function restoreBootstrapDraft() {
     };
     if (parsed.values && typeof parsed.values === "object") {
       for (const [k, v] of Object.entries(parsed.values)) {
-        if (k !== "adminPassword" && v !== undefined) {
+        if (
+          k !== "adminPassword" &&
+          k !== "adminConfirmPassword" &&
+          v !== undefined
+        ) {
           form.setField(k as keyof OnboardingFormModel, v as never);
         }
       }
     }
     if (parsed.step && steps.some((s) => s.id === parsed.step)) {
-      currentStep = parsed.step;
+      // Passwords are never persisted, so resume at "admin" instead of jumping past it with an empty password.
+      currentStep =
+        parsed.step === "mfa" || parsed.step === "review"
+          ? "admin"
+          : parsed.step;
     }
   } catch {
     // Ignore malformed draft
@@ -164,11 +176,24 @@ async function initializeBootstrap() {
       if (status.organization_name && !form.values.organizationName) {
         form.setField("organizationName", status.organization_name);
       }
+      if (status.organization_name_ar && !form.values.organizationNameAr) {
+        form.setField("organizationNameAr", status.organization_name_ar);
+      }
       if (status.institution_type) {
-        form.setField(
-          "institutionType",
-          status.institution_type as OnboardingFormModel["institutionType"],
-        );
+        const mappedType =
+          status.institution_type === "school"
+            ? "k12_school"
+            : status.institution_type === "institute"
+              ? "vocational_institute"
+              : status.institution_type;
+        if (
+          mappedType === "k12_school" ||
+          mappedType === "university" ||
+          mappedType === "vocational_institute" ||
+          mappedType === "language_center"
+        ) {
+          form.setField("institutionType", mappedType);
+        }
       }
     }
   } catch (error) {
@@ -224,7 +249,9 @@ function localizeValidationErrors(
 function firstInvalidStep(
   validationErrors: Partial<Record<string, string>>,
 ): OnboardingStep {
-  if (validationErrors.organizationName) return "organization";
+  if (validationErrors.institutionType || validationErrors.organizationName) {
+    return "organization";
+  }
   if (validationErrors.timezone || validationErrors.locale) return "region";
   return "admin";
 }

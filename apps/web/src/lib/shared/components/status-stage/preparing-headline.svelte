@@ -3,7 +3,7 @@
   Text-only OOBE-style headline with an unhurried, overlapping crossfade.
 -->
 <script lang="ts">
-import { cubicOut, sineInOut } from "svelte/easing";
+import { cubicOut } from "svelte/easing";
 import { fly } from "svelte/transition";
 
 let {
@@ -22,11 +22,11 @@ const prefersReducedMotion =
 
 const inParams = prefersReducedMotion
   ? { y: 0, duration: 0, delay: 0 }
-  : { y: 10, duration: 950, delay: 120, easing: cubicOut, opacity: 0 };
+  : { y: 8, duration: 420, delay: 0, easing: cubicOut, opacity: 0 };
 
 const outParams = prefersReducedMotion
   ? { y: 0, duration: 0 }
-  : { y: -8, duration: 750, easing: sineInOut, opacity: 0 };
+  : { y: -8, duration: 320, easing: cubicOut, opacity: 0 };
 </script>
 
 <div class="grid min-h-28 w-full max-w-3xl place-items-center">

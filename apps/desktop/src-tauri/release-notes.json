@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.41",
+      "releaseDate": "2026-12-17",
+      "title": "Orbis v1.2.41",
+      "subtitle": "Adds a dedicated System Modules settings page with an interactive architectural mosaic, adds the Mulverse Subscriptions Payable account across COA blueprints and existing organizations, fixes Live module admin permissions and IAM catalog parity, resolves bootstrap recovery edge cases, and refines the Windows-style OOBE transition.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Dedicated System Modules settings page (`/[orgId]/settings/modules`) with an interactive 6×4 mosaic showcase and separate module activation controls"
+            },
+            {
+              "title": "Added",
+              "description": "`Mulverse Subscriptions Payable` (`210408` / `2105`) added to all COA blueprints and seeded for existing organizations via migration"
+            },
+            {
+              "title": "Added",
+              "description": "`live:session:read`, `live:session:manage`, and `live:session:join` seeded during bootstrap, migrated for existing organizations, and synced to the frontend IAM catalog"
+            },
+            {
+              "title": "Added",
+              "description": "Improved bootstrap wizard recovery, local CA trust installation, and crisp OOBE headline crossfade"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.40",
       "releaseDate": "2026-12-17",
       "title": "Orbis v1.2.40",
