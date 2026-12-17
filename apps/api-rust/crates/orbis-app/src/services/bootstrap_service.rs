@@ -542,6 +542,10 @@ fn all_admin_permission_pairs() -> Vec<(&'static str, &'static str)> {
                 "analytics:read",
             ][..],
         ),
+        (
+            "live",
+            &["session:read", "session:manage", "session:join"][..],
+        ),
         ("system", &["autopilot"][..]),
     ]
     .into_iter()
@@ -652,6 +656,7 @@ pub struct BootstrapStatusResponse {
     pub status: BootstrapStatus,
     pub organization_id: Option<Uuid>,
     pub organization_name: Option<String>,
+    pub organization_name_ar: Option<String>,
     pub institution_type: Option<String>,
     pub has_admin: bool,
     pub manifest_status: Option<String>,
@@ -743,6 +748,7 @@ impl BootstrapService {
                 status: BootstrapStatus::Required,
                 organization_id: None,
                 organization_name: None,
+                organization_name_ar: None,
                 institution_type: None,
                 has_admin: false,
                 manifest_status: None,
@@ -822,6 +828,7 @@ impl BootstrapService {
             status,
             organization_id: org_id,
             organization_name: org_name,
+            organization_name_ar: org.as_ref().and_then(|o| o.name_ar.clone()),
             institution_type,
             has_admin,
             manifest_status,

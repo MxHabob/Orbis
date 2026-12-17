@@ -23,7 +23,6 @@ import { MULVERSE_URLS } from "@orbis/utils";
 import { formatLicensePlan } from "$lib/utils/license";
 import { formatDate } from "$lib/core/i18n";
 import LicensePlanCard from "./components/license-plan-card.svelte";
-import ModuleEntitlementsManager from "./module-entitlements-manager.svelte";
 import CopyableInput from "$lib/shared/components/copyable-input.svelte";
 
 let { orgId }: { orgId: string } = $props();
@@ -206,8 +205,9 @@ const hasFeatures = $derived(
 );
 </script>
 
-<div class="h-full w-full overflow-y-auto px-5 py-7 md:px-8 scrollbar-hide font-sans text-start">
-  <div class="mx-auto flex w-full max-w-4xl flex-col gap-6 pb-10">
+<div class="h-full w-full flex flex-col overflow-hidden bg-background font-sans text-start">
+  <main class="min-h-0 flex-1 overflow-y-auto p-4 pb-20 sm:p-6 sm:pb-24 scrollbar-hide">
+    <div class="mx-auto flex w-full max-w-7xl flex-col gap-6">
     <!-- Page Header -->
     <header class="flex flex-wrap items-center justify-between gap-4">
       <div class="flex flex-col gap-1">
@@ -394,22 +394,13 @@ const hasFeatures = $derived(
 
     <!-- 3. Financial Shortcuts & Device Seat -->
     <Card>
-      <CardHeader class="pb-3">
+      <CardHeader class="px-5 pt-5 pb-3">
         <CardTitle class="text-sm font-semibold">{m.license_billing_financial_records()}</CardTitle>
-        <CardDescription class="text-xs">
-          {m.license_billing_financial_records_description()}
-        </CardDescription>
       </CardHeader>
-      <CardContent class="flex flex-col gap-5 p-5 pt-0">
+      <CardContent class="flex flex-col gap-5 px-5 pb-5 pt-1">
         <div class="flex flex-wrap items-center gap-2">
           <a
-            href={resolve(`/${orgId}/finance/fees`)}
-            class="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-          >
-            {m.license_billing_manage_fees()}
-          </a>
-          <a
-            href={resolve(`/${orgId}/finance/payments`)}
+            href={`${resolve(`/${orgId}/finance/journal-entries`)}?search=mulverse&period=year_to_date`}
             class="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
           >
             {m.license_billing_view_payments()}
@@ -450,7 +441,6 @@ const hasFeatures = $derived(
         {/if}
       </CardContent>
     </Card>
-
-    <ModuleEntitlementsManager />
-  </div>
+    </div>
+  </main>
 </div>

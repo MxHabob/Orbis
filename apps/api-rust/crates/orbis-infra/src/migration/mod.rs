@@ -78,6 +78,8 @@ mod m20261214_000006_organization_entitlements;
 mod m20261214_000007_lms_schema;
 mod m20261216_000001_seed_lms_admin_permissions;
 mod m20261216_000002_live_schema;
+mod m20261217_000001_seed_mulverse_clearing_account;
+mod m20261217_000002_seed_live_admin_permissions;
 
 pub struct Migrator;
 
@@ -198,6 +200,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261214_000007_lms_schema::Migration),
             Box::new(m20261216_000001_seed_lms_admin_permissions::Migration),
             Box::new(m20261216_000002_live_schema::Migration),
+            Box::new(m20261217_000001_seed_mulverse_clearing_account::Migration),
+            Box::new(m20261217_000002_seed_live_admin_permissions::Migration),
         ]
     }
 }

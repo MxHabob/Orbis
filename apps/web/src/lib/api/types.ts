@@ -1760,6 +1760,7 @@ export interface BootstrapStatusResponse {
   status: "required" | "in_progress" | "completed";
   organization_id?: string | null;
   organization_name?: string | null;
+  organization_name_ar?: string | null;
   institution_type?: string | null;
   has_admin: boolean;
   manifest_status?: string | null;

@@ -75,7 +75,7 @@ async fn save_student_with_event<C: ConnectionTrait>(
 
 fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> SimpleExpr {
     Expr::cust_with_exprs(
-        "LOWER(COALESCE(NULLIF(TRIM(?), ''), NULLIF(TRIM(?), ''), ''))",
+        "LOWER(COALESCE(NULLIF(TRIM($1), ''), NULLIF(TRIM($2), ''), ''))",
         [
             Expr::col((person::Entity, ar_col)).into(),
             Expr::col((person::Entity, en_col)).into(),
@@ -85,14 +85,14 @@ fn person_name_sort_expr(ar_col: person::Column, en_col: person::Column) -> Simp
 
 fn student_number_length_expr() -> SimpleExpr {
     Expr::cust_with_exprs(
-        "LENGTH(?)",
+        "LENGTH($1)",
         [Expr::col((student::Entity, student::Column::StudentNumber)).into()],
     )
 }
 
 fn student_section_sort_expr() -> SimpleExpr {
     Expr::cust_with_exprs(
-        "COALESCE((SELECT COALESCE(NULLIF(TRIM(sec.name_ar), ''), NULLIF(TRIM(sec.name), ''), sec.code, '') FROM enrollments e JOIN sections sec ON sec.id = e.section_id WHERE e.student_id = ? AND e.org_id = ? AND e.status IN ('active', 'pending_approval') ORDER BY e.created_at DESC LIMIT 1), '')",
+        "COALESCE((SELECT COALESCE(NULLIF(TRIM(sec.name_ar), ''), NULLIF(TRIM(sec.name), ''), sec.code, '') FROM enrollments e JOIN sections sec ON sec.id = e.section_id WHERE e.student_id = $1 AND e.org_id = $2 AND e.status IN ('active', 'pending_approval') ORDER BY e.created_at DESC LIMIT 1), '')",
         [
             Expr::col((student::Entity, student::Column::Id)).into(),
             Expr::col((student::Entity, student::Column::OrgId)).into(),

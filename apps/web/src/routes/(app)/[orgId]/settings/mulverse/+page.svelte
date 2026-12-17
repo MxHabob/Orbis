@@ -413,26 +413,25 @@ function statusMessage(status: string): string {
   <title>{m.settings_mulverse_title()} | Orbis</title>
 </svelte:head>
 
-<div class="h-full w-full min-w-0 overflow-x-hidden overflow-y-auto bg-background">
-  <div class="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-7 px-4 py-7 sm:px-5 lg:px-8">
-    <header class="flex flex-col justify-between gap-5 border-b border-border pb-6 sm:flex-row sm:items-center">
-      <div class="min-w-0">
-        <h1 class="text-2xl font-semibold tracking-tight text-foreground">{m.settings_mulverse_title()}</h1>
-        <p class="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
-          {m.settings_mulverse_description()}
-        </p>
-      </div>
+<div class="h-full w-full flex flex-col overflow-hidden bg-background">
+  <main class="min-h-0 flex-1 overflow-y-auto p-4 pb-20 sm:p-6 sm:pb-24 scrollbar-hide">
+    <div class="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6">
+    <header class="flex flex-wrap items-center justify-between gap-4 pb-4">
+      <h1 class="text-xl font-semibold tracking-tight text-foreground">{m.settings_mulverse_title()}</h1>
+      {#if connection.data?.connected}
+        {@const connRecord = connection.data as typeof connection.data & { license_id?: string | null }}
+        {#if connRecord.license_id}
+          <Badge variant="outline" class="font-mono text-xs">
+            {m.settings_mulverse_license_id()}: {connRecord.license_id}
+          </Badge>
+        {/if}
+      {/if}
     </header>
 
-    <section class="space-y-4" aria-labelledby="mulverse-products-heading">
-      <div>
-        <h2 id="mulverse-products-heading" class="text-lg font-semibold tracking-tight text-foreground">
-          {m.settings_mulverse_products_title()}
-        </h2>
-        <p class="mt-1 text-sm leading-6 text-muted-foreground">
-          {m.settings_mulverse_products_description()}
-        </p>
-      </div>
+    <section class="space-y-3" aria-labelledby="mulverse-products-heading">
+      <h2 id="mulverse-products-heading" class="text-sm font-semibold text-foreground">
+        {m.settings_mulverse_products_title()}
+      </h2>
 
       {#if integrations.isPending}
         <div class="grid gap-4 md:grid-cols-3" aria-label={m.common_loading()}>
@@ -493,78 +492,10 @@ function statusMessage(status: string): string {
       {/if}
     </section>
 
-    <section class="space-y-4" aria-labelledby="mulverse-modules-heading">
-      <div>
-        <h2 id="mulverse-modules-heading" class="text-lg font-semibold tracking-tight text-foreground">
-          {m.settings_mulverse_modules_title()}
-        </h2>
-        <p class="mt-1 text-sm leading-6 text-muted-foreground">
-          {m.settings_mulverse_modules_desc()}
-        </p>
-      </div>
-
-      {#if connection.data?.connected}
-        {@const connRecord = connection.data as typeof connection.data & { license_id?: string | null; scopes?: string[] }}
-        {#if connRecord.license_id || (connRecord.scopes && connRecord.scopes.length > 0)}
-          <Card class="flex flex-wrap items-center gap-3 border-border/50 bg-card/60 p-4 shadow-xs">
-            {#if connRecord.license_id}
-              <Badge variant="outline" class="font-mono text-xs">
-                {m.settings_mulverse_license_id()}: {connRecord.license_id}
-              </Badge>
-            {/if}
-            {#if connRecord.scopes && connRecord.scopes.length > 0}
-              <div class="flex flex-wrap items-center gap-1.5">
-                <span class="text-xs text-muted-foreground">{m.settings_mulverse_scopes()}:</span>
-                {#each connRecord.scopes as scope (scope)}
-                  <Badge variant="secondary" class="font-mono text-[11px]">{scope}</Badge>
-                {/each}
-              </div>
-            {/if}
-          </Card>
-        {/if}
-      {/if}
-
-      {#if entitlementsQuery.data}
-        <div class="grid gap-4 md:grid-cols-3">
-          {#each entitlementsQuery.data.compiled_modules.filter((mod) => !mod.mandatory) as mod (mod.id)}
-            {@const isEnabled = entitlementsQuery.data.enabled_modules.includes(mod.id)}
-            <Card class="flex flex-col justify-between gap-4 border-border/50 bg-card/60 p-5 shadow-xs">
-              <div class="space-y-1">
-                <div class="flex items-center justify-between gap-2">
-                  <h3 class="text-sm font-semibold text-foreground">{mod.display_name}</h3>
-                  <Badge variant={isEnabled ? "success" : "secondary"}>
-                    {isEnabled ? m.settings_mulverse_enabled() : m.settings_mulverse_disable()}
-                  </Badge>
-                </div>
-                <p class="font-mono text-xs text-muted-foreground">{mod.route_prefix}</p>
-              </div>
-              <Button
-                size="sm"
-                variant={isEnabled ? "outline" : "default"}
-                disabled={toggleEntitlementMutation.isPending}
-                onclick={() =>
-                  toggleEntitlementMutation.mutate({
-                    moduleId: mod.id as import("@orbis/sdk").OrbisModuleId,
-                    enabled: !isEnabled,
-                  })}
-              >
-                {isEnabled ? m.settings_mulverse_disable() : m.settings_mulverse_enable()}
-              </Button>
-            </Card>
-          {/each}
-        </div>
-      {/if}
-    </section>
-
-    <section class="space-y-4" aria-labelledby="mulverse-upcoming-heading">
-      <div>
-        <h2 id="mulverse-upcoming-heading" class="text-lg font-semibold tracking-tight text-foreground">
-          {m.settings_mulverse_upcoming_title()}
-        </h2>
-        <p class="mt-1 text-sm leading-6 text-muted-foreground">
-          {m.settings_mulverse_upcoming_description()}
-        </p>
-      </div>
+    <section class="space-y-3" aria-labelledby="mulverse-upcoming-heading">
+      <h2 id="mulverse-upcoming-heading" class="text-sm font-semibold text-foreground">
+        {m.settings_mulverse_upcoming_title()}
+      </h2>
 
       <div class="grid gap-4 md:grid-cols-3">
         <Card class="gap-4 border-border/50 bg-card/60 p-5 shadow-xs">
@@ -971,5 +902,6 @@ function statusMessage(status: string): string {
         </aside>
       </div>
     {/if}
-  </div>
+    </div>
+  </main>
 </div>

@@ -273,6 +273,79 @@ fn update_server_tls_config(
     Ok(())
 }
 
+pub fn install_ca_trust_best_effort(ca_cert_path: &Path) -> Vec<String> {
+    let mut notes = Vec::new();
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let nssdb = PathBuf::from(home).join(".pki").join("nssdb");
+            if nssdb.exists() {
+                let db_arg = format!("sql:{}", nssdb.display());
+                if let Ok(st) = std::process::Command::new("certutil")
+                    .args([
+                        "-d",
+                        &db_arg,
+                        "-A",
+                        "-t",
+                        "C,,",
+                        "-n",
+                        "Orbis Local Root CA",
+                        "-i",
+                    ])
+                    .arg(ca_cert_path)
+                    .status()
+                    && st.success()
+                {
+                    notes.push(
+                        "Trusted Orbis Local Root CA in browser NSS store (~/.pki/nssdb)."
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        let sys_ca_dir = Path::new("/usr/local/share/ca-certificates");
+        if sys_ca_dir.exists()
+            && fs::copy(ca_cert_path, sys_ca_dir.join("orbis-local-ca.crt")).is_ok()
+            && std::process::Command::new("update-ca-certificates")
+                .status()
+                .is_ok_and(|s| s.success())
+        {
+            notes.push(
+                "Trusted Orbis Local Root CA in system store (/usr/local/share/ca-certificates)."
+                    .to_string(),
+            );
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(st) = std::process::Command::new("certutil")
+            .args(["-addstore", "-user", "Root"])
+            .arg(ca_cert_path)
+            .status()
+            && st.success()
+        {
+            notes
+                .push("Trusted Orbis Local Root CA in Windows CurrentUser Root store.".to_string());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let keychain = PathBuf::from(home).join("Library/Keychains/login.keychain-db");
+            if let Ok(st) = std::process::Command::new("security")
+                .args(["add-trusted-cert", "-d", "-r", "trustRoot", "-k"])
+                .arg(&keychain)
+                .arg(ca_cert_path)
+                .status()
+                && st.success()
+            {
+                notes.push("Trusted Orbis Local Root CA in macOS login keychain.".to_string());
+            }
+        }
+    }
+    notes
+}
+
 pub fn init_or_renew_local_tls(
     extra_ips: &[String],
     extra_hosts: &[String],
@@ -286,6 +359,9 @@ pub fn init_or_renew_local_tls(
         Some(&summary.key_path),
         summary.fingerprint.as_deref(),
     )?;
+    for note in install_ca_trust_best_effort(&summary.ca_cert_path) {
+        crate::ui::output::print_success(&note);
+    }
     Ok(summary)
 }
 

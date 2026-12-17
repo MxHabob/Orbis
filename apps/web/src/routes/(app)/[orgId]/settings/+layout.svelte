@@ -26,6 +26,7 @@ import {
   Scale,
   Settings,
   ShieldCheck,
+  Sparkles,
   UserGroup,
   Users,
 } from "@orbis/icons";
@@ -57,6 +58,11 @@ const navGroups = $derived([
         path: "mulverse",
         label: m.settings_nav_orbis_mobile(),
         icon: Merge,
+      },
+      {
+        path: "modules",
+        label: m.settings_nav_modules(),
+        icon: Sparkles,
       },
       {
         path: "login-rules",
