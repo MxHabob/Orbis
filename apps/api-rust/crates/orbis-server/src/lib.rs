@@ -1,6 +1,8 @@
 //! Orbis Server — Axum router with full OpenAPI documentation.
 
 pub mod api;
+#[cfg(feature = "learning")]
+pub mod lms_ai_adapter;
 pub mod state;
 
 /// Build the compile-time registry of Orbis modules enabled via Cargo features.
@@ -80,6 +82,8 @@ use api::{
         (name = "Autopilot", description = "Autonomous lifecycle, finance & reporting automation engine"),
         (name = "Bootstrap", description = "First-time organization initialization"),
         (name = "Onboarding", description = "Post-bootstrap institution configuration & readiness DAG"),
+        (name = "Learning", description = "Orbis Learning LMS endpoints"),
+        (name = "Live", description = "Orbis Live virtual classroom endpoints"),
     ),
     paths(
         // Auth & MFA & Devices
@@ -465,6 +469,26 @@ use api::{
         // Onboarding
         api::onboarding_routes::get_onboarding_state,
         api::onboarding_routes::provision_blueprint_defaults,
+        // Learning & Live
+        api::learning_live_openapi::list_learning_courses,
+        api::learning_live_openapi::get_learning_course_tree,
+        api::learning_live_openapi::list_learning_assignments,
+        api::learning_live_openapi::list_learning_quizzes,
+        api::learning_live_openapi::list_learning_discussions,
+        api::learning_live_openapi::create_learning_discussion,
+        api::learning_live_openapi::create_learning_discussion_post,
+        api::learning_live_openapi::upsert_learning_lesson_progress,
+        api::learning_live_openapi::submit_learning_assignment,
+        api::learning_live_openapi::start_learning_quiz_attempt,
+        api::learning_live_openapi::submit_learning_quiz_attempt,
+        api::learning_live_openapi::list_live_sessions,
+        api::learning_live_openapi::create_live_session,
+        api::learning_live_openapi::update_live_session,
+        api::learning_live_openapi::request_live_join_token,
+        api::learning_live_openapi::start_live_session,
+        api::learning_live_openapi::end_live_session,
+        api::learning_live_openapi::cancel_live_session,
+        api::learning_live_openapi::delete_live_session,
     ),
     components(
         schemas(

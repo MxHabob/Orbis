@@ -102,7 +102,17 @@ export default function InstitutionSelectScreen() {
         router.replace("/");
       } catch (caught: unknown) {
         console.error("[Institution Select] Connection failed.", caught);
-        setScreenError(t("auth_institution_connection_error"));
+        const msg =
+          caught instanceof Error ? caught.message : String(caught ?? "");
+        const isTlsUntrusted =
+          msg.includes("SSLHandshakeException") ||
+          msg.includes("CertPathValidatorException") ||
+          msg.includes("Trust anchor");
+        setScreenError(
+          isTlsUntrusted
+            ? t("auth_institution_tls_error")
+            : t("auth_institution_connection_error"),
+        );
       } finally {
         connectionPending.current = false;
         setConnectingId(null);

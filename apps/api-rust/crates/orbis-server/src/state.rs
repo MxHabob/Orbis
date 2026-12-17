@@ -616,23 +616,28 @@ impl AppState {
             permission_checker.clone(),
         ));
 
-        let ai_service = Arc::new(
-            orbis_app::services::AiOrchestrationService::new(
-                integration_resolver.clone(),
-                permission_checker.clone(),
-                student_service.clone(),
-                employee_repo.clone(),
-                academic_service.clone(),
-                assessment_service.clone(),
-                finance_service.clone(),
-                scheduling_service.clone(),
-                report_service.clone(),
-                organization_service.clone(),
-            )
-            .with_autopilot_service(autopilot_service.clone())
-            .with_file_storage_service(file_storage_service.clone())
-            .with_ocr_gateway(integration_resolver.clone()),
-        );
+        let ai_service_builder = orbis_app::services::AiOrchestrationService::new(
+            integration_resolver.clone(),
+            permission_checker.clone(),
+            student_service.clone(),
+            employee_repo.clone(),
+            academic_service.clone(),
+            assessment_service.clone(),
+            finance_service.clone(),
+            scheduling_service.clone(),
+            report_service.clone(),
+            organization_service.clone(),
+        )
+        .with_autopilot_service(autopilot_service.clone())
+        .with_file_storage_service(file_storage_service.clone())
+        .with_ocr_gateway(integration_resolver.clone());
+
+        #[cfg(feature = "learning")]
+        let ai_service_builder = ai_service_builder.with_lms_port(Arc::new(
+            crate::lms_ai_adapter::LmsAiAdapter::new(db.clone()),
+        ));
+
+        let ai_service = Arc::new(ai_service_builder);
 
         let group_repo =
             Arc::new(orbis_infra::repositories::group_repo::GroupRepoImpl { db: db.clone() });

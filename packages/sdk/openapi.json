@@ -5582,6 +5582,512 @@
         "security": [{ "bearer": [] }]
       }
     },
+    "/api/v1/learning/assignments/{assignment_id}/submissions": {
+      "post": {
+        "tags": ["Learning"],
+        "operationId": "submit_learning_assignment",
+        "parameters": [
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "description": "Assignment UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SubmitAssignmentBody" }
+            }
+          },
+          "required": true
+        },
+        "responses": { "200": { "description": "" } }
+      }
+    },
+    "/api/v1/learning/attempts/{attempt_id}/submit": {
+      "post": {
+        "tags": ["Learning"],
+        "operationId": "submit_learning_quiz_attempt",
+        "parameters": [
+          {
+            "name": "attempt_id",
+            "in": "path",
+            "description": "Attempt UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SubmitQuizAttemptBody" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/courses": {
+      "get": {
+        "tags": ["Learning"],
+        "operationId": "list_learning_courses",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/courses/{course_id}/assignments": {
+      "get": {
+        "tags": ["Learning"],
+        "operationId": "list_learning_assignments",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "description": "Course UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/courses/{course_id}/discussions": {
+      "get": {
+        "tags": ["Learning"],
+        "operationId": "list_learning_discussions",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "description": "Course UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Learning"],
+        "operationId": "create_learning_discussion",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "description": "Course UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDiscussionThreadBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/courses/{course_id}/quizzes": {
+      "get": {
+        "tags": ["Learning"],
+        "operationId": "list_learning_quizzes",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "description": "Course UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/courses/{course_id}/tree": {
+      "get": {
+        "tags": ["Learning"],
+        "operationId": "get_learning_course_tree",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "description": "Course UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/learning/discussions/{thread_id}/posts": {
+      "post": {
+        "tags": ["Learning"],
+        "operationId": "create_learning_discussion_post",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "description": "Thread UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDiscussionPostBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": { "200": { "description": "" } }
+      }
+    },
+    "/api/v1/learning/lessons/{lesson_id}/progress": {
+      "put": {
+        "tags": ["Learning"],
+        "operationId": "upsert_learning_lesson_progress",
+        "parameters": [
+          {
+            "name": "lesson_id",
+            "in": "path",
+            "description": "Lesson UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertLessonProgressBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": { "200": { "description": "" } }
+      }
+    },
+    "/api/v1/learning/quizzes/{quiz_id}/attempts": {
+      "post": {
+        "tags": ["Learning"],
+        "operationId": "start_learning_quiz_attempt",
+        "parameters": [
+          {
+            "name": "quiz_id",
+            "in": "path",
+            "description": "Quiz UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/StartQuizAttemptBody" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/sessions": {
+      "get": {
+        "tags": ["Live"],
+        "operationId": "list_live_sessions",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Live"],
+        "operationId": "create_live_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateLiveSessionBody" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/sessions/{id}": {
+      "delete": {
+        "tags": ["Live"],
+        "operationId": "delete_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": { "200": { "description": "" } }
+      },
+      "patch": {
+        "tags": ["Live"],
+        "operationId": "update_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/UpdateLiveSessionBody" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/sessions/{id}/cancel": {
+      "post": {
+        "tags": ["Live"],
+        "operationId": "cancel_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/sessions/{id}/end": {
+      "post": {
+        "tags": ["Live"],
+        "operationId": "end_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/sessions/{id}/join-token": {
+      "post": {
+        "tags": ["Live"],
+        "operationId": "request_live_join_token",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live/sessions/{id}/start": {
+      "post": {
+        "tags": ["Live"],
+        "operationId": "start_live_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session UUID",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/crate.api.ApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/entitlements": {
       "get": {
         "tags": ["System"],
@@ -19588,6 +20094,8 @@
     {
       "name": "Onboarding",
       "description": "Post-bootstrap institution configuration & readiness DAG"
-    }
+    },
+    { "name": "Learning", "description": "Orbis Learning LMS endpoints" },
+    { "name": "Live", "description": "Orbis Live virtual classroom endpoints" }
   ]
 }

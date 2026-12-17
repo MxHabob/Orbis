@@ -12,6 +12,12 @@ import {
   useDashboardQuery,
   useSystemSettingsQuery,
 } from "@/hooks/use-api-queries";
+import {
+  useLearningCoursesDashboardQuery,
+  useLiveSessionsDashboardQuery,
+} from "@/hooks/use-learning-queries";
+import { LiveSessionsSection } from "@/components/learning/live-sessions-section";
+import { LearningCoursesSection } from "@/components/learning/learning-courses-section";
 import { useEntitlements } from "@/hooks/use-entitlements";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/api/auth-context";
@@ -87,6 +93,23 @@ export default function HomeScreen() {
   const canReadDashboard = hasPermission("dashboard:read");
   const dashboardQuery = useDashboardQuery(canReadDashboard, activePeriodId);
   const isAiChatEnabled = Boolean(systemSettings?.ai?.mobile_chat_enabled);
+
+  const liveEnabled =
+    isModuleEnabled("live") &&
+    hasAnyPermission([
+      "live:session:read",
+      "live:session:join",
+      "live:session:host",
+      "live:session:manage",
+    ]);
+  const learningEnabled =
+    isModuleEnabled("learning") &&
+    hasAnyPermission(["lms:course:read", "lms:course:write"]);
+
+  const liveDashboard = useLiveSessionsDashboardQuery(liveEnabled);
+  const learningDashboard = useLearningCoursesDashboardQuery({
+    enabled: learningEnabled,
+  });
 
   const dependents = useMemo(
     () => effectiveContext?.dependents ?? [],
@@ -355,7 +378,9 @@ export default function HomeScreen() {
   const hasAnyContent =
     unifiedBubbles.length > 0 ||
     statCards.length > 0 ||
-    actionButtons.length > 0;
+    actionButtons.length > 0 ||
+    liveDashboard.sessions.length > 0 ||
+    learningDashboard.courses.length > 0;
 
   return (
     <ScreenScrollView
@@ -452,6 +477,18 @@ export default function HomeScreen() {
               ))}
             </View>
           ) : null}
+
+          <LiveSessionsSection
+            sessions={liveDashboard.sessions}
+            isLoading={liveDashboard.isLoading}
+            enabled={liveEnabled}
+          />
+
+          <LearningCoursesSection
+            courses={learningDashboard.courses}
+            isLoading={learningDashboard.isLoading}
+            enabled={learningEnabled}
+          />
         </>
       )}
     </ScreenScrollView>

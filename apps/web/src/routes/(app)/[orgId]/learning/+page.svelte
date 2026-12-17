@@ -26,7 +26,6 @@ import {
   localizedTitle,
 } from "$lib/features/learning/queries";
 import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import ConnectedIntegrationsBar from "$lib/shared/components/connected-integrations-bar.svelte";
 import { confirmStore, effectiveContext } from "$lib/stores";
 
 const orgId = $derived(page.params.orgId || "");
@@ -386,13 +385,7 @@ onMount(() => {
 </svelte:head>
 
 <div class="relative flex h-full flex-col overflow-hidden bg-background">
-  <div class="px-4 pt-3">
-    <ConnectedIntegrationsBar
-      {orgId}
-      providerIds={["lti-13", "xapi-lrs", "caliper-12"]}
-    />
-  </div>
-  <div class="min-h-0 flex-1 px-4 pb-4 pt-4">
+  <div class="min-h-0 flex-1 px-4 pb-4 pt-2">
     <OrbisGrid
       {columns}
       source={gridSource}

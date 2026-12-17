@@ -2,6 +2,32 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.42",
+      "releaseDate": "2026-12-17",
+      "title": "Orbis v1.2.42",
+      "subtitle": "Delivers a complete Orbis Learning & Live virtual classroom overhaul across Backend, Web/Desktop, and Mobile: adds LMS AI curriculum & quiz tools, enriches course metadata and progress tracking, upgrades Live rooms with pre-join staging, persistent preferences, device switchers, and Google Meet-style controls, aligns `@orbis/sdk` with full Live & Learning endpoints, and fixes Android camera toggle freeze, camera flipping, and single-line `TextInput` scrolling.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Backend & SDK",
+              "description": "Added `LmsAiPort` / `LmsAiAdapter` AI tools, enriched `CourseDto` (`module_count`, `completed_lesson_count`, `assignment_count`, `quiz_count`, `progress_pct`, `subject_color`), registered full Live session lifecycle endpoints in OpenAPI, and regenerated `@orbis/sdk`."
+            },
+            {
+              "title": "Live Virtual Classrooms (Web & Mobile)",
+              "description": "Added pre-join staging, persistent media preferences, dedicated device selection dialogs (`LiveDeviceDialog`), `lk.chat` compatibility, active speaker highlighting, and responsive Google Meet-style circular controls."
+            },
+            {
+              "title": "Mobile Learning & Live UX",
+              "description": "Redesigned Live rooms list with desktop parity and lifecycle actions, unified `LearningCourseCard` with timetable-style subject colors and progress bars across the dashboard and Learning screen, fixed instant camera-off & in-place `restartTrack` lens flip, and disabled unintended single-line `TextInput` scrolling on Android."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.41",
       "releaseDate": "2026-12-17",
       "title": "Orbis v1.2.41",

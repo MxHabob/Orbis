@@ -73,6 +73,8 @@ import type {
   CalculateGradesResponses,
   CalculateRankingsData,
   CalculateRankingsResponses,
+  CancelLiveSessionData,
+  CancelLiveSessionResponses,
   CancelReportJobData,
   CancelReportJobResponses,
   ChangeStudyModeData,
@@ -121,6 +123,12 @@ import type {
   CreateGroupResponses,
   CreateJournalEntryData,
   CreateJournalEntryResponses,
+  CreateLearningDiscussionData,
+  CreateLearningDiscussionPostData,
+  CreateLearningDiscussionPostResponses,
+  CreateLearningDiscussionResponses,
+  CreateLiveSessionData,
+  CreateLiveSessionResponses,
   CreateMobileCheckoutData,
   CreateMobileCheckoutResponses,
   CreateOrgUnitData,
@@ -173,6 +181,8 @@ import type {
   DeleteJournalEntryResponses,
   DeleteLessonData,
   DeleteLessonResponses,
+  DeleteLiveSessionData,
+  DeleteLiveSessionResponses,
   DeleteOrgUnitData,
   DeleteOrgUnitResponses,
   DeletePaymentData,
@@ -229,6 +239,8 @@ import type {
   DownloadFileResponses,
   DownloadReportFileData,
   DownloadReportFileResponses,
+  EndLiveSessionData,
+  EndLiveSessionResponses,
   EnrollmentBillingStatusData,
   EnrollmentBillingStatusResponses,
   EnrollStudentData,
@@ -307,6 +319,8 @@ import type {
   GetJobResponses,
   GetJournalEntryData,
   GetJournalEntryResponses,
+  GetLearningCourseTreeData,
+  GetLearningCourseTreeResponses,
   GetMobileStudentStatementData,
   GetMobileStudentStatementResponses,
   GetMyEntitlementsData,
@@ -448,8 +462,18 @@ import type {
   ListJobsResponses,
   ListJournalEntriesData,
   ListJournalEntriesResponses,
+  ListLearningAssignmentsData,
+  ListLearningAssignmentsResponses,
+  ListLearningCoursesData,
+  ListLearningCoursesResponses,
+  ListLearningDiscussionsData,
+  ListLearningDiscussionsResponses,
+  ListLearningQuizzesData,
+  ListLearningQuizzesResponses,
   ListLessonsData,
   ListLessonsResponses,
+  ListLiveSessionsData,
+  ListLiveSessionsResponses,
   ListMobilePaymentMethodsData,
   ListMobilePaymentMethodsResponses,
   ListMyIdentitiesData,
@@ -623,6 +647,8 @@ import type {
   RemoveGroupMemberResponses,
   RemoveGuardianData,
   RemoveGuardianResponses,
+  RequestLiveJoinTokenData,
+  RequestLiveJoinTokenResponses,
   ResetUserPasswordData,
   ResetUserPasswordErrors,
   ResetUserPasswordResponses,
@@ -671,6 +697,14 @@ import type {
   SetGroupPermissionsResponses,
   SplitFeeData,
   SplitFeeResponses,
+  StartLearningQuizAttemptData,
+  StartLearningQuizAttemptResponses,
+  StartLiveSessionData,
+  StartLiveSessionResponses,
+  SubmitLearningAssignmentData,
+  SubmitLearningAssignmentResponses,
+  SubmitLearningQuizAttemptData,
+  SubmitLearningQuizAttemptResponses,
   SubmitOverrideData,
   SubmitOverrideResponses,
   SummarizeStudentFeesData,
@@ -716,6 +750,8 @@ import type {
   UpdateGroupResponses,
   UpdateLessonData,
   UpdateLessonResponses,
+  UpdateLiveSessionData,
+  UpdateLiveSessionResponses,
   UpdateMyEntitlementData,
   UpdateMyEntitlementResponses,
   UpdateOrgUnitData,
@@ -761,6 +797,8 @@ import type {
   UploadFileData,
   UploadFileErrors,
   UploadFileResponses,
+  UpsertLearningLessonProgressData,
+  UpsertLearningLessonProgressResponses,
   ValidateTemplateData,
   ValidateTemplateResponses,
 } from "./types.gen.js";
@@ -3294,6 +3332,245 @@ export const reverseJournalEntry = <ThrowOnError extends boolean = false>(
       ...options.headers,
     },
   });
+
+export const submitLearningAssignment = <ThrowOnError extends boolean = false>(
+  options: Options<SubmitLearningAssignmentData, ThrowOnError>,
+): RequestResult<SubmitLearningAssignmentResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    SubmitLearningAssignmentResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/learning/assignments/{assignment_id}/submissions",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const submitLearningQuizAttempt = <ThrowOnError extends boolean = false>(
+  options: Options<SubmitLearningQuizAttemptData, ThrowOnError>,
+): RequestResult<SubmitLearningQuizAttemptResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    SubmitLearningQuizAttemptResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/learning/attempts/{attempt_id}/submit",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const listLearningCourses = <ThrowOnError extends boolean = false>(
+  options?: Options<ListLearningCoursesData, ThrowOnError>,
+): RequestResult<ListLearningCoursesResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListLearningCoursesResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/learning/courses", ...options });
+
+export const listLearningAssignments = <ThrowOnError extends boolean = false>(
+  options: Options<ListLearningAssignmentsData, ThrowOnError>,
+): RequestResult<ListLearningAssignmentsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<
+    ListLearningAssignmentsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/learning/courses/{course_id}/assignments", ...options });
+
+export const listLearningDiscussions = <ThrowOnError extends boolean = false>(
+  options: Options<ListLearningDiscussionsData, ThrowOnError>,
+): RequestResult<ListLearningDiscussionsResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<
+    ListLearningDiscussionsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/learning/courses/{course_id}/discussions", ...options });
+
+export const createLearningDiscussion = <ThrowOnError extends boolean = false>(
+  options: Options<CreateLearningDiscussionData, ThrowOnError>,
+): RequestResult<CreateLearningDiscussionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    CreateLearningDiscussionResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/learning/courses/{course_id}/discussions",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const listLearningQuizzes = <ThrowOnError extends boolean = false>(
+  options: Options<ListLearningQuizzesData, ThrowOnError>,
+): RequestResult<ListLearningQuizzesResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<
+    ListLearningQuizzesResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/learning/courses/{course_id}/quizzes", ...options });
+
+export const getLearningCourseTree = <ThrowOnError extends boolean = false>(
+  options: Options<GetLearningCourseTreeData, ThrowOnError>,
+): RequestResult<GetLearningCourseTreeResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetLearningCourseTreeResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/learning/courses/{course_id}/tree", ...options });
+
+export const createLearningDiscussionPost = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<CreateLearningDiscussionPostData, ThrowOnError>,
+): RequestResult<
+  CreateLearningDiscussionPostResponses,
+  unknown,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    CreateLearningDiscussionPostResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/learning/discussions/{thread_id}/posts",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const upsertLearningLessonProgress = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<UpsertLearningLessonProgressData, ThrowOnError>,
+): RequestResult<
+  UpsertLearningLessonProgressResponses,
+  unknown,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    UpsertLearningLessonProgressResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/learning/lessons/{lesson_id}/progress",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const startLearningQuizAttempt = <ThrowOnError extends boolean = false>(
+  options: Options<StartLearningQuizAttemptData, ThrowOnError>,
+): RequestResult<StartLearningQuizAttemptResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    StartLearningQuizAttemptResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/learning/quizzes/{quiz_id}/attempts",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const listLiveSessions = <ThrowOnError extends boolean = false>(
+  options?: Options<ListLiveSessionsData, ThrowOnError>,
+): RequestResult<ListLiveSessionsResponses, unknown, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListLiveSessionsResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/live/sessions", ...options });
+
+export const createLiveSession = <ThrowOnError extends boolean = false>(
+  options: Options<CreateLiveSessionData, ThrowOnError>,
+): RequestResult<CreateLiveSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    CreateLiveSessionResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/live/sessions",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const deleteLiveSession = <ThrowOnError extends boolean = false>(
+  options: Options<DeleteLiveSessionData, ThrowOnError>,
+): RequestResult<DeleteLiveSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).delete<
+    DeleteLiveSessionResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/live/sessions/{id}", ...options });
+
+export const updateLiveSession = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateLiveSessionData, ThrowOnError>,
+): RequestResult<UpdateLiveSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).patch<
+    UpdateLiveSessionResponses,
+    unknown,
+    ThrowOnError
+  >({
+    url: "/api/v1/live/sessions/{id}",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+export const cancelLiveSession = <ThrowOnError extends boolean = false>(
+  options: Options<CancelLiveSessionData, ThrowOnError>,
+): RequestResult<CancelLiveSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    CancelLiveSessionResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/live/sessions/{id}/cancel", ...options });
+
+export const endLiveSession = <ThrowOnError extends boolean = false>(
+  options: Options<EndLiveSessionData, ThrowOnError>,
+): RequestResult<EndLiveSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    EndLiveSessionResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/live/sessions/{id}/end", ...options });
+
+export const requestLiveJoinToken = <ThrowOnError extends boolean = false>(
+  options: Options<RequestLiveJoinTokenData, ThrowOnError>,
+): RequestResult<RequestLiveJoinTokenResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    RequestLiveJoinTokenResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/live/sessions/{id}/join-token", ...options });
+
+export const startLiveSession = <ThrowOnError extends boolean = false>(
+  options: Options<StartLiveSessionData, ThrowOnError>,
+): RequestResult<StartLiveSessionResponses, unknown, ThrowOnError> =>
+  (options.client ?? client).post<
+    StartLiveSessionResponses,
+    unknown,
+    ThrowOnError
+  >({ url: "/api/v1/live/sessions/{id}/start", ...options });
 
 /**
  * Return active module entitlements for the authenticated user's organization.

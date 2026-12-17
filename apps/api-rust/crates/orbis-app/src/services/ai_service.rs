@@ -267,6 +267,13 @@ fn tool_supports_unit_scoping(tool_name: &str) -> bool {
             | "get_class_timetable"
             | "list_section_subjects"
             | "search_employees"
+            | "lms_create_course"
+            | "lms_create_module"
+            | "lms_create_lesson"
+            | "lms_create_question_bank"
+            | "lms_create_question"
+            | "lms_create_quiz"
+            | "lms_create_assignment"
     )
 }
 
@@ -284,6 +291,7 @@ pub struct AiOrchestrationService {
     pub autopilot_service: Option<Arc<AutopilotService>>,
     pub file_storage_service: Option<Arc<FileStorageService>>,
     pub ocr_gateway: Option<Arc<dyn OcrGatewayPort>>,
+    pub lms_port: Option<Arc<dyn crate::ports::lms::LmsAiPort>>,
 }
 
 impl AiOrchestrationService {
@@ -574,6 +582,7 @@ impl AiOrchestrationService {
             autopilot_service: None,
             file_storage_service: None,
             ocr_gateway: None,
+            lms_port: None,
         }
     }
 
@@ -592,6 +601,11 @@ impl AiOrchestrationService {
 
     pub fn with_ocr_gateway(mut self, ocr_gateway: Arc<dyn OcrGatewayPort>) -> Self {
         self.ocr_gateway = Some(ocr_gateway);
+        self
+    }
+
+    pub fn with_lms_port(mut self, lms_port: Arc<dyn crate::ports::lms::LmsAiPort>) -> Self {
+        self.lms_port = Some(lms_port);
         self
     }
 
@@ -1512,6 +1526,140 @@ impl AiOrchestrationService {
                 required_permission: Some("employee:read".into()),
                 is_consequential: false,
                 category: ToolCategory::Read,
+            },
+            AiToolDefinition {
+                name: "lms_create_course".into(),
+                description: "Create a new Orbis Learning course (curriculum container) for a subject or class section-subject. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Course title in English"},
+                        "title_ar": {"type": "string", "description": "Optional Arabic course title"},
+                        "description": {"type": "string", "description": "Course description / syllabus summary"},
+                        "subject_id": {"type": "string", "description": "Optional subject UUID"},
+                        "section_subject_id": {"type": "string", "description": "Optional section-subject UUID linking the course to a specific class"}
+                    },
+                    "required": ["title"]
+                }),
+                required_permission: Some("lms:course:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "lms_create_module".into(),
+                description: "Add a curriculum module/unit to an existing Orbis Learning course. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "course_id": {"type": "string", "description": "UUID of the course"},
+                        "title": {"type": "string", "description": "Module title in English"},
+                        "title_ar": {"type": "string", "description": "Optional Arabic module title"},
+                        "sort_order": {"type": "integer", "description": "Display order starting from 0"},
+                        "is_published": {"type": "boolean", "description": "Whether module is published to students (default false)"}
+                    },
+                    "required": ["course_id", "title"]
+                }),
+                required_permission: Some("lms:course:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "lms_create_lesson".into(),
+                description: "Create a lesson inside an Orbis Learning module with structured article content or metadata. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "module_id": {"type": "string", "description": "UUID of the parent module"},
+                        "title": {"type": "string", "description": "Lesson title in English"},
+                        "title_ar": {"type": "string", "description": "Optional Arabic lesson title"},
+                        "lesson_type": {"type": "string", "enum": ["article", "video", "file", "h5p", "scorm", "lti_tool", "live_session"], "description": "Lesson format (default article)"},
+                        "content_text": {"type": "string", "description": "Markdown or plain-text lesson content"},
+                        "duration_secs": {"type": "integer", "description": "Estimated lesson duration in seconds"},
+                        "sort_order": {"type": "integer", "description": "Display order starting from 0"},
+                        "is_published": {"type": "boolean", "description": "Whether lesson is published (default false)"}
+                    },
+                    "required": ["module_id", "title"]
+                }),
+                required_permission: Some("lms:course:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "lms_create_question_bank".into(),
+                description: "Create a reusable question bank for storing exam and quiz questions. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string", "description": "Question bank title in English"},
+                        "title_ar": {"type": "string", "description": "Optional Arabic question bank title"},
+                        "subject_id": {"type": "string", "description": "Optional subject UUID"}
+                    },
+                    "required": ["title"]
+                }),
+                required_permission: Some("lms:course:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "lms_create_question".into(),
+                description: "Add a question (MCQ, true/false, short answer, essay, or numeric) to an existing question bank. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "bank_id": {"type": "string", "description": "UUID of the question bank"},
+                        "question_type": {"type": "string", "enum": ["mcq_single", "mcq_multi", "true_false", "short_answer", "essay", "numeric"], "description": "Question type"},
+                        "difficulty": {"type": "string", "enum": ["easy", "medium", "hard"], "description": "Difficulty level (default medium)"},
+                        "prompt_text": {"type": "string", "description": "Question prompt text"},
+                        "options": {"type": "array", "items": {"type": "string"}, "description": "Answer choices for MCQ questions"},
+                        "correct_answer": {"description": "Correct option index/text or boolean/number answer key"},
+                        "default_points": {"type": "number", "description": "Default point value (default 1)"}
+                    },
+                    "required": ["bank_id", "question_type", "prompt_text"]
+                }),
+                required_permission: Some("lms:course:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "lms_create_quiz".into(),
+                description: "Create an online quiz in an Orbis Learning course and optionally attach question IDs from a bank. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "course_id": {"type": "string", "description": "UUID of the course"},
+                        "title": {"type": "string", "description": "Quiz title in English"},
+                        "title_ar": {"type": "string", "description": "Optional Arabic quiz title"},
+                        "time_limit_mins": {"type": "integer", "description": "Optional time limit in minutes"},
+                        "max_attempts": {"type": "integer", "description": "Maximum allowed attempts (default 1)"},
+                        "pass_score_pct": {"type": "integer", "description": "Passing score percentage 0-100 (default 50)"},
+                        "question_ids": {"type": "array", "items": {"type": "string"}, "description": "Optional list of question UUIDs to attach to this quiz"}
+                    },
+                    "required": ["course_id", "title"]
+                }),
+                required_permission: Some("lms:course:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
+            },
+            AiToolDefinition {
+                name: "lms_create_assignment".into(),
+                description: "Create a graded assignment or homework inside an Orbis Learning course. Requires user confirmation.".into(),
+                parameters_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "course_id": {"type": "string", "description": "UUID of the course"},
+                        "module_id": {"type": "string", "description": "Optional module UUID"},
+                        "title": {"type": "string", "description": "Assignment title in English"},
+                        "title_ar": {"type": "string", "description": "Optional Arabic assignment title"},
+                        "submission_mode": {"type": "string", "enum": ["individual", "group"], "description": "Submission mode (default individual)"},
+                        "max_score": {"type": "number", "description": "Maximum score (default 100)"},
+                        "due_at": {"type": "string", "description": "Optional ISO-8601 due date"},
+                        "is_published": {"type": "boolean", "description": "Whether assignment is published (default false)"}
+                    },
+                    "required": ["course_id", "title"]
+                }),
+                required_permission: Some("lms:course:write".into()),
+                is_consequential: true,
+                category: ToolCategory::Action,
             },
         ]
     }
@@ -4050,6 +4198,69 @@ impl AiOrchestrationService {
                     "total_count": items.len(),
                     "employees": items
                 }))
+            }
+            "lms_create_course" => {
+                if let Some(ssid_str) = arguments.get("section_subject_id").and_then(|v| v.as_str())
+                {
+                    let ssid = Uuid::parse_str(ssid_str).map_err(|_| {
+                        DomainError::Validation("Invalid section_subject_id UUID".into())
+                    })?;
+                    self.ensure_section_subject_access(ctx, ssid).await?;
+                }
+                let port = self.lms_port.as_ref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "Orbis Learning module is not enabled on this server".into(),
+                    )
+                })?;
+                port.create_course(ctx, arguments).await
+            }
+            "lms_create_module" => {
+                let port = self.lms_port.as_ref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "Orbis Learning module is not enabled on this server".into(),
+                    )
+                })?;
+                port.create_module(ctx, arguments).await
+            }
+            "lms_create_lesson" => {
+                let port = self.lms_port.as_ref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "Orbis Learning module is not enabled on this server".into(),
+                    )
+                })?;
+                port.create_lesson(ctx, arguments).await
+            }
+            "lms_create_question_bank" => {
+                let port = self.lms_port.as_ref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "Orbis Learning module is not enabled on this server".into(),
+                    )
+                })?;
+                port.create_question_bank(ctx, arguments).await
+            }
+            "lms_create_question" => {
+                let port = self.lms_port.as_ref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "Orbis Learning module is not enabled on this server".into(),
+                    )
+                })?;
+                port.create_question(ctx, arguments).await
+            }
+            "lms_create_quiz" => {
+                let port = self.lms_port.as_ref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "Orbis Learning module is not enabled on this server".into(),
+                    )
+                })?;
+                port.create_quiz(ctx, arguments).await
+            }
+            "lms_create_assignment" => {
+                let port = self.lms_port.as_ref().ok_or_else(|| {
+                    DomainError::Validation(
+                        "Orbis Learning module is not enabled on this server".into(),
+                    )
+                })?;
+                port.create_assignment(ctx, arguments).await
             }
 
             _ => Err(DomainError::Validation(format!(

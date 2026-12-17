@@ -5951,17 +5951,22 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
                 .await?
                 .filter(|payment| payment.org_id == scope.org_id)
                 .ok_or_else(|| DomainError::NotFound("Payment not found".into()))?;
-            if let Some(journal_id) = payment.journal_entry_id
-                && JournalEntryRepository::find_by_id(&repo, journal_id)
-                    .await?
-                    .is_some_and(|entry| entry.org_id == scope.org_id && entry.is_reversed)
-            {
-                return Err(DomainError::Validation(if locale.is_rtl() {
-                    "لا يمكن طباعة سند قبض مصحّح كسند ساري.".into()
-                } else {
-                    "A corrected receipt cannot be printed as an active receipt.".into()
-                }));
-            }
+            let journal_entry = if let Some(journal_id) = payment.journal_entry_id {
+                let entry = JournalEntryRepository::find_by_id(&repo, journal_id).await?;
+                if entry
+                    .as_ref()
+                    .is_some_and(|e| e.org_id == scope.org_id && e.is_reversed)
+                {
+                    return Err(DomainError::Validation(if locale.is_rtl() {
+                        "لا يمكن طباعة سند قبض مصحّح كسند ساري.".into()
+                    } else {
+                        "A corrected receipt cannot be printed as an active receipt.".into()
+                    }));
+                }
+                entry.filter(|e| e.org_id == scope.org_id)
+            } else {
+                None
+            };
             let student_name = if let Some(student_id) = payment.student_id {
                 let student_repo = StudentRepoImpl {
                     db: self.db.clone(),
@@ -6055,8 +6060,73 @@ impl ReportDataProvider for PaymentReceiptDataProvider {
                     }
                 }
             };
+            let mut rows = Vec::new();
+            if let Some(entry) = &journal_entry {
+                let mut seq = 0u64;
+                for line in &entry.lines {
+                    if line.credit_amount <= rust_decimal::Decimal::ZERO {
+                        continue;
+                    }
+                    seq += 1;
+                    let line_account_name = AccountRepository::find_by_id(&repo, line.account_id)
+                        .await?
+                        .filter(|account| account.org_id == scope.org_id)
+                        .map(|account| {
+                            if locale.is_rtl() {
+                                account.name_ar.unwrap_or(account.name)
+                            } else {
+                                account.name
+                            }
+                        })
+                        .unwrap_or_default();
+                    let line_desc = line.description.as_deref().unwrap_or("").trim();
+                    let item_name = if !line_account_name.is_empty() {
+                        line_account_name
+                    } else if !line_desc.is_empty() {
+                        line_desc.to_string()
+                    } else {
+                        student_name.clone().unwrap_or_default()
+                    };
+                    let amount_val = line.credit_amount.to_string().parse::<f64>().unwrap_or(0.0);
+                    rows.push(serde_json::json!({
+                        "seq": seq,
+                        "item_name": item_name,
+                        "notes": line_desc,
+                        "quantity": 1,
+                        "unit_amount": amount_val,
+                        "discount": 0,
+                        "tax_amount": 0,
+                        "total": amount_val,
+                    }));
+                }
+            }
+            if rows.is_empty() {
+                let amount_val = payment.amount.to_string().parse::<f64>().unwrap_or(0.0);
+                let fallback_desc = payment
+                    .notes
+                    .as_deref()
+                    .or(payment.reference.as_deref())
+                    .unwrap_or("")
+                    .to_string();
+                let fallback_name = student_name
+                    .clone()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| fallback_desc.clone());
+                rows.push(serde_json::json!({
+                    "seq": 1,
+                    "item_name": fallback_name,
+                    "notes": fallback_desc,
+                    "quantity": 1,
+                    "unit_amount": amount_val,
+                    "discount": 0,
+                    "tax_amount": 0,
+                    "total": amount_val,
+                }));
+            }
+
             let context = serde_json::json!({
                 "$org": org_data,
+                "rows": rows,
                 "receipt": {
                     "number": number,
                     "date": payment.paid_at,

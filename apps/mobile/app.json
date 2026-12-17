@@ -2,13 +2,13 @@
   "expo": {
     "name": "Orbis",
     "slug": "Orbis",
-    "version": "1.2.41",
+    "version": "1.2.42",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "orbis",
     "userInterfaceStyle": "automatic",
     "android": {
-      "versionCode": 56,
+      "versionCode": 57,
       "permissions": ["android.permission.ACCESS_LOCAL_NETWORK"],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
@@ -79,6 +79,8 @@
       ],
       "expo-web-browser",
       "./plugins/with-android-cleartext-traffic.cjs",
+      "./plugins/with-android-network-security.cjs",
+      "./plugins/with-livekit-setup.cjs",
       "./plugins/with-android-window-layout.cjs",
       "./plugins/with-android-release-signing.cjs",
       "./plugins/with-android-native-build-config.cjs",

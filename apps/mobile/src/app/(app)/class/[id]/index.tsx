@@ -27,6 +27,13 @@ import {
   useTeacherClassMetaQuery,
 } from "@/hooks/use-api-queries";
 import { useTheme } from "@/hooks/use-theme";
+import { useEntitlements } from "@/hooks/use-entitlements";
+import {
+  useLearningCoursesDashboardQuery,
+  useLiveSessionsDashboardQuery,
+} from "@/hooks/use-learning-queries";
+import { LiveSessionsSection } from "@/components/learning/live-sessions-section";
+import { LearningCoursesSection } from "@/components/learning/learning-courses-section";
 import { useI18n } from "@/lib/i18n";
 import { useEffectiveContext } from "@/providers/effective-context";
 import {
@@ -61,6 +68,24 @@ export default function ClassIndexScreen() {
   const reduceMotion = useReducedMotion();
   const { t, isArabic, formatNumber } = useI18n();
   const { hasAnyPermission } = useEffectiveContext();
+  const { isModuleEnabled } = useEntitlements();
+
+  const liveEnabled =
+    isModuleEnabled("live") &&
+    hasAnyPermission([
+      "live:session:read",
+      "live:session:join",
+      "live:session:host",
+      "live:session:manage",
+    ]);
+  const learningEnabled =
+    isModuleEnabled("learning") &&
+    hasAnyPermission(["lms:course:read", "lms:course:write"]);
+
+  const liveDashboard = useLiveSessionsDashboardQuery(liveEnabled);
+  const learningDashboard = useLearningCoursesDashboardQuery({
+    enabled: learningEnabled,
+  });
 
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -97,6 +122,15 @@ export default function ClassIndexScreen() {
     () => metaQuery.data?.subjects ?? [],
     [metaQuery.data?.subjects],
   );
+  const subjectColorMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const sub of subjects) {
+      if (sub.id && sub.color) {
+        map[sub.id] = sub.color;
+      }
+    }
+    return map;
+  }, [subjects]);
   const scheduleCount = scheduleQuery.data?.length ?? 0;
 
   const tickerItems = useMemo(() => {
@@ -398,6 +432,19 @@ export default function ClassIndexScreen() {
                 <LoadingIndicator size="sm" />
               </View>
             ) : null}
+
+            <LiveSessionsSection
+              sessions={liveDashboard.sessions}
+              isLoading={liveDashboard.isLoading}
+              enabled={liveEnabled}
+            />
+
+            <LearningCoursesSection
+              courses={learningDashboard.courses}
+              isLoading={learningDashboard.isLoading}
+              enabled={learningEnabled}
+              subjectColorMap={subjectColorMap}
+            />
           </>
         )}
       </ScreenScrollView>

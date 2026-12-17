@@ -33,6 +33,14 @@ import {
   useStudentScheduleQuery,
 } from "@/hooks/use-api-queries";
 import { useAuth } from "@/lib/api/auth-context";
+import { useEntitlements } from "@/hooks/use-entitlements";
+import {
+  useLearningCoursesDashboardQuery,
+  useLiveSessionsDashboardQuery,
+} from "@/hooks/use-learning-queries";
+import { LiveSessionsSection } from "@/components/learning/live-sessions-section";
+import { LearningCoursesSection } from "@/components/learning/learning-courses-section";
+import { useEffectiveContext } from "@/providers/effective-context";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n/types";
 
@@ -54,6 +62,25 @@ export default function StudentIndexScreen() {
   const router = useRouter();
   const { t, isArabic, formatDate } = useI18n();
   const { effectiveContext } = useAuth();
+  const { isModuleEnabled } = useEntitlements();
+  const { hasAnyPermission } = useEffectiveContext();
+
+  const liveEnabled =
+    isModuleEnabled("live") &&
+    hasAnyPermission([
+      "live:session:read",
+      "live:session:join",
+      "live:session:host",
+      "live:session:manage",
+    ]);
+  const learningEnabled =
+    isModuleEnabled("learning") &&
+    hasAnyPermission(["lms:course:read", "lms:course:write"]);
+
+  const liveDashboard = useLiveSessionsDashboardQuery(liveEnabled);
+  const learningDashboard = useLearningCoursesDashboardQuery({
+    enabled: learningEnabled,
+  });
 
   const requestedStudentId = typeof id === "string" ? id : undefined;
   const { studentId, isLinked, isResolving, identityMissing, retryIdentity } =
@@ -67,7 +94,10 @@ export default function StudentIndexScreen() {
   const gradesMatrixQuery = useStudentGradesMatrixQuery(studentId);
 
   const student = studentQuery.data;
-  const schedule = scheduleQuery.data ?? [];
+  const schedule = useMemo(
+    () => scheduleQuery.data ?? [],
+    [scheduleQuery.data],
+  );
   const exams = examsQuery.data ?? [];
   const fees = feesQuery.data?.fees ?? [];
   const totals = feeTotalsQuery.data ?? [];
@@ -153,6 +183,16 @@ export default function StudentIndexScreen() {
     void feeTotalsQuery.refetch();
     void gradesMatrixQuery.refetch();
   };
+
+  const subjectColorMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const item of schedule) {
+      if (item.subject?.id && item.subject?.color) {
+        map[item.subject.id] = item.subject.color;
+      }
+    }
+    return map;
+  }, [schedule]);
 
   return (
     <StudentRecordLayout
@@ -258,6 +298,19 @@ export default function StudentIndexScreen() {
                 ? () => router.push(`/(app)/student/${studentId}/grades`)
                 : undefined
             }
+          />
+
+          <LiveSessionsSection
+            sessions={liveDashboard.sessions}
+            isLoading={liveDashboard.isLoading}
+            enabled={liveEnabled}
+          />
+
+          <LearningCoursesSection
+            courses={learningDashboard.courses}
+            isLoading={learningDashboard.isLoading}
+            enabled={learningEnabled}
+            subjectColorMap={subjectColorMap}
           />
         </View>
       ) : null}

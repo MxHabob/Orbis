@@ -30,6 +30,15 @@ pub struct CourseDto {
     pub org_id: Uuid,
     pub subject_id: Option<Uuid>,
     pub section_subject_id: Option<Uuid>,
+    pub subject_name: Option<String>,
+    pub subject_name_ar: Option<String>,
+    pub subject_color: Option<String>,
+    pub module_count: i64,
+    pub lesson_count: i64,
+    pub completed_lesson_count: i64,
+    pub assignment_count: i64,
+    pub quiz_count: i64,
+    pub progress_pct: i32,
     pub title: String,
     pub title_ar: Option<String>,
     pub description: Option<String>,
@@ -74,6 +83,7 @@ pub struct LessonDto {
     pub title: String,
     pub title_ar: Option<String>,
     pub lesson_type: String,
+    pub content_json: Option<String>,
     pub storage_object_key: Option<String>,
     pub duration_secs: Option<i32>,
     pub sort_order: i32,
@@ -97,11 +107,20 @@ pub async fn list_courses(
         };
         Statement::from_sql_and_values(
             state.db.get_database_backend(),
-            "SELECT DISTINCT c.id, c.org_id, c.subject_id, c.section_subject_id, c.title, c.title_ar, c.description, c.status, c.created_at
+            "SELECT DISTINCT c.id, c.org_id, COALESCE(c.subject_id, ss.subject_id) AS subject_id, c.section_subject_id,
+                    sub.name AS subject_name, sub.name_ar AS subject_name_ar, sub.color AS subject_color,
+                    (SELECT COUNT(*) FROM lms_modules m WHERE m.course_id = c.id AND m.org_id = c.org_id) AS module_count,
+                    (SELECT COUNT(*) FROM lms_lessons l INNER JOIN lms_modules m ON m.id = l.module_id WHERE m.course_id = c.id AND m.org_id = c.org_id) AS lesson_count,
+                    (SELECT COUNT(*) FROM lms_lesson_progress lp INNER JOIN lms_lessons l ON l.id = lp.lesson_id INNER JOIN lms_modules m ON m.id = l.module_id WHERE m.course_id = c.id AND m.org_id = c.org_id AND lp.student_id = s.id AND lp.status = 'completed') AS completed_lesson_count,
+                    (SELECT COUNT(*) FROM lms_assignments a WHERE a.course_id = c.id AND a.org_id = c.org_id AND a.is_published = TRUE) AS assignment_count,
+                    (SELECT COUNT(*) FROM lms_quizzes q WHERE q.course_id = c.id AND q.org_id = c.org_id AND q.is_published = TRUE) AS quiz_count,
+                    c.title, c.title_ar, c.description, c.status, c.created_at
              FROM lms_courses c
-             INNER JOIN section_subjects ss ON ss.id = c.section_subject_id AND ss.org_id = c.org_id
-             INNER JOIN enrollments e ON e.section_id = ss.section_id AND e.org_id = c.org_id
+             INNER JOIN enrollments e ON e.org_id = c.org_id
              INNER JOIN students s ON s.id = e.student_id AND s.org_id = c.org_id
+             INNER JOIN section_subjects ss ON ss.section_id = e.section_id AND ss.org_id = c.org_id
+                AND (c.section_subject_id = ss.id OR (c.section_subject_id IS NULL AND c.subject_id = ss.subject_id))
+             LEFT JOIN subjects sub ON sub.id = COALESCE(c.subject_id, ss.subject_id) AND sub.org_id = c.org_id
              WHERE c.org_id = $1 AND s.user_id = $2 AND c.status = 'published'
              ORDER BY c.created_at DESC",
             vec![caller.org_id.into(), user_id.into()],
@@ -109,19 +128,37 @@ pub async fn list_courses(
     } else if let Some(ss_id) = query.section_subject_id {
         Statement::from_sql_and_values(
             state.db.get_database_backend(),
-            "SELECT id, org_id, subject_id, section_subject_id, title, title_ar, description, status
-             FROM lms_courses
-             WHERE org_id = $1 AND section_subject_id = $2
-             ORDER BY created_at DESC",
+            "SELECT c.id, c.org_id, COALESCE(c.subject_id, ss.subject_id) AS subject_id, c.section_subject_id,
+                    sub.name AS subject_name, sub.name_ar AS subject_name_ar, sub.color AS subject_color,
+                    (SELECT COUNT(*) FROM lms_modules m WHERE m.course_id = c.id AND m.org_id = c.org_id) AS module_count,
+                    (SELECT COUNT(*) FROM lms_lessons l INNER JOIN lms_modules m ON m.id = l.module_id WHERE m.course_id = c.id AND m.org_id = c.org_id) AS lesson_count,
+                    0::bigint AS completed_lesson_count,
+                    (SELECT COUNT(*) FROM lms_assignments a WHERE a.course_id = c.id AND a.org_id = c.org_id) AS assignment_count,
+                    (SELECT COUNT(*) FROM lms_quizzes q WHERE q.course_id = c.id AND q.org_id = c.org_id) AS quiz_count,
+                    c.title, c.title_ar, c.description, c.status
+             FROM lms_courses c
+             LEFT JOIN section_subjects ss ON ss.id = c.section_subject_id AND ss.org_id = c.org_id
+             LEFT JOIN subjects sub ON sub.id = COALESCE(c.subject_id, ss.subject_id) AND sub.org_id = c.org_id
+             WHERE c.org_id = $1 AND c.section_subject_id = $2
+             ORDER BY c.created_at DESC",
             vec![caller.org_id.into(), ss_id.into()],
         )
     } else {
         Statement::from_sql_and_values(
             state.db.get_database_backend(),
-            "SELECT id, org_id, subject_id, section_subject_id, title, title_ar, description, status
-             FROM lms_courses
-             WHERE org_id = $1
-             ORDER BY created_at DESC",
+            "SELECT c.id, c.org_id, COALESCE(c.subject_id, ss.subject_id) AS subject_id, c.section_subject_id,
+                    sub.name AS subject_name, sub.name_ar AS subject_name_ar, sub.color AS subject_color,
+                    (SELECT COUNT(*) FROM lms_modules m WHERE m.course_id = c.id AND m.org_id = c.org_id) AS module_count,
+                    (SELECT COUNT(*) FROM lms_lessons l INNER JOIN lms_modules m ON m.id = l.module_id WHERE m.course_id = c.id AND m.org_id = c.org_id) AS lesson_count,
+                    0::bigint AS completed_lesson_count,
+                    (SELECT COUNT(*) FROM lms_assignments a WHERE a.course_id = c.id AND a.org_id = c.org_id) AS assignment_count,
+                    (SELECT COUNT(*) FROM lms_quizzes q WHERE q.course_id = c.id AND q.org_id = c.org_id) AS quiz_count,
+                    c.title, c.title_ar, c.description, c.status
+             FROM lms_courses c
+             LEFT JOIN section_subjects ss ON ss.id = c.section_subject_id AND ss.org_id = c.org_id
+             LEFT JOIN subjects sub ON sub.id = COALESCE(c.subject_id, ss.subject_id) AND sub.org_id = c.org_id
+             WHERE c.org_id = $1
+             ORDER BY c.created_at DESC",
             vec![caller.org_id.into()],
         )
     };
@@ -129,11 +166,27 @@ pub async fn list_courses(
     let rows = state.db.query_all(stmt).await?;
     let mut courses = Vec::with_capacity(rows.len());
     for row in rows {
+        let lesson_count: i64 = row.try_get("", "lesson_count").unwrap_or(0);
+        let completed_lesson_count: i64 = row.try_get("", "completed_lesson_count").unwrap_or(0);
+        let progress_pct = if lesson_count > 0 {
+            ((completed_lesson_count as f64 / lesson_count as f64) * 100.0).round() as i32
+        } else {
+            0
+        };
         courses.push(CourseDto {
             id: row.try_get("", "id")?,
             org_id: row.try_get("", "org_id")?,
             subject_id: row.try_get("", "subject_id")?,
             section_subject_id: row.try_get("", "section_subject_id")?,
+            subject_name: row.try_get("", "subject_name").ok(),
+            subject_name_ar: row.try_get("", "subject_name_ar").ok(),
+            subject_color: row.try_get("", "subject_color").ok(),
+            module_count: row.try_get("", "module_count").unwrap_or(0),
+            lesson_count,
+            completed_lesson_count,
+            assignment_count: row.try_get("", "assignment_count").unwrap_or(0),
+            quiz_count: row.try_get("", "quiz_count").unwrap_or(0),
+            progress_pct,
             title: row.try_get("", "title")?,
             title_ar: row.try_get("", "title_ar")?,
             description: row.try_get("", "description")?,
@@ -180,6 +233,15 @@ pub async fn create_course(
         org_id: caller.org_id,
         subject_id: req.subject_id,
         section_subject_id: req.section_subject_id,
+        subject_name: None,
+        subject_name_ar: None,
+        subject_color: None,
+        module_count: 0,
+        lesson_count: 0,
+        completed_lesson_count: 0,
+        assignment_count: 0,
+        quiz_count: 0,
+        progress_pct: 0,
         title: req.title.trim().to_string(),
         title_ar: req.title_ar,
         description: req.description,
@@ -260,7 +322,7 @@ pub async fn create_lesson(
                 req.title.trim().into(),
                 req.title_ar.clone().into(),
                 lesson_type.clone().into(),
-                req.content_json.into(),
+                req.content_json.clone().into(),
                 req.storage_object_key.clone().into(),
                 req.duration_secs.into(),
                 sort_order.into(),
@@ -277,6 +339,7 @@ pub async fn create_lesson(
         title: req.title.trim().to_string(),
         title_ar: req.title_ar,
         lesson_type,
+        content_json: req.content_json,
         storage_object_key: req.storage_object_key,
         duration_secs: req.duration_secs,
         sort_order,
@@ -305,6 +368,15 @@ pub async fn get_course_tree(
         org_id: course_row.try_get("", "org_id")?,
         subject_id: course_row.try_get("", "subject_id")?,
         section_subject_id: course_row.try_get("", "section_subject_id")?,
+        subject_name: None,
+        subject_name_ar: None,
+        subject_color: None,
+        module_count: 0,
+        lesson_count: 0,
+        completed_lesson_count: 0,
+        assignment_count: 0,
+        quiz_count: 0,
+        progress_pct: 0,
         title: course_row.try_get("", "title")?,
         title_ar: course_row.try_get("", "title_ar")?,
         description: course_row.try_get("", "description")?,
@@ -328,7 +400,7 @@ pub async fn get_course_tree(
             .db
             .query_all(Statement::from_sql_and_values(
                 state.db.get_database_backend(),
-                "SELECT id, module_id, title, title_ar, lesson_type, storage_object_key, duration_secs, sort_order, is_published
+                "SELECT id, module_id, title, title_ar, lesson_type, content_json, storage_object_key, duration_secs, sort_order, is_published
                  FROM lms_lessons WHERE module_id = $1 AND org_id = $2 ORDER BY sort_order ASC",
                 vec![mod_id.into(), caller.org_id.into()],
             ))
@@ -342,6 +414,7 @@ pub async fn get_course_tree(
                 title: l_row.try_get("", "title")?,
                 title_ar: l_row.try_get("", "title_ar")?,
                 lesson_type: l_row.try_get("", "lesson_type")?,
+                content_json: l_row.try_get("", "content_json").ok(),
                 storage_object_key: l_row.try_get("", "storage_object_key")?,
                 duration_secs: l_row.try_get("", "duration_secs")?,
                 sort_order: l_row.try_get("", "sort_order")?,
@@ -614,6 +687,15 @@ pub async fn update_course(
         org_id: caller.org_id,
         subject_id,
         section_subject_id,
+        subject_name: None,
+        subject_name_ar: None,
+        subject_color: None,
+        module_count: 0,
+        lesson_count: 0,
+        completed_lesson_count: 0,
+        assignment_count: 0,
+        quiz_count: 0,
+        progress_pct: 0,
         title,
         title_ar,
         description,
@@ -855,6 +937,7 @@ pub async fn update_lesson(
         title,
         title_ar,
         lesson_type,
+        content_json: None,
         storage_object_key,
         duration_secs,
         sort_order,

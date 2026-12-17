@@ -10,7 +10,7 @@ pub mod livekit;
 
 use axum::{
     Router,
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use orbis_entitlements::{ModuleDescriptor, ModuleId};
 
@@ -34,8 +34,16 @@ pub fn routes(state: LiveState) -> Router {
             "/api/v1/live/sessions",
             get(api::list_sessions).post(api::create_session),
         )
+        .route(
+            "/api/v1/live/sessions/:id",
+            patch(api::update_session).delete(api::delete_session),
+        )
         .route("/api/v1/live/sessions/:id/start", post(api::start_session))
         .route("/api/v1/live/sessions/:id/end", post(api::end_session))
+        .route(
+            "/api/v1/live/sessions/:id/cancel",
+            post(api::cancel_session),
+        )
         .route(
             "/api/v1/live/sessions/:id/join-token",
             post(api::join_token),

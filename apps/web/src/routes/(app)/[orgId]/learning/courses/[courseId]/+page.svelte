@@ -22,12 +22,19 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { toast } from "@orbis/ui";
+import { api } from "$lib/api";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Dialog, DialogContent } from "@orbis/ui/dialog";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@orbis/ui/tabs";
 import DiscussionForm from "$lib/features/learning/components/discussion-form.svelte";
 import LessonCreateSheet from "$lib/features/learning/components/lesson-create-sheet.svelte";
@@ -38,6 +45,8 @@ import {
   createLearningCourseTreeQuery,
   createLearningDiscussionsQuery,
   createLearningMutations,
+  createLearningQuestionBanksQuery,
+  createLearningQuestionsQuery,
   createLearningQuizzesQuery,
   localizedTitle,
 } from "$lib/features/learning/queries";
@@ -69,6 +78,8 @@ const {
   deleteAssignment,
   createQuiz,
   deleteQuiz,
+  attachQuizQuestion,
+  createDiscussionPost,
 } = createLearningMutations();
 
 const tree = $derived(treeQuery.data ?? null);
@@ -351,6 +362,9 @@ async function handleCurriculumAction(event: GridActionEvent) {
       });
     }
     toast.success(m.learning_saved_success());
+  } else if (event.actionId === "attach_question") {
+    attachQuizId = row.id;
+    attachDialogOpen = true;
   } else if (event.actionId === "delete") {
     const label = row.kind === "module" ? row.module_title : row.lesson_title;
     const confirmed = await confirmStore.prompt({
@@ -534,6 +548,9 @@ async function handleAssignmentAction(event: GridActionEvent) {
       data: { is_published: event.actionId === "publish" },
     });
     toast.success(m.learning_saved_success());
+  } else if (event.actionId === "attach_question") {
+    attachQuizId = row.id;
+    attachDialogOpen = true;
   } else if (event.actionId === "delete") {
     const ok = await confirmStore.prompt({
       title: m.common_action_delete(),
@@ -564,6 +581,11 @@ const quizActions = $derived.by<ActionItem[]>(() =>
   canManageCourses
     ? [
         {
+          id: "attach_question",
+          label: m.common_action_add(),
+          icon: "Plus",
+        },
+        {
           id: "delete",
           label: m.common_action_delete(),
           icon: "Trash",
@@ -572,6 +594,69 @@ const quizActions = $derived.by<ActionItem[]>(() =>
       ]
     : [],
 );
+
+let attachDialogOpen = $state(false);
+let attachQuizId = $state("");
+let selectedBankId = $state("");
+let selectedQuestionId = $state("");
+let attachPoints = $state("1");
+let isAttachingQuestion = $state(false);
+
+const questionBanksQuery = createLearningQuestionBanksQuery();
+const bankQuestionsQuery = createLearningQuestionsQuery(() => selectedBankId);
+const questionBanks = $derived(questionBanksQuery.data ?? []);
+const bankQuestions = $derived(bankQuestionsQuery.data ?? []);
+
+let replyDialogOpen = $state(false);
+let replyThreadId = $state("");
+let replyThreadTitle = $state("");
+let replyBody = $state("");
+let isPostingReply = $state(false);
+
+async function handleAttachQuestion(e: SubmitEvent) {
+  e.preventDefault();
+  if (!attachQuizId || !selectedQuestionId) return;
+  isAttachingQuestion = true;
+  try {
+    await attachQuizQuestion.mutateAsync({
+      courseId,
+      quizId: attachQuizId,
+      question_id: selectedQuestionId,
+      points: attachPoints.trim() || "1",
+    });
+    toast.success(m.learning_saved_success());
+    attachDialogOpen = false;
+    selectedQuestionId = "";
+  } catch (err) {
+    toast.error(
+      err instanceof Error ? err.message : m.learning_error_generic(),
+    );
+  } finally {
+    isAttachingQuestion = false;
+  }
+}
+
+async function handlePostReply(e: SubmitEvent) {
+  e.preventDefault();
+  if (!replyThreadId || !replyBody.trim()) return;
+  isPostingReply = true;
+  try {
+    await createDiscussionPost.mutateAsync({
+      courseId,
+      threadId: replyThreadId,
+      body: replyBody.trim(),
+    });
+    toast.success(m.learning_saved_success());
+    replyBody = "";
+    replyDialogOpen = false;
+  } catch (err) {
+    toast.error(
+      err instanceof Error ? err.message : m.learning_error_generic(),
+    );
+  } finally {
+    isPostingReply = false;
+  }
+}
 
 const quizColumns = $derived.by<OrbisColumnDef[]>(() => {
   const cols: OrbisColumnDef[] = [];
@@ -678,6 +763,9 @@ async function handleQuizAction(event: GridActionEvent) {
       else next.delete(id);
     }
     selectedQuizIds = next;
+  } else if (event.actionId === "attach_question") {
+    attachQuizId = row.id;
+    attachDialogOpen = true;
   } else if (event.actionId === "delete") {
     const ok = await confirmStore.prompt({
       title: m.common_action_delete(),
@@ -737,7 +825,37 @@ const discussionColumns = $derived.by<OrbisColumnDef[]>(() => [
     align: "center",
     readonly: true,
   },
+  {
+    id: "actions",
+    prop: "actions",
+    header: m.ui_copy_actions_c48127a5(),
+    name: "Actions",
+    width: 110,
+    size: 110,
+    type: "action",
+    align: "center",
+    readonly: true,
+    meta: {
+      items: [
+        {
+          id: "reply",
+          label: m.learning_post_topic(),
+          icon: "Plus",
+        },
+      ],
+    },
+  },
 ]);
+
+function handleDiscussionAction(event: GridActionEvent) {
+  const row = event.row as { id?: string; title?: string } | undefined;
+  if (!row?.id) return;
+  if (event.actionId === "reply" || event.actionId === "dblclick") {
+    replyThreadId = row.id;
+    replyThreadTitle = row.title ?? "";
+    replyDialogOpen = true;
+  }
+}
 
 async function handleBulkPublishSelected(publish: boolean) {
   isBulkProcessing = true;
@@ -1079,6 +1197,7 @@ const activeBulkCount = $derived(
             onquerychange={(query: DataQuery) =>
               (discussionSearch = query.search ?? "")}
             readonly
+            onaction={handleDiscussionAction}
             emptyTitle={m.learning_discussions_title()}
           >
             {#snippet emptyActions()}
@@ -1277,3 +1396,77 @@ const activeBulkCount = $derived(
     onSuccess={() => {}}
   />
 {/if}
+
+<Dialog bind:open={attachDialogOpen}>
+  <DialogContent class="sm:max-w-md">
+    <form class="space-y-4" onsubmit={handleAttachQuestion}>
+      <h2 class="text-base font-semibold">{m.learning_banks_title()}</h2>
+      <div class="space-y-2">
+        <Label>{m.learning_banks_title()}</Label>
+        <Select type="single" bind:value={selectedBankId}>
+          <SelectTrigger class="w-full">
+            {localizedTitle(
+              questionBanks.find((b) => b.id === selectedBankId)?.title ?? "",
+              questionBanks.find((b) => b.id === selectedBankId)?.title_ar,
+            ) || m.learning_banks_title()}
+          </SelectTrigger>
+          <SelectContent>
+            {#each questionBanks as bank (bank.id)}
+              <SelectItem value={bank.id}>
+                {localizedTitle(bank.title, bank.title_ar)}
+              </SelectItem>
+            {/each}
+          </SelectContent>
+        </Select>
+      </div>
+      {#if selectedBankId}
+        <div class="space-y-2">
+          <Label>{m.learning_quizzes_title()}</Label>
+          <Select type="single" bind:value={selectedQuestionId}>
+            <SelectTrigger class="w-full">
+              {selectedQuestionId ? selectedQuestionId.slice(0, 8) : m.common_action_add()}
+            </SelectTrigger>
+            <SelectContent>
+              {#each bankQuestions as q (q.id)}
+                <SelectItem value={q.id}>
+                  {`${q.question_type} · ${q.id.slice(0, 8)}`}
+                </SelectItem>
+              {/each}
+            </SelectContent>
+          </Select>
+        </div>
+      {/if}
+      <div class="space-y-2">
+        <Label>Points</Label>
+        <Input type="number" min="1" bind:value={attachPoints} required />
+      </div>
+      <div class="flex justify-end gap-2">
+        <Button type="button" variant="outline" onclick={() => (attachDialogOpen = false)}>
+          {m.common_action_cancel()}
+        </Button>
+        <Button type="submit" disabled={!selectedQuestionId || isAttachingQuestion}>
+          {m.common_action_save()}
+        </Button>
+      </div>
+    </form>
+  </DialogContent>
+</Dialog>
+
+<Dialog bind:open={replyDialogOpen}>
+  <DialogContent class="sm:max-w-md">
+    <form class="space-y-4" onsubmit={handlePostReply}>
+      <h2 class="text-base font-semibold">{replyThreadTitle || m.learning_discussions_title()}</h2>
+      <div class="space-y-2">
+        <Input bind:value={replyBody} placeholder={m.learning_topic_body_placeholder()} required />
+      </div>
+      <div class="flex justify-end gap-2">
+        <Button type="button" variant="outline" onclick={() => (replyDialogOpen = false)}>
+          {m.common_action_cancel()}
+        </Button>
+        <Button type="submit" disabled={!replyBody.trim() || isPostingReply}>
+          {m.common_action_save()}
+        </Button>
+      </div>
+    </form>
+  </DialogContent>
+</Dialog>

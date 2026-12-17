@@ -42,7 +42,9 @@ let {
 } = $props();
 
 const node = $derived(store.selectedNode);
-const hasSelection = $derived(store.selectedIds.length >= 1 && !!node);
+const hasSelection = $derived(
+  store.selectedIds.length >= 1 && !!node && !store.editingNodeId,
+);
 const canGroup = $derived(store.selectedIds.length >= 2);
 const canUngroup = $derived(
   store.selectedIds.length === 1 && !!node && isContainerNode(node),

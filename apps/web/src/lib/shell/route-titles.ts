@@ -90,6 +90,10 @@ const ROUTE_TREE: RouteNode[] = [
     ],
   },
   {
+    segment: "live",
+    label: () => m.live_title(),
+  },
+  {
     segment: "finance",
     label: () => m.common_nav_finance(),
     children: [

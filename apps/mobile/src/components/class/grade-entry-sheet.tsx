@@ -220,6 +220,7 @@ const GradeStudentRow = memo(function GradeStudentRow({
             keyboardType="decimal-pad"
             inputMode="decimal"
             maxLength={6}
+            scrollEnabled={false}
             placeholder={`0-${maxScore}`}
             placeholderTextColor={theme.mutedForeground}
             className="p-0 text-center font-mono text-sm font-semibold text-foreground"

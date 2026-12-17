@@ -369,6 +369,48 @@ export function createLearningMutations() {
     },
   }));
 
+  const createDiscussionPost = createMutation(() => ({
+    mutationFn: (input: { courseId: string; threadId: string; body: string }) =>
+      api.createLearningDiscussionPost(input.threadId, {
+        body: input.body,
+      }),
+    onSuccess: async (_res, vars) => {
+      await queryClient.invalidateQueries({
+        queryKey: learningKeys.courseDiscussions(vars.courseId),
+      });
+    },
+  }));
+
+  const createQuestion = createMutation(() => ({
+    mutationFn: (input: {
+      bankId: string;
+      data: Parameters<typeof api.createLearningQuestion>[1];
+    }) => api.createLearningQuestion(input.bankId, input.data),
+    onSuccess: async (_res, vars) => {
+      await queryClient.invalidateQueries({
+        queryKey: learningKeys.bankQuestions(vars.bankId),
+      });
+    },
+  }));
+
+  const attachQuizQuestion = createMutation(() => ({
+    mutationFn: (input: {
+      courseId: string;
+      quizId: string;
+      question_id: string;
+      points: string;
+    }) =>
+      api.attachLearningQuizQuestion(input.quizId, {
+        question_id: input.question_id,
+        points: input.points,
+      }),
+    onSuccess: async (_res, vars) => {
+      await queryClient.invalidateQueries({
+        queryKey: learningKeys.courseQuizzes(vars.courseId),
+      });
+    },
+  }));
+
   const syncCourseGrades = createMutation(() => ({
     mutationFn: (courseId: string) => api.syncLearningCourseGrades(courseId),
   }));
@@ -385,13 +427,16 @@ export function createLearningMutations() {
     deleteLesson,
     createQuestionBank,
     deleteQuestionBank,
+    createQuestion,
     importQtiQuestion,
     createAssignment,
     updateAssignment,
     deleteAssignment,
     createQuiz,
     deleteQuiz,
+    attachQuizQuestion,
     createDiscussion,
+    createDiscussionPost,
     syncCourseGrades,
   };
 }

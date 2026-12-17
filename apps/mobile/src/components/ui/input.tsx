@@ -108,12 +108,15 @@ export const Input = React.memo<InputProps>(
           <TextInput
             {...props}
             accessibilityLabel={props.accessibilityLabel ?? label}
+            scrollEnabled={props.scrollEnabled ?? Boolean(props.multiline)}
             className="min-w-0 flex-1 py-2.5 font-sans text-[16px] leading-5 text-foreground"
             style={[
               {
                 backgroundColor: "transparent",
                 writingDirection,
                 textAlign: resolvedTextAlign,
+                textAlignVertical: props.multiline ? "top" : "center",
+                includeFontPadding: false,
               },
               style,
             ]}

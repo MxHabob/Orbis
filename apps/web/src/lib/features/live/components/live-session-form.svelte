@@ -3,8 +3,7 @@ import { untrack } from "svelte";
 import { z } from "zod";
 import * as m from "$lib/paraglide/messages";
 import { api } from "$lib/api";
-import type { LiveProvider } from "$lib/api/domains/live";
-import ConnectedIntegrationsBar from "$lib/shared/components/connected-integrations-bar.svelte";
+import type { LiveProvider, LiveSessionDto } from "$lib/api/domains/live";
 import { FormController } from "$lib/shared/forms/form-controller.svelte";
 import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
 import { FormField, toast } from "@orbis/ui";
@@ -57,23 +56,28 @@ type LiveSessionDraft = {
 
 let {
   orgId,
+  session = null,
   onSuccess,
   onCancel,
 }: {
   orgId: string;
+  session?: LiveSessionDto | null;
   onSuccess: () => void;
   onCancel: () => void;
 } = $props();
+
+const isEdit = $derived(Boolean(session?.id));
 
 const form = new FormController<
   LiveSessionDraft,
   z.infer<typeof liveSessionSchema>
 >({
   initialValues: untrack(() => ({
-    title: "",
-    title_ar: "",
-    provider: "livekit" as LiveProvider,
-    external_join_url: "",
+    title: session?.title ?? "",
+    title_ar: session?.title_ar ?? "",
+    provider:
+      (session?.provider as LiveProvider) ?? ("livekit" as LiveProvider),
+    external_join_url: session?.external_join_url ?? "",
   })),
   schema: liveSessionSchema,
 });
@@ -103,15 +107,26 @@ async function handleSubmit(e: SubmitEvent) {
     try {
       const en = draft.title?.trim() ?? "";
       const ar = draft.title_ar?.trim() ?? "";
-      await api.createLiveSession({
-        title: en || ar,
-        title_ar: ar || en || null,
-        provider: draft.provider,
-        external_join_url:
-          draft.provider === "livekit"
-            ? null
-            : draft.external_join_url?.trim() || null,
-      });
+      const externalUrl =
+        draft.provider === "livekit"
+          ? null
+          : draft.external_join_url?.trim() || null;
+
+      if (session?.id) {
+        await api.updateLiveSession(session.id, {
+          title: en || ar,
+          title_ar: ar || en || null,
+          provider: draft.provider,
+          external_join_url: externalUrl,
+        });
+      } else {
+        await api.createLiveSession({
+          title: en || ar,
+          title_ar: ar || en || null,
+          provider: draft.provider,
+          external_join_url: externalUrl,
+        });
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : m.live_create_failed());
       throw err;
@@ -130,28 +145,11 @@ async function handleSubmit(e: SubmitEvent) {
 <form onsubmit={handleSubmit} class="flex flex-col h-full overflow-hidden gap-0">
   <SheetHeader class="text-start select-none px-6 py-4 border-b border-border/40 shrink-0">
     <SheetTitle class="text-xl font-bold text-foreground">
-      {m.live_new_session()}
+      {isEdit ? m.common_action_edit_simple() : m.live_new_session()}
     </SheetTitle>
   </SheetHeader>
 
   <div class="flex-1 overflow-y-auto p-6 flex flex-col gap-5 scrollbar-hide">
-    <ConnectedIntegrationsBar
-      {orgId}
-      providerIds={["zoom", "google-meet", "jitsi-meet"]}
-      selectedProvider={form.values.provider === "external_zoom"
-        ? "zoom"
-        : form.values.provider === "external_meet"
-          ? "google-meet"
-          : form.values.provider === "external_jitsi"
-            ? "jitsi-meet"
-            : undefined}
-      onSelect={(id) => {
-        if (id === "zoom") form.values.provider = "external_zoom";
-        else if (id === "google-meet") form.values.provider = "external_meet";
-        else if (id === "jitsi-meet") form.values.provider = "external_jitsi";
-      }}
-    />
-
     <BilingualNameFields
       arId="live_title_ar"
       enId="live_title_en"
@@ -168,7 +166,7 @@ async function handleSubmit(e: SubmitEvent) {
       arRequired
       disabled={form.isSubmitting}
       loadingMessage={m.bilingual_entry_loading()}
-      failureMessage={m.bilingual_entry_failure()}
+      failureMessage=""
     />
 
     <FormField
