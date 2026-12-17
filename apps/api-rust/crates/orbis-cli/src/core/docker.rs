@@ -354,8 +354,13 @@ pub fn write_file_to_volume(
         .with_context(|| format!("Failed to read {}", local_file.display()))?;
     let vol_map = format!("{volume}:{mount_dir}");
     let target_file = format!("{mount_dir}/{filename}");
+    let mode_cmd = if filename.ends_with(".key") {
+        format!(" && chmod 600 '{target_file}'")
+    } else {
+        String::new()
+    };
     let script = format!(
-        "mkdir -p '{mount_dir}' && cat > '{target_file}' && chown 10001:10001 '{target_file}'"
+        "mkdir -p \"$(dirname '{target_file}')\" && chown 10001:10001 \"$(dirname '{target_file}')\" && cat > '{target_file}' && chown 10001:10001 '{target_file}'{mode_cmd}"
     );
 
     let mut child = Command::new("docker")
@@ -462,7 +467,11 @@ pub fn run_migrations(image: &str, network: &str) -> Result<()> {
     Ok(())
 }
 
-fn container_tls_matches(container: &str, tls: Option<&orbis_infra::config::TlsConfig>) -> bool {
+fn container_runtime_matches(
+    container: &str,
+    tls: Option<&orbis_infra::config::TlsConfig>,
+    live_cfg: Option<(&str, &str)>,
+) -> bool {
     let Ok(out) = Command::new("docker")
         .args([
             "inspect",
@@ -479,18 +488,30 @@ fn container_tls_matches(container: &str, tls: Option<&orbis_infra::config::TlsC
     }
     let env_str = String::from_utf8_lossy(&out.stdout);
     let has_tls_true = env_str.lines().any(|l| l == "TLS_ENABLED=true");
-    match tls {
+    let tls_ok = match tls {
         Some(cfg) => {
             if !has_tls_true {
-                return false;
-            }
-            if let Some(fp) = &cfg.fingerprint {
+                false
+            } else if let Some(fp) = &cfg.fingerprint {
                 let expected = format!("TLS_FINGERPRINT={fp}");
-                return env_str.lines().any(|l| l == expected);
+                env_str.lines().any(|l| l == expected)
+            } else {
+                true
             }
-            true
         }
         None => !has_tls_true,
+    };
+    if !tls_ok {
+        return false;
+    }
+    match live_cfg {
+        Some((url, key)) => {
+            env_str.lines().any(|l| l == format!("LIVEKIT_URL={url}"))
+                && env_str
+                    .lines()
+                    .any(|l| l == format!("LIVEKIT_API_KEY={key}"))
+        }
+        None => !env_str.lines().any(|l| l.starts_with("LIVEKIT_URL=")),
     }
 }
 
@@ -508,8 +529,17 @@ pub fn start_or_recreate_api(
     ensure_network(network)?;
 
     let tls = crate::core::tls::resolve_cli_tls_config();
+    let live_cfg = crate::core::config::CliState::load().and_then(|s| {
+        if s.live_enabled && !s.live_api_key.is_empty() && !s.live_api_secret.is_empty() {
+            Some((s.livekit_client_url(), s.live_api_key, s.live_api_secret))
+        } else {
+            None
+        }
+    });
+    let live_ref = live_cfg.as_ref().map(|(u, k, _)| (u.as_str(), k.as_str()));
     let should_recreate = recreate
-        || (container_exists(container) && !container_tls_matches(container, tls.as_ref()));
+        || (container_exists(container)
+            && !container_runtime_matches(container, tls.as_ref(), live_ref));
 
     if should_recreate && container_exists(container) {
         let _ = run_docker(&["rm", "-f", container]);
@@ -519,10 +549,6 @@ pub fn start_or_recreate_api(
         let port_map = format!("{bind_host}:{port}:3000");
         let cfg_vol = format!("{CONFIG_VOLUME}:/etc/orbis");
         let lic_vol = format!("{LICENSE_VOLUME}:/var/lib/orbis/license");
-        let certs_vol = format!(
-            "{}:/etc/orbis/certs:ro",
-            crate::core::tls::certs_dir().display()
-        );
 
         let mut args = vec![
             "run".to_string(),
@@ -556,9 +582,21 @@ pub fn start_or_recreate_api(
         ];
 
         if let Some(tls_cfg) = tls {
+            write_file_to_volume(
+                CONFIG_VOLUME,
+                "/etc/orbis",
+                &tls_cfg.cert_path,
+                "certs/server.crt",
+                image,
+            )?;
+            write_file_to_volume(
+                CONFIG_VOLUME,
+                "/etc/orbis",
+                &tls_cfg.key_path,
+                "certs/server.key",
+                image,
+            )?;
             args.extend([
-                "-v".to_string(),
-                certs_vol,
                 "-e".to_string(),
                 "TLS_ENABLED=true".to_string(),
                 "-e".to_string(),
@@ -571,6 +609,17 @@ pub fn start_or_recreate_api(
             }
         } else {
             args.extend(["-e".to_string(), "TLS_ENABLED=false".to_string()]);
+        }
+
+        if let Some((lk_url, lk_key, lk_secret)) = live_cfg {
+            args.extend([
+                "-e".to_string(),
+                format!("LIVEKIT_URL={lk_url}"),
+                "-e".to_string(),
+                format!("LIVEKIT_API_KEY={lk_key}"),
+                "-e".to_string(),
+                format!("LIVEKIT_API_SECRET={lk_secret}"),
+            ]);
         }
 
         args.push(image.to_string());

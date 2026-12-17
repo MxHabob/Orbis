@@ -190,8 +190,39 @@ fn update_server_tls_config(
     let cfg_path = effective_server_config_path();
     let state = CliState::load();
     let mut cfg: ServerConfig = if cfg_path.exists() {
-        let raw = fs::read_to_string(&cfg_path)
-            .with_context(|| format!("Failed to read {}", cfg_path.display()))?;
+        let raw = match fs::read_to_string(&cfg_path) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                if let Some(ref s) = state
+                    && s.target == DeployTarget::Docker
+                    && crate::core::docker::is_docker_available()
+                {
+                    let tmp = CliState::state_dir().join(".server-vol-read.tmp");
+                    let ok = crate::core::docker::copy_file_from_volume(
+                        crate::core::docker::CONFIG_VOLUME,
+                        "/etc/orbis",
+                        "server.json",
+                        &tmp,
+                        &s.api_image,
+                    )?;
+                    if ok {
+                        let content = fs::read_to_string(&tmp)?;
+                        let _ = fs::remove_file(&tmp);
+                        content
+                    } else {
+                        return Err(anyhow::Error::new(e))
+                            .with_context(|| format!("Failed to read {}", cfg_path.display()));
+                    }
+                } else {
+                    return Err(anyhow::Error::new(e))
+                        .with_context(|| format!("Failed to read {}", cfg_path.display()));
+                }
+            }
+            Err(e) => {
+                return Err(anyhow::Error::new(e))
+                    .with_context(|| format!("Failed to read {}", cfg_path.display()));
+            }
+        };
         serde_json::from_str(&raw).context("Invalid server.json configuration")?
     } else {
         ServerConfig {

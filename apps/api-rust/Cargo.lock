@@ -2627,6 +2627,7 @@ dependencies = [
  "orbis-live",
  "roxmltree",
  "rust_decimal",
+ "rustls",
  "sea-orm",
  "sea-orm-migration",
  "serde",

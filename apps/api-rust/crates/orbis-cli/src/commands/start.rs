@@ -141,13 +141,22 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
                 "Starting native API server ({})...",
                 bin.display()
             ));
-            let child = Command::new(bin)
-                .env("BIND_HOST", &state.bind_host)
+            let mut cmd = Command::new(bin);
+            cmd.env("BIND_HOST", &state.bind_host)
                 .env("PORT", state.api_port.to_string())
                 .env("ORBIS_ENV", "production")
                 .env("APP_ENV", "production")
                 .env("ORBIS_SERVER_CONFIG_FILE", cfg_path)
-                .env("ORBIS_LICENSE_DATA_DIR", lic_dir)
+                .env("ORBIS_LICENSE_DATA_DIR", lic_dir);
+            if state.live_enabled
+                && !state.live_api_key.is_empty()
+                && !state.live_api_secret.is_empty()
+            {
+                cmd.env("LIVEKIT_URL", state.livekit_client_url())
+                    .env("LIVEKIT_API_KEY", &state.live_api_key)
+                    .env("LIVEKIT_API_SECRET", &state.live_api_secret);
+            }
+            let child = cmd
                 .spawn()
                 .map_err(|e| anyhow!("Failed to spawn orbis-server: {e}"))?;
 
@@ -446,6 +455,9 @@ pub async fn upgrade_interactive() -> Result<()> {
     let trimmed = entered.trim();
     let target = if trimmed.is_empty() {
         None
+    } else if !trimmed.contains('/') && !trimmed.contains(':') {
+        let tag = trimmed.strip_prefix('v').unwrap_or(trimmed);
+        Some(format!("ghcr.io/mxhabob/orbis-api:{tag}"))
     } else {
         Some(trimmed.to_string())
     };
@@ -857,9 +869,25 @@ pub async fn live(action: Option<LiveCommand>) -> Result<()> {
                 &state.live_api_secret,
             )?;
             output::print_success(&format!(
-                "LiveKit SFU running on port {}. Set in orbis-server:\n  LIVEKIT_URL=ws://localhost:{}\n  LIVEKIT_API_KEY={}\n  LIVEKIT_API_SECRET={}",
-                state.live_port, state.live_port, state.live_api_key, state.live_api_secret
+                "LiveKit SFU running at {} (key: {})",
+                state.livekit_client_url(),
+                state.live_api_key
             ));
+            if state.target == DeployTarget::Docker
+                && docker::container_exists(&state.container_name)
+            {
+                output::print_step("Syncing LiveKit configuration to Orbis API container...");
+                docker::start_or_recreate_api(
+                    &state.container_name,
+                    &state.api_image,
+                    &state.docker_network,
+                    &state.bind_host,
+                    state.api_port,
+                    false,
+                )?;
+                wait_for_health(&state.api_base_url()).await?;
+                output::print_success("Orbis API is now connected to LiveKit SFU.");
+            }
         }
         LiveCommand::Disable => {
             if docker::is_docker_available() {

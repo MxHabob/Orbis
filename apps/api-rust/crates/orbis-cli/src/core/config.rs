@@ -228,6 +228,15 @@ impl CliState {
             DeployTarget::Native => format!("host.docker.internal:{}", self.api_port),
         }
     }
+
+    pub fn livekit_client_url(&self) -> String {
+        let host = if self.bind_host == "0.0.0.0" {
+            detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string())
+        } else {
+            "127.0.0.1".to_string()
+        };
+        format!("ws://{host}:{}", self.live_port)
+    }
 }
 
 /// Ensures `server.json` exists with non-empty `jwt_secret` and `mfa_encryption_key`.
