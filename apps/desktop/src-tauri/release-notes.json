@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.40",
+      "releaseDate": "2026-12-17",
+      "title": "Orbis v1.2.40",
+      "subtitle": "Fixes PostgreSQL `TIMESTAMPTZ` timestamp bindings in report and template catalog provisioning, ensures interrupted bootstrap setups resume cleanly instead of locking users on the login screen, and adds client-side bootstrap draft persistence.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "fix TIMESTAMPTZ catalog bindings and root-cause bootstrap recovery (bootstrap,postgres,web)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.39",
       "releaseDate": "2026-12-17",
       "title": "Orbis v1.2.39",

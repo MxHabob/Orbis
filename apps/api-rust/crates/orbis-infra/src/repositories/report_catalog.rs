@@ -627,6 +627,9 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
     org_id: Uuid,
     now: &str,
 ) -> Result<(), DomainError> {
+    let now_dt = chrono::DateTime::parse_from_rfc3339(now)
+        .map(|dt| dt.with_timezone(&chrono::Utc))
+        .unwrap_or_else(|_| chrono::Utc::now());
     let catalog = get_master_report_catalog();
     info!(
         "Provisioning master business report catalog ({} reports) for org_id={}",
@@ -650,7 +653,7 @@ pub async fn provision_master_report_definitions<C: ConnectionTrait>(
                 default_parameters_json(entry.provider_key).into(),
                 default_permissions_json(entry.provider_key).into(),
                 entry.provider_key.into(), true.into(), (idx as i32).into(),
-                now.to_string().into(), now.to_string().into()
+                now_dt.into(), now_dt.into()
             ]
         )).await.map_err(|error| {
             DomainError::Internal(format!("Failed to provision report {}: {error}", entry.code))
@@ -668,6 +671,9 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
     now: &str,
     report_code: Option<&str>,
 ) -> Result<orbis_app::ports::reporting::ReportRepairSummary, DomainError> {
+    let now_dt = chrono::DateTime::parse_from_rfc3339(now)
+        .map(|dt| dt.with_timezone(&chrono::Utc))
+        .unwrap_or_else(|_| chrono::Utc::now());
     let target_code = report_code.map(str::trim).filter(|s| !s.is_empty());
     let catalog: Vec<ReportDefEntry> = get_master_report_catalog()
         .into_iter()
@@ -783,7 +789,7 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
                         expected_formats.into(),
                         entry.provider_key.into(),
                         expected_active.into(),
-                        now.to_string().into(),
+                        now_dt.into(),
                         id.into(),
                         org_id.into(),
                     ],
@@ -819,8 +825,8 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
                     entry.provider_key.into(),
                     expected_active.into(),
                     (idx as i32).into(),
-                    now.to_string().into(),
-                    now.to_string().into(),
+                    now_dt.into(),
+                    now_dt.into(),
                 ],
             ))
             .await

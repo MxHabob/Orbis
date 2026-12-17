@@ -254,6 +254,9 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
 ) -> Result<SyncDefaultsSummary, DomainError> {
     let entries = load_catalog_entries();
     let (country_pack, institution_type) = resolve_country_pack(db, org_id).await?;
+    let now_dt = chrono::DateTime::parse_from_rfc3339(now)
+        .map(|dt| dt.with_timezone(&chrono::Utc))
+        .unwrap_or_else(|_| chrono::Utc::now());
     let mut summary = SyncDefaultsSummary::default();
     summary.templates_archived =
         archive_ineligible_general_templates(db, org_id, &institution_type).await?;
@@ -301,7 +304,7 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
                         tid.into(), org_id.into(), entry.code.into(),
                         entry.name.into(), entry.name_ar.into(),
                         entry.document_type.into(), entry.entity_type.into(),
-                        now.to_string().into(), admin_id.into(),
+                        now_dt.into(), admin_id.into(),
                         entry.page_size.into(), entry.orientation.into(),
                         margins.into(), doc_str.into(), tags.into(),
                     ],

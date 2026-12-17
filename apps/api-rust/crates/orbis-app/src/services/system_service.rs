@@ -90,9 +90,13 @@ impl SystemService {
         }
     }
 
-    /// Does an organization exist in the database?
+    /// Does a bootstrapped organization (with an active administrator) exist in the database?
     pub async fn has_organization(&self) -> Result<bool, DomainError> {
-        self.system_repo.has_organization().await
+        let has_org = self.system_repo.has_organization().await?;
+        if !has_org {
+            return Ok(false);
+        }
+        self.system_repo.has_admin().await
     }
 
     /// Get organization readiness — what setup items are pending.

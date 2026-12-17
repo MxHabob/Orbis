@@ -55,20 +55,25 @@ export async function resolveStartupPhase(): Promise<StartupState> {
       };
     }
 
-    // Step 3: Check organization existence
-    let hasOrg: boolean;
+    // Step 3: Check organization bootstrap completion (not just org row existence)
+    let isBootstrapped: boolean;
     try {
-      hasOrg = await api.systemHasOrganization();
-    } catch (error) {
-      return {
-        phase: "connection_setup",
-        config,
-        connected: false,
-        error: error instanceof Error ? error.message : String(error),
-      };
+      const status = await api.bootstrapGetStatus();
+      isBootstrapped = status.status === "completed";
+    } catch {
+      try {
+        isBootstrapped = await api.systemHasOrganization();
+      } catch (error) {
+        return {
+          phase: "connection_setup",
+          config,
+          connected: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
 
-    if (!hasOrg) {
+    if (!isBootstrapped) {
       return {
         phase: "bootstrap",
         config,

@@ -79,6 +79,7 @@ export function createSystemApi(transport: ApiTransport) {
       const result: unknown = await transport.call(
         sdk_getSystemHasOrgEndpoint({
           client: transport.client,
+          cache: "no-store",
           signal: AbortSignal.timeout(5_000),
           redirect: "error",
         }),
@@ -300,7 +301,11 @@ export function createSystemApi(transport: ApiTransport) {
 
     async bootstrapGetStatus(): Promise<BootstrapStatusResponse> {
       return transport.call(
-        sdk_getBootstrapStatus({ client: transport.client }),
+        sdk_getBootstrapStatus({
+          client: transport.client,
+          cache: "no-store",
+          signal: AbortSignal.timeout(5_000),
+        }),
       ) as Promise<BootstrapStatusResponse>;
     },
 
