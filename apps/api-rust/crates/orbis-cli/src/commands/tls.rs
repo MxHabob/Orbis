@@ -1,7 +1,5 @@
-use crate::core::config::{CliState, detect_lan_ip};
-use crate::core::tls::{
-    LocalTlsSummary, disable_local_tls, init_or_renew_local_tls, local_tls_status,
-};
+use crate::core::config::CliState;
+use crate::core::tls::{TlsSummary, disable_tls, provision_letsencrypt_tls, tls_status};
 use crate::ui::output;
 use anyhow::Result;
 use clap::Subcommand;
@@ -9,49 +7,49 @@ use inquire::Select;
 
 #[derive(Subcommand, Clone)]
 pub enum TlsCommand {
-    /// Generate a school-local Root CA & HTTPS server certificate (offline-safe)
+    /// Provision a trusted Let's Encrypt HTTPS certificate for this institution's LAN domain
     Init {
-        /// Additional LAN IPv4/IPv6 addresses to embed as certificate SANs
+        /// LAN IPv4 address to bind the institution domain A-record to
         #[arg(long)]
-        ip: Vec<String>,
-        /// Additional DNS hostnames to embed as certificate SANs
+        ip: Option<String>,
+        /// Optional custom domain if the institution owns its own domain
         #[arg(long)]
-        host: Vec<String>,
+        custom_domain: Option<String>,
+        /// Use Let's Encrypt staging environment (for testing)
+        #[arg(long)]
+        staging: bool,
     },
-    /// Renew the server certificate (optionally rotating the Root CA as well)
+    /// Renew the Let's Encrypt certificate and update the LAN IP A-record
     Renew {
         #[arg(long)]
-        ip: Vec<String>,
+        ip: Option<String>,
         #[arg(long)]
-        host: Vec<String>,
+        custom_domain: Option<String>,
         #[arg(long)]
-        renew_ca: bool,
+        staging: bool,
     },
-    /// Show current Local HTTPS status, certificate paths, and SHA-256 fingerprint
+    /// Show current HTTPS (Let's Encrypt) status, domain, and certificate paths
     Status,
-    /// Disable native Local HTTPS on the API server
+    /// Disable HTTPS on the API server
     Disable,
 }
 
-fn print_summary(summary: &LocalTlsSummary) {
+fn print_summary(summary: &TlsSummary) {
     let port = CliState::load().map(|s| s.api_port).unwrap_or(3000);
-    let lan_ip = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
 
     println!();
     if summary.enabled {
-        output::print_success("Local HTTPS (TLS) is enabled.");
+        output::print_success("Trusted HTTPS (Let's Encrypt TLS) is enabled.");
     } else {
-        output::print_warning("Local HTTPS (TLS) is currently disabled.");
+        output::print_warning("HTTPS (TLS) is currently disabled.");
     }
-    println!("  LAN HTTPS URL  : https://{lan_ip}:{port}");
+    if let Some(domain) = &summary.domain {
+        println!("  HTTPS URL      : https://{domain}:{port}");
+    }
     println!("  Certificate    : {}", summary.cert_path.display());
     println!("  Private Key    : {}", summary.key_path.display());
-    println!("  Local Root CA  : {}", summary.ca_cert_path.display());
     if let Some(fp) = &summary.fingerprint {
         println!("  Fingerprint    : {fp}");
-    }
-    if !summary.sans.is_empty() {
-        println!("  Allowed SANs   : {}", summary.sans.join(", "));
     }
     println!();
 }
@@ -61,22 +59,23 @@ pub async fn execute(action: Option<TlsCommand>) -> Result<()> {
         Some(c) => c,
         None => {
             let options = vec![
-                "Enable / Initialize Local HTTPS (Offline School LAN)",
-                "Renew Server Certificate (e.g. after LAN IP change)",
-                "Show TLS Status & Fingerprint",
-                "Disable Local HTTPS",
+                "Enable / Provision Let's Encrypt HTTPS (Zero-Touch Mobile & Desktop)",
+                "Renew Certificate (or update LAN IP)",
+                "Show TLS Status",
+                "Disable HTTPS",
             ];
-            let choice = Select::new("Local HTTPS (TLS) Management:", options).prompt()?;
+            let choice = Select::new("HTTPS (Let's Encrypt TLS) Management:", options).prompt()?;
             if choice.starts_with("Enable") {
                 TlsCommand::Init {
-                    ip: Vec::new(),
-                    host: Vec::new(),
+                    ip: None,
+                    custom_domain: None,
+                    staging: false,
                 }
             } else if choice.starts_with("Renew") {
                 TlsCommand::Renew {
-                    ip: Vec::new(),
-                    host: Vec::new(),
-                    renew_ca: false,
+                    ip: None,
+                    custom_domain: None,
+                    staging: false,
                 }
             } else if choice.starts_with("Show") {
                 TlsCommand::Status
@@ -87,25 +86,28 @@ pub async fn execute(action: Option<TlsCommand>) -> Result<()> {
     };
 
     match cmd {
-        TlsCommand::Init { ip, host } => {
-            let summary = init_or_renew_local_tls(&ip, &host, false)?;
-            print_summary(&summary);
-            output::print_info("Restart `orbis` server (`orbis restart`) to serve HTTPS.");
+        TlsCommand::Init {
+            ip,
+            custom_domain,
+            staging,
         }
-        TlsCommand::Renew { ip, host, renew_ca } => {
-            let summary = init_or_renew_local_tls(&ip, &host, renew_ca)?;
+        | TlsCommand::Renew {
+            ip,
+            custom_domain,
+            staging,
+        } => {
+            let summary =
+                provision_letsencrypt_tls(ip.as_deref(), custom_domain.as_deref(), staging).await?;
             print_summary(&summary);
-            output::print_info(
-                "Restart `orbis` server (`orbis restart`) to apply the renewed certificate.",
-            );
+            output::print_info("Restart `orbis` server (`orbis restart`) to serve trusted HTTPS.");
         }
         TlsCommand::Status => {
-            let summary = local_tls_status();
+            let summary = tls_status();
             print_summary(&summary);
         }
         TlsCommand::Disable => {
-            disable_local_tls()?;
-            output::print_success("Local HTTPS disabled. Restart the server to serve plain HTTP.");
+            disable_tls()?;
+            output::print_success("HTTPS disabled. Restart the server to serve plain HTTP.");
         }
     }
 

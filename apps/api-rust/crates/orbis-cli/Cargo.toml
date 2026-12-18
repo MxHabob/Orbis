@@ -24,6 +24,7 @@ bcrypt = { workspace = true }
 uuid = { workspace = true }
 regex = "1.10"
 rcgen = "0.13"
+instant-acme = "0.7"
 sha2 = { workspace = true }
 hex = { workspace = true }
 

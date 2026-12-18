@@ -123,6 +123,8 @@ pub struct CliState {
     pub live_api_key: String,
     #[serde(default)]
     pub live_api_secret: String,
+    #[serde(default)]
+    pub tls_domain: Option<String>,
 }
 
 impl Default for CliState {
@@ -147,6 +149,7 @@ impl Default for CliState {
             live_container_name: default_live_container_name(),
             live_api_key: String::new(),
             live_api_secret: String::new(),
+            tls_domain: None,
         }
     }
 }

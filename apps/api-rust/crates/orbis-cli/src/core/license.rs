@@ -218,3 +218,42 @@ pub async fn deactivate(state: &CliState) -> Result<LicenseStateDto> {
     }
     Ok(dto)
 }
+
+/// Read `(license_id, installation_id, mulverse_base_url)` from the active Orbis license state.
+pub async fn read_active_license_credentials(state: &CliState) -> Result<(String, String, String)> {
+    let (dir, is_staging) = resolve_working_license_dir(state)?;
+    let snapshot_path = dir.join(SNAPSHOT_FILE);
+    let raw = fs::read_to_string(&snapshot_path).ok();
+    if is_staging {
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    let snapshot = raw
+        .and_then(|s| serde_json::from_str::<LicenseSnapshot>(&s).ok())
+        .ok_or_else(|| {
+            anyhow!(
+                "No active Mulverse license found. Activate a license first (`orbis license` or setup wizard) before provisioning Let's Encrypt TLS."
+            )
+        })?;
+
+    let license_id = snapshot
+        .license_id()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            anyhow!(
+                "No active Mulverse license ID found. Activate a product key first before provisioning Let's Encrypt TLS."
+            )
+        })?
+        .to_string();
+    let installation_id = snapshot.installation_id.trim().to_string();
+    if installation_id.is_empty() {
+        return Err(anyhow!("Installation ID is missing from license state."));
+    }
+    let mulverse_url = std::env::var("MULVERSE_BASE_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| orbis_infra::adapters::mulverse_client::DEFAULT_BASE_URL.to_string());
+
+    Ok((license_id, installation_id, mulverse_url))
+}

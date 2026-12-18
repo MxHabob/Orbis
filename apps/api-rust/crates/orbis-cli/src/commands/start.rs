@@ -148,6 +148,9 @@ pub async fn start_api_only(state: &CliState) -> Result<()> {
                 .env("APP_ENV", "production")
                 .env("ORBIS_SERVER_CONFIG_FILE", cfg_path)
                 .env("ORBIS_LICENSE_DATA_DIR", lic_dir);
+            if let Some(domain) = &state.tls_domain {
+                cmd.env("ORBIS_PUBLIC_HOST", domain);
+            }
             if state.live_enabled
                 && !state.live_api_key.is_empty()
                 && !state.live_api_secret.is_empty()

@@ -63,8 +63,11 @@ fn start_lan_discovery(
             if tls.is_some() { "https" } else { "http" }.to_string(),
         ),
     ];
-    if let Some(fp) = tls.and_then(|t| t.fingerprint.as_deref()) {
-        properties.push(("cert_fingerprint", fp.to_string()));
+    if let Ok(public_host) = std::env::var("ORBIS_PUBLIC_HOST") {
+        let trimmed = public_host.trim();
+        if !trimmed.is_empty() {
+            properties.push(("host", trimmed.to_string()));
+        }
     }
     if let Some(organization) = organization {
         properties.push(("organization_id", organization.id.to_string()));
