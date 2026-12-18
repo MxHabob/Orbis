@@ -578,7 +578,7 @@ export const en: Record<TranslationKey, string> = {
   auth_institution_connection_error:
     "Could not connect to the institution server. Check your connection and try again.",
   auth_institution_tls_error:
-    "The server's local TLS certificate is not trusted on this device. Install the institution's CA certificate (ca.crt) in device settings or use a trusted HTTPS URL.",
+    "Could not verify the server's TLS certificate. Ensure Let's Encrypt TLS is provisioned for the institution domain.",
   auth_institution_switch: "Switch institution",
   auth_full_name: "Full Name",
   auth_full_name_ph: "e.g. Dr. Alex Morgan",

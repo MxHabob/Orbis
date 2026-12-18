@@ -605,6 +605,10 @@ pub fn start_or_recreate_api(
             "ORBIS_LICENSE_DATA_DIR=/var/lib/orbis/license".to_string(),
         ]);
 
+        if let Some(domain) = crate::core::config::CliState::load().and_then(|s| s.tls_domain) {
+            args.extend(["-e".to_string(), format!("ORBIS_PUBLIC_HOST={domain}")]);
+        }
+
         if let Some(tls_cfg) = tls {
             write_file_to_volume(
                 CONFIG_VOLUME,

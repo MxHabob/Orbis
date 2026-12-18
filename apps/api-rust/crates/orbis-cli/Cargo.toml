@@ -1,6 +1,6 @@
 [package]
 name = "orbis-cli"
-version = "1.2.42"
+version = "1.2.43"
 edition = "2024"
 
 [[bin]]
@@ -24,6 +24,7 @@ bcrypt = { workspace = true }
 uuid = { workspace = true }
 regex = "1.10"
 rcgen = "0.13"
+instant-acme = "0.7"
 sha2 = { workspace = true }
 hex = { workspace = true }
 

@@ -1,7 +1,7 @@
 {
   "name": "@orbis/mobile",
   "main": "expo-router/entry",
-  "version": "1.2.42",
+  "version": "1.2.43",
   "dependencies": {
     "@docforge/core": "workspace:*",
     "@expo-google-fonts/ibm-plex-sans-arabic": "^0.4.2",

@@ -544,7 +544,7 @@ export const ar = {
   auth_institution_connection_error:
     "تعذر الاتصال بخادم المؤسسة. تحقق من الاتصال وحاول مجددًا.",
   auth_institution_tls_error:
-    "شهادة الأمان المحلية (TLS) غير موثوقة على هذا الجهاز. ثبّت شهادة المؤسسة (ca.crt) في إعدادات الجهاز أو استخدم رابط HTTPS موثوق.",
+    "تعذر التحقق من شهادة الأمان (TLS) للخادم. تأكد من تفعيل شهادة Let's Encrypt على الخادم أو صحة النطاق.",
   auth_institution_switch: "تغيير المؤسسة",
   auth_full_name: "الاسم الكامل",
   auth_full_name_ph: "مثال: د. محمد المنصور",
