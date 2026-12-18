@@ -2,6 +2,32 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.43",
+      "releaseDate": "2026-12-18",
+      "title": "Orbis v1.2.43",
+      "subtitle": "Replaces the local self-signed CA (`ca.crt` / `certutil` / `orbis.local`) with zero-touch **Let's Encrypt** TLS certificates via **ACME DNS-01** coordinated through **Mulverse Platform**, using slug-only institution domains (`<slug>.<base_domain>`) with custom-domain and configurable base-domain support across `orbis-cli`, `orbis-server`, and Mobile.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "`orbis-cli`",
+              "description": "Replaced local Root CA generation and system trust-store installation with an `instant-acme` ACME v2 DNS-01 client (`orbis tls init / renew / status / disable`), passing `ORBIS_PUBLIC_HOST` to Docker and native server runs."
+            },
+            {
+              "title": "`orbis-server`",
+              "description": "Advertises `ORBIS_PUBLIC_HOST` over mDNS (`_orbis-api._tcp.local.`) and removes local `cert_fingerprint` metadata."
+            },
+            {
+              "title": "Mobile",
+              "description": "Connects to mDNS-discovered institutions via their advertised trusted HTTPS hostname, removes user-CA `network_security_config` trust anchors, and updates TLS error messaging."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.42",
       "releaseDate": "2026-12-17",
       "title": "Orbis v1.2.42",
