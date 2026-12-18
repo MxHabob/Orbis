@@ -39,11 +39,19 @@ pub async fn execute(sub: Option<LicenseCommand>) -> Result<()> {
             Ok(())
         }
         Some(LicenseCommand::Activate { key, org_id }) => {
+            let detected = license::detect_primary_organization_profile(&state).await;
             let id = org_id
                 .as_deref()
                 .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                .or_else(|| detected.as_ref().map(|p| p.id))
                 .unwrap_or_else(uuid::Uuid::nil);
-            let dto = license::activate_key(&state, &key, id, None).await?;
+            if let Some(ref p) = detected
+                && p.id == id
+            {
+                output::print_info(&format!("Detected Organization: {} ({})", p.name, p.id));
+            }
+            let profile = detected.filter(|p| p.id == id);
+            let dto = license::activate_key(&state, &key, id, profile).await?;
             print_license_summary(&dto);
             Ok(())
         }
@@ -89,12 +97,20 @@ async fn interactive_menu(state: &CliState) -> Result<()> {
         print_license_summary(&dto);
     } else if choice.starts_with("2.") {
         let key = prompts::prompt_text("Product Key:")?;
-        let org_str = prompts::prompt_text_with_default(
-            "Organization UUID:",
-            &uuid::Uuid::nil().to_string(),
-        )?;
-        let org_id = uuid::Uuid::parse_str(org_str.trim()).unwrap_or_else(|_| uuid::Uuid::nil());
-        let dto = license::activate_key(state, key.trim(), org_id, None).await?;
+        let profile = license::detect_primary_organization_profile(state).await;
+        let org_id = match &profile {
+            Some(p) => {
+                output::print_info(&format!("Detected Organization: {} ({})", p.name, p.id));
+                p.id
+            }
+            None => {
+                output::print_warning(
+                    "No organization found in database yet; activating with pending organization ID (complete bootstrap in Desktop).",
+                );
+                uuid::Uuid::nil()
+            }
+        };
+        let dto = license::activate_key(state, key.trim(), org_id, profile).await?;
         print_license_summary(&dto);
     } else if choice.starts_with("3.") {
         let dto = license::refresh(state, None).await?;

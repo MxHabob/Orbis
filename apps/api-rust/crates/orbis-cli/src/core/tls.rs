@@ -1,4 +1,4 @@
-use crate::core::config::{CliState, DeployTarget, detect_lan_ip, effective_server_config_path};
+use crate::core::config::{CliState, detect_lan_ip, effective_server_config_path};
 use crate::core::license::read_active_license_credentials;
 use anyhow::{Context, Result, anyhow};
 use instant_acme::{
@@ -436,14 +436,6 @@ pub fn resolve_cli_tls_config() -> Option<TlsConfig> {
     if !cert_path.exists() || !key_path.exists() {
         return None;
     }
-    let cli_state = CliState::load();
-    let (cert_path, key_path) = match cli_state.map(|s| s.target) {
-        Some(DeployTarget::Docker) => (
-            PathBuf::from("/etc/orbis/certs/server.crt"),
-            PathBuf::from("/etc/orbis/certs/server.key"),
-        ),
-        _ => (cert_path, key_path),
-    };
     Some(TlsConfig {
         cert_path,
         key_path,

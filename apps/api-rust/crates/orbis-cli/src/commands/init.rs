@@ -7,10 +7,10 @@ use crate::core::config::{
     DEFAULT_WEB_PORT, DbProvider, DeployTarget, default_sqlite_url, discover_existing_sqlite_dbs,
     ensure_server_config_file, find_server_binary, sqlite_url_for_path,
 };
-use crate::core::{database, docker, license, r2};
+use crate::core::{database, docker, r2};
 use crate::ui::{output, prompts};
 
-const TOTAL_PHASES: u8 = 5;
+const TOTAL_PHASES: u8 = 4;
 
 pub async fn execute() -> Result<()> {
     println!(
@@ -287,61 +287,8 @@ pub async fn execute() -> Result<()> {
 
     state.save()?;
 
-    // ── Phase 4: License Provisioning ─────────────────────────────────
-    output::print_phase_header(4, TOTAL_PHASES, "License Provisioning");
-
-    let current_lic = license::get_status(&state).await.ok();
-    if let Some(ref dto) = current_lic
-        && dto.is_operational
-    {
-        output::print_progress_ok(&format!(
-            "Active license detected ({} — {:?})",
-            dto.plan_name.as_deref().unwrap_or("Licensed"),
-            dto.state
-        ));
-    } else {
-        let mut lic_options = vec![
-            "1. Import existing license_snapshot.json",
-            "2. Activate with Product Key",
-            "3. Skip for now (configure later via `orbis license`)",
-        ];
-        if let Some(detected) = detect_desktop_license_snapshot() {
-            output::print_info(&format!(
-                "Found Desktop license snapshot: {}",
-                detected.display()
-            ));
-            lic_options.insert(0, "0. Import detected Desktop license_snapshot.json");
-        }
-
-        let lic_choice =
-            prompts::prompt_select("How would you like to configure the license?", lic_options)?;
-        if lic_choice.starts_with("0.") {
-            if let Some(detected) = detect_desktop_license_snapshot() {
-                let dto = license::import_snapshot_file(&state, &detected).await?;
-                output::print_progress_ok(&format!("License imported (state: {:?})", dto.state));
-            }
-        } else if lic_choice.starts_with("1.") {
-            let path_str = prompts::prompt_text("Path to license_snapshot.json:")?;
-            let path = PathBuf::from(path_str.trim().trim_matches('"'));
-            let dto = license::import_snapshot_file(&state, &path).await?;
-            output::print_progress_ok(&format!("License imported (state: {:?})", dto.state));
-        } else if lic_choice.starts_with("2.") {
-            let key = prompts::prompt_text("Enter Product Key:")?;
-            let org_id_str = prompts::prompt_text_with_default(
-                "Organization UUID (leave blank for nil/pending):",
-                &uuid::Uuid::nil().to_string(),
-            )?;
-            let org_id =
-                uuid::Uuid::parse_str(org_id_str.trim()).unwrap_or_else(|_| uuid::Uuid::nil());
-            let dto = license::activate_key(&state, key.trim(), org_id, None).await?;
-            output::print_progress_ok(&format!("License activated (state: {:?})", dto.state));
-        } else {
-            output::print_info("Skipped license setup. Run `orbis license` anytime to configure.");
-        }
-    }
-
-    // ── Phase 5: Start API, Auto-Start, Desktop Link & Summary ────────
-    output::print_phase_header(5, TOTAL_PHASES, "Start & Verify API");
+    // ── Phase 4: Start API, Auto-Start, Desktop Link & Summary ────────
+    output::print_phase_header(4, TOTAL_PHASES, "Start & Verify API");
 
     if state.target == DeployTarget::Native {
         let enable_autostart = prompts::prompt_confirm(
@@ -393,21 +340,9 @@ pub async fn execute() -> Result<()> {
     }
 
     crate::commands::start::print_api_guide(&state);
+    output::print_info(
+        "Complete organization bootstrap and license activation in Orbis Desktop (or run `orbis license` after bootstrap).",
+    );
 
     Ok(())
-}
-
-fn detect_desktop_license_snapshot() -> Option<PathBuf> {
-    #[cfg(target_os = "windows")]
-    if let Ok(appdata) = std::env::var("APPDATA") {
-        for folder in ["com.mulverse.orbis.dev", "com.mulverse.orbis"] {
-            let candidate = PathBuf::from(&appdata)
-                .join(folder)
-                .join("license_snapshot.json");
-            if candidate.exists() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
 }
