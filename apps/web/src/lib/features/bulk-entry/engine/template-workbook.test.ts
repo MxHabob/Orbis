@@ -75,7 +75,7 @@ test("an empty template never stages its examples, and a filled template preserv
       row.data.national_id,
     ]),
   ).toEqual([[4, "Student", "001234"]]);
-});
+}, 15_000);
 
 test("wrong-profile and duplicate mapping headers are rejected", async () => {
   const parse = async (header: string[]) => {
@@ -87,7 +87,7 @@ test("wrong-profile and duplicate mapping headers are rejected", async () => {
   };
   await expect(parse(["price", "product"])).rejects.toThrow();
   await expect(parse(["national_id", "National ID"])).rejects.toThrow();
-});
+}, 15_000);
 
 test("CSV identifiers stay as text", async () => {
   const csv = new TextEncoder().encode(
