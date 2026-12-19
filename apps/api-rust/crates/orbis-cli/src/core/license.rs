@@ -1,7 +1,10 @@
 use anyhow::{Context, Result, anyhow};
 use orbis_app::ports::license::LicenseRuntime;
 use orbis_domain::entities::license::{LicenseSnapshot, LicenseStateDto, TrialOrganizationProfile};
-use orbis_infra::adapters::license_runtime::MulverseLicenseRuntime;
+use orbis_infra::adapters::license_runtime::{LICENSE_SNAPSHOT_FILE, MulverseLicenseRuntime};
+use orbis_infra::adapters::trial_device_identity::{
+    HEADLESS_INSTALLATION_ID_FILE, HEADLESS_SNAPSHOT_KEY_FILE, HEADLESS_TRIAL_KEY_FILE,
+};
 use sea_orm::{ConnectionTrait, Database, Statement};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,8 +12,12 @@ use std::path::{Path, PathBuf};
 use crate::core::config::{CliState, DeployTarget, native_license_dir};
 use crate::core::docker;
 
-const SNAPSHOT_FILE: &str = "license_snapshot.json";
-const INSTALLATION_ID_FILE: &str = ".installation-id";
+const LICENSE_SYNC_FILES: &[&str] = &[
+    LICENSE_SNAPSHOT_FILE,
+    HEADLESS_INSTALLATION_ID_FILE,
+    HEADLESS_SNAPSHOT_KEY_FILE,
+    HEADLESS_TRIAL_KEY_FILE,
+];
 
 /// Prepares a local staging directory for Docker (pulling existing license files from the volume),
 /// or returns the host `ORBIS_LICENSE_DATA_DIR` for Native deployments.
@@ -21,51 +28,56 @@ fn resolve_working_license_dir(state: &CliState) -> Result<(PathBuf, bool)> {
         return Ok((dir, false));
     }
 
-    let staging = CliState::state_dir().join("license_staging");
+    let staging = CliState::state_dir().join(".orbis_sync");
     if staging.exists() {
         let _ = fs::remove_dir_all(&staging);
     }
     fs::create_dir_all(&staging)?;
 
-    let _ = docker::copy_file_from_volume(
-        docker::LICENSE_VOLUME,
-        "/var/lib/orbis/license",
-        SNAPSHOT_FILE,
-        &staging.join(SNAPSHOT_FILE),
-        &state.api_image,
-    );
-    let _ = docker::copy_file_from_volume(
-        docker::LICENSE_VOLUME,
-        "/var/lib/orbis/license",
-        INSTALLATION_ID_FILE,
-        &staging.join(INSTALLATION_ID_FILE),
-        &state.api_image,
-    );
+    for file in LICENSE_SYNC_FILES {
+        let _ = docker::copy_file_from_volume(
+            docker::LICENSE_VOLUME,
+            "/var/lib/orbis/license",
+            file,
+            &staging.join(file),
+            &state.api_image,
+        );
+    }
+
+    // One-time migration if an existing Docker volume still holds pre-v1.2.45 filenames.
+    if !staging.join(LICENSE_SNAPSHOT_FILE).exists() {
+        for legacy in [
+            "license_snapshot.json",
+            ".installation-id",
+            ".license-snapshot-key",
+            ".trial-device-key",
+        ] {
+            let _ = docker::copy_file_from_volume(
+                docker::LICENSE_VOLUME,
+                "/var/lib/orbis/license",
+                legacy,
+                &staging.join(legacy),
+                &state.api_image,
+            );
+        }
+        orbis_infra::adapters::trial_device_identity::migrate_legacy_license_store(&staging);
+    }
 
     Ok((staging, true))
 }
 
 fn push_staging_to_docker(state: &CliState, dir: &Path) -> Result<()> {
-    let snapshot_path = dir.join(SNAPSHOT_FILE);
-    if snapshot_path.exists() {
-        docker::write_file_to_volume(
-            docker::LICENSE_VOLUME,
-            "/var/lib/orbis/license",
-            &snapshot_path,
-            SNAPSHOT_FILE,
-            &state.api_image,
-        )?;
-    }
-
-    let id_path = dir.join(INSTALLATION_ID_FILE);
-    if id_path.exists() {
-        docker::write_file_to_volume(
-            docker::LICENSE_VOLUME,
-            "/var/lib/orbis/license",
-            &id_path,
-            INSTALLATION_ID_FILE,
-            &state.api_image,
-        )?;
+    for file in LICENSE_SYNC_FILES {
+        let path = dir.join(file);
+        if path.exists() {
+            docker::write_file_to_volume(
+                docker::LICENSE_VOLUME,
+                "/var/lib/orbis/license",
+                &path,
+                file,
+                &state.api_image,
+            )?;
+        }
     }
 
     if docker::container_running(&state.container_name) {
@@ -74,15 +86,23 @@ fn push_staging_to_docker(state: &CliState, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn build_runtime(dir: &Path) -> Result<MulverseLicenseRuntime> {
+fn build_runtime(state: &CliState, dir: &Path) -> Result<MulverseLicenseRuntime> {
     let mulverse_url = std::env::var("MULVERSE_API_URL").ok();
-    MulverseLicenseRuntime::new(dir, env!("CARGO_PKG_VERSION"), mulverse_url.as_deref())
-        .map_err(|e| anyhow!("Failed to create license runtime: {e}"))
+    if state.target == DeployTarget::Docker || cfg!(target_os = "linux") {
+        MulverseLicenseRuntime::new_headless(
+            dir,
+            env!("CARGO_PKG_VERSION"),
+            mulverse_url.as_deref(),
+        )
+    } else {
+        MulverseLicenseRuntime::new(dir, env!("CARGO_PKG_VERSION"), mulverse_url.as_deref())
+    }
+    .map_err(|e| anyhow!("Failed to create license runtime: {e}"))
 }
 
 pub async fn get_status(state: &CliState) -> Result<LicenseStateDto> {
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    let runtime = build_runtime(&dir)?;
+    let runtime = build_runtime(state, &dir)?;
     runtime.initialize().await.map_err(|e| anyhow!("{e}"))?;
     let dto = runtime.current_state_dto();
     if is_staging {
@@ -98,30 +118,30 @@ pub async fn import_snapshot_file(state: &CliState, source_file: &Path) -> Resul
         .with_context(|| format!("Cannot read license file {}", source_file.display()))?;
 
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    write_private_file(&dir.join(SNAPSHOT_FILE), raw.as_bytes())?;
+    write_private_file(&dir.join(LICENSE_SNAPSHOT_FILE), raw.as_bytes())?;
 
     if let Ok(snapshot) = serde_json::from_str::<LicenseSnapshot>(&raw) {
         if !snapshot.installation_id.trim().is_empty() {
             write_private_file(
-                &dir.join(INSTALLATION_ID_FILE),
+                &dir.join(HEADLESS_INSTALLATION_ID_FILE),
                 snapshot.installation_id.trim().as_bytes(),
             )?;
         }
     } else if let Some(parent) = source_file.parent() {
-        let sibling_install_id = parent.join(INSTALLATION_ID_FILE);
+        let sibling_install_id = parent.join(HEADLESS_INSTALLATION_ID_FILE);
         if sibling_install_id.exists() {
             let install_id = fs::read_to_string(&sibling_install_id)
                 .with_context(|| format!("Cannot read {}", sibling_install_id.display()))?;
             if !install_id.trim().is_empty() {
                 write_private_file(
-                    &dir.join(INSTALLATION_ID_FILE),
+                    &dir.join(HEADLESS_INSTALLATION_ID_FILE),
                     install_id.trim().as_bytes(),
                 )?;
             }
         }
     }
 
-    let runtime = build_runtime(&dir)?;
+    let runtime = build_runtime(state, &dir)?;
     runtime
         .initialize()
         .await
@@ -162,7 +182,7 @@ pub async fn activate_key(
     org_profile: Option<TrialOrganizationProfile>,
 ) -> Result<LicenseStateDto> {
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    let runtime = build_runtime(&dir)?;
+    let runtime = build_runtime(state, &dir)?;
     runtime.initialize().await.map_err(|e| anyhow!("{e}"))?;
 
     match runtime.activate_product_key(product_key, org_id).await {
@@ -192,7 +212,7 @@ pub async fn start_trial(
     org_name: &str,
 ) -> Result<LicenseStateDto> {
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    let runtime = build_runtime(&dir)?;
+    let runtime = build_runtime(state, &dir)?;
     runtime.initialize().await.map_err(|e| anyhow!("{e}"))?;
 
     let profile = default_trial_profile(org_id, org_name.to_string());
@@ -211,7 +231,7 @@ pub async fn start_trial(
 
 pub async fn refresh(state: &CliState, org_id: Option<uuid::Uuid>) -> Result<LicenseStateDto> {
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    let runtime = build_runtime(&dir)?;
+    let runtime = build_runtime(state, &dir)?;
     runtime.initialize().await.map_err(|e| anyhow!("{e}"))?;
     runtime.refresh(org_id).await.map_err(|e| anyhow!("{e}"))?;
     let dto = runtime.current_state_dto();
@@ -225,7 +245,7 @@ pub async fn refresh(state: &CliState, org_id: Option<uuid::Uuid>) -> Result<Lic
 
 pub async fn deactivate(state: &CliState) -> Result<LicenseStateDto> {
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    let runtime = build_runtime(&dir)?;
+    let runtime = build_runtime(state, &dir)?;
     runtime.initialize().await.map_err(|e| anyhow!("{e}"))?;
     runtime.deactivate().await.map_err(|e| anyhow!("{e}"))?;
     let dto = runtime.current_state_dto();
@@ -240,7 +260,7 @@ pub async fn deactivate(state: &CliState) -> Result<LicenseStateDto> {
 /// Read `(license_id, installation_id, mulverse_base_url)` from the active Orbis license state.
 pub async fn read_active_license_credentials(state: &CliState) -> Result<(String, String, String)> {
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    let runtime = build_runtime(&dir)?;
+    let runtime = build_runtime(state, &dir)?;
     let init_res = runtime.initialize().await;
     let snapshot = runtime.current_snapshot();
     if is_staging {

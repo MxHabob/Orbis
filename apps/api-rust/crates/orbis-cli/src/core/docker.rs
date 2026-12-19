@@ -354,7 +354,10 @@ pub fn write_file_to_volume(
         .with_context(|| format!("Failed to read {}", local_file.display()))?;
     let vol_map = format!("{volume}:{mount_dir}");
     let target_file = format!("{mount_dir}/{filename}");
-    let mode_cmd = if filename.ends_with(".key") {
+    let mode_cmd = if filename.ends_with(".key")
+        || filename.starts_with('.')
+        || filename == "license_snapshot.json"
+    {
         format!(" && chmod 600 '{target_file}'")
     } else {
         String::new()

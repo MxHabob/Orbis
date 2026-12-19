@@ -154,38 +154,24 @@ function readCookieLocale() {
 function readStorageLocale() {
   if (typeof localStorage === "undefined") return undefined;
   try {
-    const raw = localStorage.getItem(localStorageKey);
-    return isLocale(raw) ? raw : undefined;
+    const raw =
+      localStorage.getItem("orbis_i18n_active_pack_code") ??
+      localStorage.getItem(localStorageKey);
+    const normalized = raw?.trim().toLowerCase().split("-")[0];
+    return isLocale(normalized) ? normalized : undefined;
   } catch {
     return undefined;
   }
-}
-
-function readDeviceLocale() {
-  if (typeof navigator === "undefined") return undefined;
-  const candidates =
-    Array.isArray(navigator.languages) && navigator.languages.length
-      ? navigator.languages
-      : navigator.language
-        ? [navigator.language]
-        : [];
-  for (const entry of candidates) {
-    const primary = String(entry ?? "").trim().toLowerCase().split("-")[0];
-    if (isLocale(primary)) return primary;
-  }
-  return undefined;
 }
 
 /** @returns {"ar" | "en"} */
 export function getLocale() {
   const storeLocale = _serverAsyncLocalStorage?.getStore()?.locale;
   if (isLocale(storeLocale)) return storeLocale;
-  const cookieLocale = readCookieLocale();
-  if (cookieLocale) return cookieLocale;
   const storageLocale = readStorageLocale();
   if (storageLocale) return storageLocale;
-  const deviceLocale = readDeviceLocale();
-  if (deviceLocale) return deviceLocale;
+  const cookieLocale = readCookieLocale();
+  if (cookieLocale) return cookieLocale;
   return _locale;
 }
 
@@ -235,11 +221,6 @@ export function extractLocaleFromRequest(request) {
   const match = cookieHeader.match(new RegExp(\`(?:^|;\\\\s*)\${cookieName}=([^;]+)\`));
   const raw = match?.[1] ? decodeURIComponent(match[1]) : undefined;
   if (isLocale(raw)) return raw;
-  const acceptLang = request.headers.get("accept-language") ?? "";
-  for (const part of acceptLang.split(",")) {
-    const primary = part.split(";")[0]?.trim().toLowerCase().split("-")[0];
-    if (isLocale(primary)) return primary;
-  }
   return baseLocale;
 }
 `;

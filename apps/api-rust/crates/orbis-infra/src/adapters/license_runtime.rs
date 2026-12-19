@@ -55,7 +55,8 @@ const BUILD_KEY_ID: Option<&str> = option_env!("MULVERSE_LICENSE_KEY_ID");
 // LICENSE FILE PATHS
 // ═══════════════════════════════════════════════════════════════
 
-const LICENSE_SNAPSHOT_FILE: &str = "license_snapshot.json";
+/// Neutral internal storage filename for encrypted license state.
+pub const LICENSE_SNAPSHOT_FILE: &str = ".orbis.dat";
 const SNAPSHOT_ENVELOPE_VERSION: u32 = 1;
 const SNAPSHOT_ENVELOPE_ALG: &str = "AES-256-GCM";
 const SNAPSHOT_AAD: &[u8] = b"orbis-license-snapshot-v1";
@@ -169,6 +170,7 @@ pub struct MulverseLicenseRuntime {
     trusted_keys: Vec<(String, String)>,
     /// OS-keyring-backed 256-bit key for encrypting the persisted license snapshot.
     snapshot_key: Zeroizing<[u8; 32]>,
+    use_headless_file_store: bool,
     lifecycle_lock: Mutex<()>,
     boot_utc: chrono::DateTime<Utc>,
     boot_instant: std::time::Instant,
@@ -177,26 +179,48 @@ pub struct MulverseLicenseRuntime {
 }
 
 impl MulverseLicenseRuntime {
-    /// Create a new license runtime.
+    /// Create a new license runtime using the OS keyring when available.
     pub fn new(
         app_data_dir: &Path,
         app_version: &str,
         mulverse_base_url: Option<&str>,
     ) -> Result<Self, String> {
+        trial_device_identity::migrate_legacy_license_store(app_data_dir);
         let installation_id = trial_device_identity::load_or_create_installation_id(app_data_dir)?;
-        Self::new_with_installation_id(
+        Self::build(
             app_data_dir,
             app_version,
             mulverse_base_url,
             installation_id,
+            false,
         )
     }
 
-    fn new_with_installation_id(
+    /// Create a new license runtime that strictly reads/writes identity and snapshot
+    /// encryption keys inside `app_data_dir` (for CLI management of Docker/systemd targets).
+    pub fn new_headless(
+        app_data_dir: &Path,
+        app_version: &str,
+        mulverse_base_url: Option<&str>,
+    ) -> Result<Self, String> {
+        trial_device_identity::migrate_legacy_license_store(app_data_dir);
+        let installation_id =
+            trial_device_identity::load_or_create_installation_id_headless(app_data_dir)?;
+        Self::build(
+            app_data_dir,
+            app_version,
+            mulverse_base_url,
+            installation_id,
+            true,
+        )
+    }
+
+    fn build(
         app_data_dir: &Path,
         app_version: &str,
         mulverse_base_url: Option<&str>,
         installation_id: String,
+        use_headless_file_store: bool,
     ) -> Result<Self, String> {
         let mulverse_client = match mulverse_base_url {
             Some(url) => MulverseClient::with_base_url(url)?,
@@ -214,7 +238,11 @@ impl MulverseLicenseRuntime {
             .unwrap_or(DEFAULT_KEY_ID);
         let trusted_keys = vec![(key_id.to_string(), public_key.to_string())];
 
-        let snapshot_key = trial_device_identity::load_or_create_snapshot_key(app_data_dir)?;
+        let snapshot_key = if use_headless_file_store {
+            trial_device_identity::load_or_create_snapshot_key_headless(app_data_dir)?
+        } else {
+            trial_device_identity::load_or_create_snapshot_key(app_data_dir)?
+        };
 
         Ok(Self {
             app_data_dir: app_data_dir.to_path_buf(),
@@ -224,6 +252,7 @@ impl MulverseLicenseRuntime {
             trial_policy: TrialPolicy::default(),
             trusted_keys,
             snapshot_key,
+            use_headless_file_store,
             lifecycle_lock: Mutex::new(()),
             boot_utc: Utc::now(),
             boot_instant: std::time::Instant::now(),
@@ -274,7 +303,7 @@ impl MulverseLicenseRuntime {
             DomainError::Internal(format!("Failed to encode encrypted license snapshot: {e}"))
         })?;
 
-        let tmp_path = path.with_extension("json.tmp");
+        let tmp_path = path.with_extension("dat.tmp");
         std::fs::write(&tmp_path, encoded)
             .map_err(|e| DomainError::Internal(format!("Failed to write license snapshot: {e}")))?;
         std::fs::rename(&tmp_path, &path).map_err(|e| {
@@ -286,7 +315,7 @@ impl MulverseLicenseRuntime {
         Ok(())
     }
 
-    /// Load the persisted snapshot from disk (supports encrypted envelopes and legacy plaintext migration).
+    /// Load the persisted snapshot from disk (encrypted AES-256-GCM or plaintext on first upgrade).
     fn load_persisted_snapshot(&self) -> Option<LicenseSnapshot> {
         let path = self.app_data_dir.join(LICENSE_SNAPSHOT_FILE);
         if !path.exists() {
@@ -530,8 +559,13 @@ impl MulverseLicenseRuntime {
     ) -> Result<(String, String), DomainError> {
         let app_data_dir = self.app_data_dir.clone();
         let installation_id = installation_id.to_owned();
+        let use_headless_file_store = self.use_headless_file_store;
         let key = tokio::task::spawn_blocking(move || {
-            trial_device_identity::load_or_create(&app_data_dir, &installation_id)
+            if use_headless_file_store {
+                trial_device_identity::load_or_create_trial_key_headless(&app_data_dir)
+            } else {
+                trial_device_identity::load_or_create(&app_data_dir, &installation_id)
+            }
         })
         .await
         .map_err(|error| DomainError::Internal(format!("Trial identity worker failed: {error}")))?
@@ -1460,11 +1494,12 @@ mod tests {
             "orbis-license-runtime-test-{}",
             uuid::Uuid::new_v4()
         ));
-        let runtime = MulverseLicenseRuntime::new_with_installation_id(
+        let runtime = MulverseLicenseRuntime::build(
             &app_data_dir,
             "test",
             Some("http://127.0.0.1"),
             generate_installation_id(),
+            false,
         )
         .expect("test runtime should initialize");
         (runtime, app_data_dir)
@@ -1693,6 +1728,53 @@ mod tests {
             .load_persisted_snapshot()
             .expect("legacy plaintext snapshot should load");
         assert_eq!(migrated.signed_entitlement, snapshot.signed_entitlement);
+
+        cleanup_test_data(app_data_dir);
+    }
+
+    #[test]
+    fn headless_runtime_migrates_legacy_files_and_reloads_active_license() {
+        let app_data_dir = std::env::temp_dir().join(format!(
+            "orbis-license-migration-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&app_data_dir).expect("temp dir should exist");
+
+        let installation_id = generate_installation_id();
+        std::fs::write(app_data_dir.join(".installation-id"), &installation_id)
+            .expect("legacy installation id should write");
+
+        let mut key_bytes = [0_u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut key_bytes);
+        std::fs::write(
+            app_data_dir.join(".license-snapshot-key"),
+            base64::engine::general_purpose::STANDARD.encode(key_bytes),
+        )
+        .expect("legacy snapshot key should write");
+
+        let mut snapshot = LicenseSnapshot::new_unavailable(installation_id.clone(), "test".into());
+        snapshot.signed_entitlement = Some(signed_entitlement(&installation_id, Utc::now()));
+        snapshot.state = LicenseState::Active;
+        std::fs::write(
+            app_data_dir.join("license_snapshot.json"),
+            serde_json::to_string(&snapshot).expect("legacy snapshot should serialize"),
+        )
+        .expect("legacy snapshot should write");
+
+        let runtime =
+            MulverseLicenseRuntime::new_headless(&app_data_dir, "test", Some("http://127.0.0.1"))
+                .expect("headless runtime should migrate legacy store");
+        let loaded = runtime
+            .load_persisted_snapshot()
+            .expect("migrated snapshot should load");
+        assert_eq!(loaded.installation_id, installation_id);
+        assert_eq!(loaded.state, LicenseState::Active);
+        assert!(app_data_dir.join(".orbis.dat").exists());
+        assert!(app_data_dir.join(".orbis.id").exists());
+        assert!(app_data_dir.join(".orbis.k1").exists());
+        assert!(!app_data_dir.join("license_snapshot.json").exists());
+        assert!(!app_data_dir.join(".installation-id").exists());
+        assert!(!app_data_dir.join(".license-snapshot-key").exists());
 
         cleanup_test_data(app_data_dir);
     }

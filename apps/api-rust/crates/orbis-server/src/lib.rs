@@ -1058,6 +1058,15 @@ pub fn is_production_env() -> bool {
 
 pub fn app_router(state: state::AppState) -> Router {
     let router = Router::new()
+        .route(
+            "/",
+            get(|| async {
+                axum::Json(serde_json::json!({
+                    "service": "Orbis API",
+                    "status": "ok"
+                }))
+            }),
+        )
         .route("/api/v1/health", get(api_health))
         .route(
             "/api/v1/health/live",
