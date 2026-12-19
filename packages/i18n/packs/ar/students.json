@@ -113,7 +113,7 @@
   "bulk_entry_profile_grades": "الدرجات",
   "bulk_entry_profile_students": "الطلاب",
   "bulk_entry_profile_subjects": "المواد الدراسية",
-  "bulk_entry_profile_teacher_subjects": "إسناد عضو أكاديميين والمواد",
+  "bulk_entry_profile_teacher_subjects": "إسناد المعلمين والمواد",
   "bulk_entry_required_field_missing": "الحقل المطلوب مفقود: {field}",
   "bulk_entry_duplicate_code": "الرمز '{code}' مستخدم مسبقاً في النظام",
   "bulk_entry_duplicate_in_file": "القيمة '{value}' مكررة في الملف",

@@ -190,7 +190,9 @@ async function initializeBootstrap() {
           mappedType === "k12_school" ||
           mappedType === "university" ||
           mappedType === "vocational_institute" ||
-          mappedType === "language_center"
+          mappedType === "language_center" ||
+          mappedType === "research_center" ||
+          mappedType === "general"
         ) {
           form.setField("institutionType", mappedType);
         }

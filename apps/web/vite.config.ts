@@ -1,7 +1,14 @@
+import fs from "node:fs";
+import path from "node:path";
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+
+const repoRoot = path.resolve(import.meta.dirname, "../..");
+const realRepoRoot = fs.existsSync(repoRoot)
+  ? fs.realpathSync(repoRoot)
+  : repoRoot;
 
 const tauriDevHost = process.env.TAURI_DEV_HOST;
 const remoteDevHost =
@@ -20,7 +27,8 @@ export default defineConfig(() => {
           const nodesStart = "export const nodes = [";
           const cleanId = id.split("?")[0].replace(/\\/g, "/");
           if (
-            (!cleanId.endsWith("/.svelte-kit/generated/client/app.js") &&
+            (!cleanId.endsWith("/.svelte-kit/generated/dev/client/app.js") &&
+              !cleanId.endsWith("/.svelte-kit/generated/client/app.js") &&
               !cleanId.endsWith(
                 "/.svelte-kit/generated/client-optimized/app.js",
               )) ||
@@ -127,8 +135,11 @@ export const nodes = [`,
       strictPort: true,
       shortcuts: false,
       host: tauriDevHost || "127.0.0.1",
+      headers: {
+        "Cache-Control": "no-store",
+      },
       fs: {
-        allow: ["../.."],
+        allow: Array.from(new Set([repoRoot, realRepoRoot])),
       },
       // Local HMR shares the Vite server port.
       hmr: remoteDevHost
@@ -139,7 +150,7 @@ export const nodes = [`,
           }
         : undefined,
       watch: {
-        ignored: ["**/src/lib/paraglide/**"],
+        ignored: ["**/src/lib/paraglide/**", "**/build/**"],
       },
     },
   };

@@ -133,6 +133,12 @@ pub struct TrialCustomerProfile {
     pub country_name: Option<String>,
     pub region_name: Option<String>,
     pub city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_phone: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -874,6 +880,9 @@ mod tests {
                 country_name: None,
                 region_name: None,
                 city: None,
+                admin_name: None,
+                admin_email: None,
+                admin_phone: None,
             },
         };
         let serialized = serde_json::to_value(request).expect("request should serialize");
@@ -910,6 +919,9 @@ mod tests {
                 country_name: None,
                 region_name: None,
                 city: None,
+                admin_name: None,
+                admin_email: None,
+                admin_phone: None,
             },
             platform: "windows".to_owned(),
             app_version: "1.0.0".to_owned(),

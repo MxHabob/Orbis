@@ -154,4 +154,12 @@ pub trait LicenseRuntime: Send + Sync {
 
     /// Get the installation identity for this Orbis instance.
     fn installation_id(&self) -> String;
+
+    /// Wake background sync when connectivity is restored (rate-limited).
+    fn trigger_online_sync(&self) {}
+
+    /// Wait for an explicit online-connectivity wake signal.
+    async fn wait_for_sync_signal(&self) {
+        std::future::pending::<()>().await;
+    }
 }

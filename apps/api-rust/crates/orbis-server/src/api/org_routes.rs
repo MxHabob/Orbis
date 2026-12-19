@@ -1306,6 +1306,11 @@ async fn deactivate_system_license(
     Ok(ApiResponse::ok(state.license_runtime.current_state_dto()))
 }
 
+async fn online_ping_system_license(State(state): State<AppState>) -> Json<ApiResponse<bool>> {
+    state.license_runtime.trigger_online_sync();
+    ApiResponse::ok(true)
+}
+
 fn metadata_text(metadata: Option<&serde_json::Value>, key: &str) -> Option<String> {
     metadata
         .and_then(|value| value.get(key))
@@ -1325,6 +1330,7 @@ async fn build_trial_org_profile(
         .await?
         .ok_or_else(|| ApiError::not_found("Organization not found"))?;
     let metadata = org.metadata.as_ref();
+    let manifest = metadata.and_then(|value| value.get("bootstrap_manifest"));
     Ok(orbis_domain::entities::license::TrialOrganizationProfile {
         id: org.id,
         name: org.name,
@@ -1337,6 +1343,9 @@ async fn build_trial_org_profile(
         country_name: metadata_text(metadata, "country_name"),
         region_name: metadata_text(metadata, "region_name"),
         city: metadata_text(metadata, "city"),
+        admin_name: metadata_text(manifest, "admin_name"),
+        admin_email: metadata_text(manifest, "admin_email"),
+        admin_phone: metadata_text(manifest, "admin_phone"),
     })
 }
 
@@ -1361,6 +1370,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/system/license/refresh",
             post(refresh_system_license),
+        )
+        .route(
+            "/api/v1/system/license/online-ping",
+            post(online_ping_system_license),
         )
         .route(
             "/api/v1/system/license/deactivate",

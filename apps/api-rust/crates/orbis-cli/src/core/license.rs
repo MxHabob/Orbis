@@ -149,6 +149,9 @@ fn default_trial_profile(org_id: uuid::Uuid, name: String) -> TrialOrganizationP
         country_name: None,
         region_name: None,
         city: None,
+        admin_name: None,
+        admin_email: None,
+        admin_phone: None,
     }
 }
 
@@ -353,5 +356,8 @@ pub async fn detect_primary_organization_profile(
         country_name: metadata_text(metadata.as_ref(), "country_name"),
         region_name: metadata_text(metadata.as_ref(), "region_name"),
         city: metadata_text(metadata.as_ref(), "city"),
+        admin_name: None,
+        admin_email: None,
+        admin_phone: None,
     })
 }

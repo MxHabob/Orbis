@@ -5,7 +5,7 @@ let { markdown = "" }: { markdown?: string | null } = $props();
 const rendered = $derived(renderReleaseMarkdown(markdown));
 </script>
 
-<div class="release-markdown text-sm leading-7 text-foreground">
+<div dir="auto" class="release-markdown text-sm leading-7 text-foreground">
   <!-- This HTML is produced by the release renderer, which escapes raw HTML and restricts link/image URLs. -->
   {@html rendered}
 </div>
@@ -18,6 +18,10 @@ const rendered = $derived(renderReleaseMarkdown(markdown));
     margin-block: 1.25em 0.5em;
     font-weight: 700;
     line-height: 1.3;
+  }
+
+  .release-markdown :global(> :first-child) {
+    margin-block-start: 0;
   }
 
   .release-markdown :global(h1) { font-size: 1.5rem; }

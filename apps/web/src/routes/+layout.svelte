@@ -8,6 +8,7 @@ import {
 } from "#lib/paraglide/runtime";
 import { appearanceStore } from "#lib/stores/appearance.svelte";
 import { themeStore } from "#lib/stores/theme.svelte";
+import { api } from "#lib/api/client";
 import { isDesktopApp } from "#lib/api/runtime";
 import { onMount } from "svelte";
 import { QueryClientProvider } from "@tanstack/svelte-query";
@@ -43,7 +44,15 @@ onMount(() => {
   toastStore.setOnToastListener((item) => {
     soundEngine.playForToast(item.variant);
   });
-  return themeStore.watchSystem();
+  const handleOnline = () => {
+    void api.licenseOnlinePing().catch(() => {});
+  };
+  window.addEventListener("online", handleOnline);
+  const stopTheme = themeStore.watchSystem();
+  return () => {
+    window.removeEventListener("online", handleOnline);
+    stopTheme();
+  };
 });
 
 // Add desktop class to html element for Tauri shell styling and suppress browser context menu

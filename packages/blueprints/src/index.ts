@@ -7,7 +7,9 @@ export type InstitutionType =
   | "k12_school"
   | "university"
   | "vocational_institute"
-  | "language_center";
+  | "language_center"
+  | "research_center"
+  | "general";
 
 export type FieldType =
   | "text"
@@ -613,6 +615,28 @@ export const LANGUAGE_CENTER_BLUEPRINT: InstitutionBlueprint = {
     "مخصص لبرامج تعليم اللغات مع تحديد المستوى والدورات المكثفة والجداول المرنة والشهادات.",
 };
 
+export const RESEARCH_CENTER_BLUEPRINT: InstitutionBlueprint = {
+  ...INSTITUTE_BLUEPRINT,
+  type: "research_center",
+  nameEn: "Research & Studies Center",
+  nameAr: "مركز أبحاث ودراسات",
+  descriptionEn:
+    "Tailored for research centers and academic institutes managing research cohorts, grants, labs, and publications.",
+  descriptionAr:
+    "مخصص لمراكز الأبحاث والدراسات لإدارة الفرق البحثية، المشاريع، المختبرات، والشهادات.",
+};
+
+export const GENERAL_BLUEPRINT: InstitutionBlueprint = {
+  ...INSTITUTE_BLUEPRINT,
+  type: "general",
+  nameEn: "General Organization / Enterprise",
+  nameAr: "مؤسسة أو شركة عامة",
+  descriptionEn:
+    "Flexible ERP setup for non-academic organizations with finance, HR, documents, and workflows without school grading.",
+  descriptionAr:
+    "إعداد مرن للمؤسسات والشركات العامة يشمل المالية، الموارد البشرية، الأرشفة، وسير العمل دون أنظمة الدرجات.",
+};
+
 // ═══════════════════════════════════════════════════════════════
 // Registry & Helper Functions
 // ═══════════════════════════════════════════════════════════════
@@ -622,6 +646,8 @@ export const BLUEPRINTS: Record<InstitutionType, InstitutionBlueprint> = {
   university: UNIVERSITY_BLUEPRINT,
   vocational_institute: INSTITUTE_BLUEPRINT,
   language_center: LANGUAGE_CENTER_BLUEPRINT,
+  research_center: RESEARCH_CENTER_BLUEPRINT,
+  general: GENERAL_BLUEPRINT,
 };
 
 /**

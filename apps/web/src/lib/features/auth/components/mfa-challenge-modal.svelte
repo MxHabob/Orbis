@@ -1,12 +1,11 @@
 <script lang="ts">
-import { LoadingIndicator } from "@orbis/ui";
+import { LoadingIndicator, toast } from "@orbis/ui";
 import * as m from "#lib/paraglide/messages";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
   DialogFooter,
 } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui/button";
@@ -14,9 +13,7 @@ import { Input } from "@orbis/ui/input";
 import { OtpInput } from "@orbis/ui/otp-input";
 import { Label } from "@orbis/ui/label";
 import { Checkbox } from "@orbis/ui/checkbox";
-import { toast } from "@orbis/ui";
 import type { LoginResponse } from "#lib/api";
-import { Check, UserBadgeCheck } from "@orbis/icons";
 import { createMfaChallengeMutation } from "../queries";
 
 interface Props {
@@ -71,23 +68,15 @@ async function handleSubmitChallenge() {
 </script>
 
 <Dialog bind:open onOpenChange={(val) => !val && onClose()}>
-  <DialogContent class="max-w-md text-start font-sans">
+  <DialogContent class="max-w-sm text-start font-sans gap-5 p-6">
     <DialogHeader>
-      <DialogTitle class="text-sm font-bold flex items-center gap-2">
-        <UserBadgeCheck class="w-4.5 h-4.5 text-primary" />
-        <span>{m.common_mfa_challenge_dialog_title()}</span>
+      <DialogTitle class="text-base font-semibold">
+        {m.common_mfa_challenge_dialog_title()}
       </DialogTitle>
-      <DialogDescription class="text-xs text-muted-foreground">
-        {#if isRecoveryMode}
-          {m.common_mfa_challenge_recovery_desc()}
-        {:else}
-          {m.common_mfa_challenge_totp_desc()}
-        {/if}
-      </DialogDescription>
     </DialogHeader>
 
-    <div class="py-2 flex flex-col gap-4">
-      <div class="flex flex-col items-center gap-2 py-2">
+    <div class="flex flex-col gap-4">
+      <div class="flex justify-center py-1">
         {#if isRecoveryMode}
           <Input
             type="text"
@@ -115,27 +104,22 @@ async function handleSubmitChallenge() {
             }}
           />
         {/if}
-        <span class="text-[11px] text-muted-foreground">
-          {isRecoveryMode ? m.common_mfa_challenge_recovery_hint() : m.common_mfa_enroll_digit_hint()}
-        </span>
       </div>
 
       {#if errorMessage}
-        <div class="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-xs text-destructive text-center font-medium">
+        <div class="px-3 py-2 rounded-md bg-destructive/10 border border-destructive/20 text-xs text-destructive text-center font-medium">
           {errorMessage}
         </div>
       {/if}
 
-      <!-- Remember this device checkbox -->
-      <div class="flex items-center gap-2 text-xs text-foreground select-none p-2.5 rounded-lg bg-muted/40 border border-border">
+      <div class="flex items-center gap-2 select-none">
         <Checkbox id="remember_device" bind:checked={rememberDevice} />
-        <Label for="remember_device" class="text-xs text-foreground cursor-pointer font-normal">
+        <Label for="remember_device" class="text-xs text-muted-foreground cursor-pointer font-normal">
           {m.common_mfa_challenge_remember_device()}
         </Label>
       </div>
 
-      <!-- Toggle Recovery code mode -->
-      <div class="text-center pt-1">
+      <div class="text-center">
         <button
           type="button"
           class="text-xs text-primary hover:underline font-medium cursor-pointer"
@@ -151,7 +135,7 @@ async function handleSubmitChallenge() {
       </div>
     </div>
 
-    <DialogFooter class="border-t border-border pt-3 mt-2 flex items-center justify-between">
+    <DialogFooter class="border-t border-border pt-3 flex items-center justify-between gap-2">
       <Button variant="ghost" size="sm" class="text-xs" onclick={() => { open = false; onClose(); }}>
         {m.common_titlebar_close()}
       </Button>
@@ -165,7 +149,6 @@ async function handleSubmitChallenge() {
           <LoadingIndicator size={14} class="h-3.5 w-3.5 text-primary" />
           <span>...</span>
         {:else}
-          <Check class="w-3.5 h-3.5" />
           <span>{m.common_mfa_challenge_submit_btn()}</span>
         {/if}
       </Button>
