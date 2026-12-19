@@ -56,9 +56,13 @@ async fn ensure_sqlite_currency_code_nullable(manager: &SchemaManager<'_>) -> Re
         .collect();
 
     // Rewrite `accounts` table name and drop `NOT NULL` from `currency_code` column definition.
-    let temp_sql = create_sql
-        .replacen("\"accounts\"", "\"accounts__nullable_fix\"", 1)
-        .replacen("accounts", "accounts__nullable_fix", 1);
+    let temp_sql = if create_sql.contains("\"accounts\"") {
+        create_sql.replacen("\"accounts\"", "\"accounts__nullable_fix\"", 1)
+    } else if create_sql.contains("`accounts`") {
+        create_sql.replacen("`accounts`", "`accounts__nullable_fix`", 1)
+    } else {
+        create_sql.replacen("accounts", "accounts__nullable_fix", 1)
+    };
     let fixed_sql = temp_sql
         .split(',')
         .map(|part| {
@@ -191,11 +195,40 @@ mod tests {
             .expect("initial migrations should succeed");
 
         let org_id = Uuid::new_v4();
-        db.execute_unprepared(&format!(
-            "INSERT INTO organizations (id, name, slug, institution_type, is_active, created_at, updated_at) \
-             VALUES (X'{}', 'Test School', 'test-school', 'school', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
-            org_id.simple()
-        ))
+        let now = Utc::now();
+        organization::ActiveModel {
+            id: Set(org_id),
+            name: Set("Test School".to_string()),
+            name_ar: Set(None),
+            slug: Set("test-school".to_string()),
+            code: Set(None),
+            institution_type: Set("school".to_string()),
+            timezone: Set("Asia/Aden".to_string()),
+            locale: Set("ar".to_string()),
+            date_format: Set(None),
+            format_locale: Set(None),
+            time_format: Set(None),
+            is_hijri_enabled: Set(false),
+            base_currency_code: Set(Some("YER".to_string())),
+            settings: Set(None),
+            features: Set(None),
+            logo: Set(None),
+            favicon: Set(None),
+            primary_color: Set(None),
+            is_active: Set(true),
+            is_verified: Set(true),
+            is_deleted: Set(false),
+            deleted_at: Set(None),
+            deleted_by: Set(None),
+            current_period_id: Set(None),
+            metadata: Set(None),
+            created_by: Set(None),
+            updated_by: Set(None),
+            version: Set(1),
+            created_at: Set(now.into()),
+            updated_at: Set(now.into()),
+        }
+        .insert(&db)
         .await
         .expect("org should insert");
 
