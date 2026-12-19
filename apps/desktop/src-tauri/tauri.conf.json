@@ -17,12 +17,7 @@
       "freezePrototype": true,
       "assetProtocol": {
         "enable": true,
-        "scope": [
-          "$APPDATA/**",
-          "$LOCALAPPDATA/**",
-          "$RESOURCE/**",
-          "$TEMP/**"
-        ]
+        "scope": ["$APPDATA/**", "$LOCALAPPDATA/**", "$RESOURCE/**", "$TEMP/**"]
       },
       "capabilities": [
         "default",
@@ -35,9 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "resources": [
-      "release-notes.json"
-    ],
+    "resources": ["release-notes.json"],
     "createUpdaterArtifacts": true,
     "macOS": {
       "dmg": {
@@ -64,9 +57,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": [
-          "orbis"
-        ]
+        "schemes": ["orbis"]
       }
     },
     "updater": {
