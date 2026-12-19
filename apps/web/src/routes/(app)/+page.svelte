@@ -64,27 +64,8 @@ onMount(async () => {
 	<title>Orbis</title>
 </svelte:head>
 
-<div class="loading-root">
-	<div class="loading-content">
+<div class="fixed inset-0 flex items-center justify-center bg-muted text-muted-foreground">
+	<div class="flex flex-col items-center gap-4">
 		<StatusStage status="preparing" phases={[statusText]} />
 	</div>
 </div>
-
-<style>
-	.loading-root {
-		position: fixed;
-		inset: 0;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--color-muted-foreground);
-		background-color: var(--color-muted);
-	}
-
-	.loading-content {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 16px;
-	}
-</style>

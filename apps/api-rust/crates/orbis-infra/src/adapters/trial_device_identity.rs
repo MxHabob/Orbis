@@ -16,18 +16,91 @@ const SNAPSHOT_KEY_SERVICE: &str = "com.mulverse.orbis.license";
 const SNAPSHOT_KEY_ACCOUNT: &str = "snapshot-key";
 #[cfg(windows)]
 const LEGACY_TRIAL_KEY_FILE: &str = "trial_device_key.dpapi";
-const TRIAL_KEY_LOCK_FILE: &str = ".trial-device-key.lock";
+const TRIAL_KEY_LOCK_FILE: &str = ".orbis.lock";
+pub const HEADLESS_INSTALLATION_ID_FILE: &str = ".orbis.id";
+pub const HEADLESS_TRIAL_KEY_FILE: &str = ".orbis.k2";
 #[cfg(target_os = "linux")]
-const HEADLESS_INSTALLATION_ID_FILE: &str = ".installation-id";
-#[cfg(target_os = "linux")]
-const HEADLESS_TRIAL_KEY_FILE: &str = ".trial-device-key";
-#[cfg(target_os = "linux")]
-const HEADLESS_DEPLOYMENT_KEY_FILE: &str = ".deployment-identity";
-#[cfg(target_os = "linux")]
-const HEADLESS_SNAPSHOT_KEY_FILE: &str = ".license-snapshot-key";
+pub const HEADLESS_DEPLOYMENT_KEY_FILE: &str = ".orbis.k3";
+pub const HEADLESS_SNAPSHOT_KEY_FILE: &str = ".orbis.k1";
+
+/// One-shot migration for existing deployments that persisted explicit legacy filenames.
+/// Moves legacy files to neutral `.orbis.*` storage names with `0600` permissions.
+pub fn migrate_legacy_license_store(app_data_dir: &Path) {
+    if !app_data_dir.exists() {
+        return;
+    }
+    let migrations: &[(&str, &str)] = &[
+        (".installation-id", HEADLESS_INSTALLATION_ID_FILE),
+        ("installation_id", HEADLESS_INSTALLATION_ID_FILE),
+        (".license-snapshot-key", HEADLESS_SNAPSHOT_KEY_FILE),
+        (".trial-device-key", HEADLESS_TRIAL_KEY_FILE),
+        #[cfg(target_os = "linux")]
+        (".deployment-identity", HEADLESS_DEPLOYMENT_KEY_FILE),
+        ("license_snapshot.json", ".orbis.dat"),
+    ];
+    for (legacy_name, target_name) in migrations {
+        let legacy_path = app_data_dir.join(legacy_name);
+        if !legacy_path.exists() {
+            continue;
+        }
+        let target_path = app_data_dir.join(target_name);
+        if !target_path.exists() {
+            if let Ok(contents) = fs::read_to_string(&legacy_path) {
+                let trimmed = contents.trim();
+                if !trimmed.is_empty() && write_restricted_secret_file(&target_path, trimmed).is_ok()
+                {
+                    let _ = fs::remove_file(&legacy_path);
+                }
+            }
+        } else {
+            let _ = fs::remove_file(&legacy_path);
+        }
+    }
+}
 
 pub fn load_or_create(app_data_dir: &Path, installation_id: &str) -> Result<SigningKey, String> {
     load_or_create_with_service(app_data_dir, installation_id, TRIAL_KEY_SERVICE)
+}
+
+/// Load or create the trial device Ed25519 key strictly in the headless file store.
+pub fn load_or_create_trial_key_headless(app_data_dir: &Path) -> Result<SigningKey, String> {
+    let lock = lock_identity_store(app_data_dir)?;
+    let result = load_or_create_seed_file(&app_data_dir.join(HEADLESS_TRIAL_KEY_FILE));
+    let unlock_result =
+        FileExt::unlock(&lock).map_err(|error| format!("Failed to unlock trial identity: {error}"));
+    match (result, unlock_result) {
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+        (Ok(key), Ok(())) => Ok(key),
+    }
+}
+
+/// Load or create the installation ID strictly in the headless file store.
+pub fn load_or_create_installation_id_headless(app_data_dir: &Path) -> Result<String, String> {
+    let lock = lock_identity_store(app_data_dir)?;
+    let result = load_or_create_installation_id_file(app_data_dir);
+    let unlock_result = FileExt::unlock(&lock)
+        .map_err(|error| format!("Failed to unlock installation identity: {error}"));
+    match (result, unlock_result) {
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+        (Ok(id), Ok(())) => Ok(id),
+    }
+}
+
+/// Load or create the 32-byte snapshot key strictly in the headless file store.
+pub fn load_or_create_snapshot_key_headless(
+    app_data_dir: &Path,
+) -> Result<Zeroizing<[u8; 32]>, String> {
+    let lock = lock_identity_store(app_data_dir)?;
+    let result = load_or_create_secret_file(&app_data_dir.join(HEADLESS_SNAPSHOT_KEY_FILE));
+    let unlock_result =
+        FileExt::unlock(&lock).map_err(|error| format!("Failed to unlock snapshot key: {error}"));
+    match (result, unlock_result) {
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+        (Ok(key), Ok(())) => Ok(key),
+    }
 }
 
 /// Load or create the 32-byte symmetric key used to encrypt the local license snapshot.
@@ -479,10 +552,8 @@ fn is_keyring_unavailable(error: &KeyringError) -> bool {
     )
 }
 
-#[cfg(target_os = "linux")]
 fn write_restricted_secret_file(path: &Path, contents: &str) -> Result<(), String> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
 
     if let Some(parent) = path
         .parent()
@@ -492,11 +563,14 @@ fn write_restricted_secret_file(path: &Path, contents: &str) -> Result<(), Strin
             .map_err(|error| format!("Failed to create identity directory: {error}"))?;
     }
 
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
         .open(path)
         .map_err(|error| format!("Failed to open headless identity file: {error}"))?;
     file.write_all(contents.as_bytes())
@@ -504,7 +578,6 @@ fn write_restricted_secret_file(path: &Path, contents: &str) -> Result<(), Strin
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 fn load_or_create_installation_id_file(app_data_dir: &Path) -> Result<String, String> {
     let path = app_data_dir.join(HEADLESS_INSTALLATION_ID_FILE);
     if path.exists() {
@@ -518,11 +591,9 @@ fn load_or_create_installation_id_file(app_data_dir: &Path) -> Result<String, St
 
     let installation_id = resolve_or_generate_installation_id(app_data_dir)?;
     write_restricted_secret_file(&path, &installation_id)?;
-    remove_plaintext_installation_id(app_data_dir);
     Ok(installation_id)
 }
 
-#[cfg(target_os = "linux")]
 fn load_systemd_credential_secret(file_name: &str) -> Option<Zeroizing<[u8; 32]>> {
     let cred_dir = std::env::var_os("CREDENTIALS_DIRECTORY")?;
     let cred_name = file_name.trim_start_matches('.');
@@ -534,7 +605,6 @@ fn load_systemd_credential_secret(file_name: &str) -> Option<Zeroizing<[u8; 32]>
     decode_seed_bytes(encoded.trim()).ok()
 }
 
-#[cfg(target_os = "linux")]
 fn load_or_create_secret_file(path: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
     if let Some(name) = path.file_name().and_then(|n| n.to_str())
         && let Some(seed) = load_systemd_credential_secret(name)
@@ -557,7 +627,6 @@ fn load_or_create_secret_file(path: &Path) -> Result<Zeroizing<[u8; 32]>, String
     Ok(seed)
 }
 
-#[cfg(target_os = "linux")]
 fn load_or_create_seed_file(path: &Path) -> Result<SigningKey, String> {
     load_or_create_secret_file(path).map(|seed| SigningKey::from_bytes(&seed))
 }

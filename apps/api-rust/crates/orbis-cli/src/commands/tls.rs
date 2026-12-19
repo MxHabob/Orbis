@@ -99,7 +99,11 @@ pub async fn execute(action: Option<TlsCommand>) -> Result<()> {
             let summary =
                 provision_letsencrypt_tls(ip.as_deref(), custom_domain.as_deref(), staging).await?;
             print_summary(&summary);
-            output::print_info("Restart `orbis` server (`orbis restart`) to serve trusted HTTPS.");
+            if let Err(err) = crate::commands::start::restart().await {
+                output::print_info(&format!(
+                    "Restart `orbis` server (`orbis restart`) to serve trusted HTTPS ({err})."
+                ));
+            }
         }
         TlsCommand::Status => {
             let summary = tls_status();
@@ -107,7 +111,10 @@ pub async fn execute(action: Option<TlsCommand>) -> Result<()> {
         }
         TlsCommand::Disable => {
             disable_tls()?;
-            output::print_success("HTTPS disabled. Restart the server to serve plain HTTP.");
+            output::print_success("HTTPS disabled.");
+            if let Err(err) = crate::commands::start::restart().await {
+                output::print_info(&format!("Restart the server to serve plain HTTP ({err})."));
+            }
         }
     }
 
