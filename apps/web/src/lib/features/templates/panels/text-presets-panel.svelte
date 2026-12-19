@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * TextPresetsPanel — Text style presets for quick insertion.
  * Provides heading, subheading, body, caption presets.

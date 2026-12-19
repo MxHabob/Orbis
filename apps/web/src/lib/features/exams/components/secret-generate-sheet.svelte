@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { FormField, LoadingIndicator, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -24,7 +24,7 @@ import {
   extractErrorMessage,
   type GenerateSecretsRequest,
   type SecretPreviewDto,
-} from "$lib/api";
+} from "#lib/api";
 
 let {
   open = $bindable(false),

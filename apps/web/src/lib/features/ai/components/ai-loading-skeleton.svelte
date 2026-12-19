@@ -2,7 +2,7 @@
 import { onMount, onDestroy } from "svelte";
 import { Avatar } from "@orbis/avatar-engine";
 import { Skeleton } from "@orbis/ui/skeleton";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 let {
   statusText = "",

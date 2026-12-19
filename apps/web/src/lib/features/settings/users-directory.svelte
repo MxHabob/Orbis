@@ -1,17 +1,17 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { tabsStore } from "$lib/stores";
-import { extractErrorMessage } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { tabsStore } from "#lib/stores";
+import { extractErrorMessage } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { toast } from "@orbis/ui";
-import { localizeHref, getLocale } from "$lib/paraglide/runtime";
-import { formatDate, formatNumber, l } from "$lib/core/i18n";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import { localizeHref, getLocale } from "#lib/paraglide/runtime";
+import { formatDate, formatNumber, l } from "#lib/core/i18n";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import { Search, Refresh, ShieldCheck, UserPlus } from "@orbis/icons";
 
-import type { User, AccountProvisioningResultDto } from "$lib/api";
+import type { User, AccountProvisioningResultDto } from "#lib/api";
 import {
   OrbisGrid,
   type OrbisColumnDef,
@@ -21,16 +21,16 @@ import {
 import {
   createUserActionMutation,
   createUsersPaginatedQuery,
-} from "$lib/features/settings/queries";
+} from "#lib/features/settings/queries";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { userFilterFields } from "$lib/core/filter-configs";
+import { userFilterFields } from "#lib/core/filter-configs";
 import { confirmUserAction } from "./user-detail";
 import { goto } from "$app/navigation";
-import RoleSelect from "$lib/shared/components/role-select.svelte";
-import CredentialDeliveryModal from "$lib/shared/components/credential-delivery-modal.svelte";
-import CreateUserSheet from "$lib/features/settings/components/create-user-sheet.svelte";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import { resolveEntityDocumentUrl } from "$lib/features/documents/queries";
+import RoleSelect from "#lib/shared/components/role-select.svelte";
+import CredentialDeliveryModal from "#lib/shared/components/credential-delivery-modal.svelte";
+import CreateUserSheet from "#lib/features/settings/components/create-user-sheet.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import { resolveEntityDocumentUrl } from "#lib/features/documents/queries";
 
 let { orgId }: { orgId: string } = $props();
 

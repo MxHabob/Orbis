@@ -14,22 +14,22 @@ import {
   queryKeys,
   type BatchUpdateSectionSubjectsRequest,
   type SectionSubjectDto,
-} from "$lib/api";
-import { l } from "$lib/core/i18n";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+} from "#lib/api";
+import { l } from "#lib/core/i18n";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import PeriodSelect from "./components/period-select.svelte";
 import TeacherSelect from "./components/teacher-select.svelte";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
-} from "$lib/shared/components/searchable-multi-filter.svelte";
+} from "#lib/shared/components/searchable-multi-filter.svelte";
 import SplitActionMenu, {
   type SplitActionItem,
-} from "$lib/shared/components/split-action-menu.svelte";
-import { academicContext, authStore, uiStore } from "$lib/stores";
-import { confirmStore } from "$lib/stores/confirm.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
+import { academicContext, authStore, uiStore } from "#lib/stores";
+import { confirmStore } from "#lib/stores/confirm.svelte";
 import {
   AdjustmentsHorizontal,
   BookOpen,

@@ -7,12 +7,12 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Checkbox } from "@orbis/ui/checkbox";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import {
   Select,
   SelectTrigger,
@@ -25,15 +25,15 @@ import {
   type AssignGuardianRequest,
   type GuardianDto,
   type UserDto,
-} from "$lib/api";
+} from "#lib/api";
 import { toast } from "@orbis/ui";
 import {
   guardianFormInputSchema,
   type GuardianFormInput,
 } from "@orbis/schemas";
 import { FormField } from "@orbis/ui";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import { createUsersQuery } from "$lib/features/settings/queries";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import { createUsersQuery } from "#lib/features/settings/queries";
 import {
   Accordion,
   AccordionContent,

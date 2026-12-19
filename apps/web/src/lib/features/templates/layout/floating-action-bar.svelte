@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * FloatingActionBar — Appears above the selected element on the canvas.
  * Shows quick actions: delete, duplicate, copy, lock, layer ordering, more.

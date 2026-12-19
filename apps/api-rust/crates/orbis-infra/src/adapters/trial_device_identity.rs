@@ -1,5 +1,5 @@
 use base64::Engine;
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signer, SigningKey};
 use fs2::FileExt;
 use keyring::{Entry, Error as KeyringError};
 use rand::RngCore;
@@ -113,6 +113,30 @@ pub fn load_deployment_identity() -> Result<SigningKey, String> {
             "Failed to read the deployment identity from the operating system's secure key store: {error}"
         )),
     }
+}
+
+/// Sign a Mulverse LAN DNS / ACME proof-of-possession payload using the
+/// deployment's Ed25519 identity key. Returns `(public_key_b64, timestamp, signature_b64)`.
+pub fn sign_lan_dns_pop(
+    app_data_dir: &Path,
+    action: &str,
+    license_id: &str,
+    installation_id: &str,
+    target: &str,
+) -> Result<(String, i64, String), String> {
+    let signing_key = load_or_create_deployment_identity(app_data_dir)?;
+    let timestamp = chrono::Utc::now().timestamp();
+    let message = format!(
+        "mulverse-lan-dns-v1\n{action}\n{}\n{}\n{}\n{timestamp}",
+        license_id.trim(),
+        installation_id.trim(),
+        target.trim(),
+    );
+    let signature = signing_key.sign(message.as_bytes());
+    let pub_b64 =
+        base64::engine::general_purpose::STANDARD.encode(signing_key.verifying_key().to_bytes());
+    let sig_b64 = base64::engine::general_purpose::STANDARD.encode(signature.to_bytes());
+    Ok((pub_b64, timestamp, sig_b64))
 }
 
 pub fn load_or_create_installation_id(app_data_dir: &Path) -> Result<String, String> {
@@ -499,7 +523,25 @@ fn load_or_create_installation_id_file(app_data_dir: &Path) -> Result<String, St
 }
 
 #[cfg(target_os = "linux")]
+fn load_systemd_credential_secret(file_name: &str) -> Option<Zeroizing<[u8; 32]>> {
+    let cred_dir = std::env::var_os("CREDENTIALS_DIRECTORY")?;
+    let cred_name = file_name.trim_start_matches('.');
+    let cred_path = Path::new(&cred_dir).join(cred_name);
+    if !cred_path.exists() {
+        return None;
+    }
+    let encoded = Zeroizing::new(fs::read_to_string(&cred_path).ok()?);
+    decode_seed_bytes(encoded.trim()).ok()
+}
+
+#[cfg(target_os = "linux")]
 fn load_or_create_secret_file(path: &Path) -> Result<Zeroizing<[u8; 32]>, String> {
+    if let Some(name) = path.file_name().and_then(|n| n.to_str())
+        && let Some(seed) = load_systemd_credential_secret(name)
+    {
+        return Ok(seed);
+    }
+
     if path.exists() {
         let encoded = Zeroizing::new(
             fs::read_to_string(path)

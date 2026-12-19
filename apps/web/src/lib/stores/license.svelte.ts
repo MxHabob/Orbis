@@ -2,9 +2,9 @@
 // Svelte 5 Runes-based license state management.
 // Single source of truth for Mulverse license state in the Desktop UI.
 
-import { api } from "$lib/api/client";
-import type { LicenseStateDto, LicenseState } from "$lib/api/types";
-import { extractErrorMessage } from "$lib/api";
+import { api } from "#lib/api/client";
+import type { LicenseStateDto, LicenseState } from "#lib/api/types";
+import { extractErrorMessage } from "#lib/api";
 
 const LOAD_TIMEOUT_MS = 10_000;
 const ACTION_TIMEOUT_MS = 25_000;

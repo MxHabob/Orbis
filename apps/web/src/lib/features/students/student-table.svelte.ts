@@ -1,6 +1,6 @@
-import * as m from "$lib/paraglide/messages";
-import type { StudentDetailDto, EnrollmentDto, ClassDto } from "$lib/api";
-import { formatDate, l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import type { StudentDetailDto, EnrollmentDto, ClassDto } from "#lib/api";
+import { formatDate, l } from "#lib/core/i18n";
 import { formatStudyMode, getStudyModeOptions } from "./study-mode";
 import {
   selectionColumn,
@@ -8,15 +8,15 @@ import {
   type GridActionEvent,
 } from "@orbis/svelte-grid";
 import { goto } from "$app/navigation";
-import { tabsStore } from "$lib/stores";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { tabsStore } from "#lib/stores";
+import { localizeHref } from "#lib/paraglide/runtime";
 import {
   defaultFilterTranslations,
   type FieldDefinition,
   type FilterTranslations,
   type UniversalFilter,
 } from "@orbis/ui/filter-builder";
-import { resolveEntityDocumentUrl } from "$lib/features/documents/queries";
+import { resolveEntityDocumentUrl } from "#lib/features/documents/queries";
 
 export function createStudentTableState(options: {
   getOrgId: () => string;

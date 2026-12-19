@@ -1,5 +1,5 @@
-import type { OnboardingStateDto } from "$lib/api/types";
-import { systemStore } from "$lib/stores";
+import type { OnboardingStateDto } from "#lib/api/types";
+import { systemStore } from "#lib/stores";
 import { requireOnboardingState } from "./require-onboarding-state";
 import { fetchLatestOnboardingState } from "./onboarding-queries";
 

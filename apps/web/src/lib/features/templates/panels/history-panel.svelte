@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { formatDate } from "#lib/core/i18n";
 /**
  * HistoryPanel — Scrollable undo/redo history.
  * Allows clicking to jump to any history state.
@@ -21,7 +21,7 @@ import {
   Trash,
   UndoAction,
 } from "@orbis/icons";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 
 let {
   store,

@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import {
   DropdownMenu,
@@ -15,8 +15,8 @@ import { AdjustmentsHorizontal, ChevronDown } from "@orbis/icons";
 import {
   createPeriodsQuery,
   createClassesQuery,
-} from "$lib/features/academics/queries";
-import { getLocale } from "$lib/paraglide/runtime";
+} from "#lib/features/academics/queries";
+import { getLocale } from "#lib/paraglide/runtime";
 
 let {
   orgId,

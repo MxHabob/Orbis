@@ -1,5 +1,5 @@
-import { api, type EnrollmentDto, type StudentDetailDto } from "$lib/api";
-import { academicPeriodChain } from "$lib/features/academics/period-chain";
+import { api, type EnrollmentDto, type StudentDetailDto } from "#lib/api";
+import { academicPeriodChain } from "#lib/features/academics/period-chain";
 
 const pageSize = 100; // The API caps pagination at 100 rows.
 

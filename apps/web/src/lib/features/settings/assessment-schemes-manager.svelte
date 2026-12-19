@@ -3,22 +3,22 @@
 Manages assessment schemes (weighted grade composition structures).
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n/locale";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n/locale";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type AssessmentComponent,
   type AssessmentSchemeDto,
-} from "$lib/api";
+} from "#lib/api";
 import type {
   AssessmentSchemeInput,
   AssessmentComponentInput,
 } from "@orbis/schemas";
 import AssessmentComponentDialog from "./components/assessment-component-dialog.svelte";
 import AssessmentSchemeDialog from "./components/assessment-scheme-dialog.svelte";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
 import {
   AdjustmentsHorizontal,
   ChevronRight,
@@ -40,7 +40,7 @@ import {
   CardContent,
 } from "@orbis/ui/card";
 import { useQueryClient } from "@tanstack/svelte-query";
-import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
+import { createAssessmentSchemesQuery } from "#lib/features/academics/queries-assessment";
 
 let { orgId }: { orgId: string } = $props();
 const queryClient = useQueryClient();

@@ -1,4 +1,4 @@
-import type { AccountDto } from "$lib/api";
+import type { AccountDto } from "#lib/api";
 
 export function treasuryKind(account: AccountDto): "cash" | "bank" | undefined {
   if (!account.is_active || account.account_type.toLowerCase() !== "asset")

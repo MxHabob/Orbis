@@ -3,8 +3,8 @@
   Shared Marital Status selector powered by SearchableSelect.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import * as m from "#lib/paraglide/messages";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 
 interface Props {
   value?: string | null;

@@ -284,7 +284,7 @@ pub fn persist_server_config(path: &Path, config: &ServerConfig) -> Result<(), S
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o640);
+        options.mode(0o600);
     }
 
     let result = (|| {

@@ -3,14 +3,14 @@ import {
   createQuery,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import type {
   CreateLmsCourseRequest,
   LmsCourseDto,
   LmsQuestionBankDto,
   UpdateLmsCourseRequest,
-} from "$lib/api/domains/learning";
-import { getLocale } from "$lib/paraglide/runtime";
+} from "#lib/api/domains/learning";
+import { getLocale } from "#lib/paraglide/runtime";
 
 export const learningKeys = {
   all: ["learning"] as const,

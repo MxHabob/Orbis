@@ -1,11 +1,11 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Label } from "@orbis/ui/label";
 import { Settings, UserBadgeCheck } from "@orbis/icons";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 import MfaEnrollModal from "./mfa-enroll-modal.svelte";
 
 interface Props {

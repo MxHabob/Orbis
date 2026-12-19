@@ -4,8 +4,8 @@
   Spacious, elegant 4-model selection with design tokens and feature highlights.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   BLUEPRINTS,
   type InstitutionType,

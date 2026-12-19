@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createMutation, createQuery } from "@tanstack/svelte-query";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
@@ -27,12 +27,12 @@ import {
   type SectionDto,
   type SectionSubjectDto,
   type SubjectDto,
-} from "$lib/api";
-import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
-import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import { getLocale } from "$lib/paraglide/runtime";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+} from "#lib/api";
+import TeacherSelect from "#lib/features/academics/components/teacher-select.svelte";
+import ExamScheduleSelect from "#lib/features/exams/components/exam-schedule-select.svelte";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
+import { getLocale } from "#lib/paraglide/runtime";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 
 let {
   open = $bindable(false),

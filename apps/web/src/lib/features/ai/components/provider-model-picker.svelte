@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import {
@@ -18,15 +18,15 @@ import type { OrbisApp } from "@orbis/app-store";
 import {
   createConnectedAiProvidersQuery,
   useSwitchActiveAiProvider,
-} from "$lib/features/ai/queries";
+} from "#lib/features/ai/queries";
 import { toast } from "@orbis/ui";
-import { extractErrorMessage } from "$lib/api";
-import { uiStore } from "$lib/stores";
-import { l } from "$lib/core/i18n";
+import { extractErrorMessage } from "#lib/api";
+import { uiStore } from "#lib/stores";
+import { l } from "#lib/core/i18n";
 import {
   ensureModelCatalog,
   getModelOptions,
-} from "$lib/features/ai/model-catalog.svelte";
+} from "#lib/features/ai/model-catalog.svelte";
 
 let {
   orgId = "",

@@ -4,7 +4,7 @@ A styled input box with an integrated color indicator, native color picker trigg
 and automatic color hashing from the input text.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Input } from "@orbis/ui/input";
 
 let {

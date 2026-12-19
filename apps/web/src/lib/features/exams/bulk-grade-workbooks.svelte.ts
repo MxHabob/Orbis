@@ -1,15 +1,15 @@
-import type * as XLSX from "xlsx";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import type ExcelJS from "exceljs";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   api,
   extractErrorMessage,
   type AcademicPeriodDto,
   type SectionDto,
-} from "$lib/api";
-import { academicContext } from "$lib/stores";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import { buildExportFilename } from "$lib/shared/utils/export";
+} from "#lib/api";
+import { academicContext } from "#lib/stores";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import { buildExportFilename } from "#lib/shared/utils/export";
 import { toast } from "@orbis/ui";
 import { createClassesQuery } from "../academics/queries";
 import {
@@ -162,7 +162,7 @@ export function createBulkWorkbookState(options: {
     }
   }
 
-  async function createPlan(workbook: XLSX.WorkBook) {
+  async function createPlan(workbook: ExcelJS.Workbook) {
     const period = options.getPeriod();
     const orgId = options.getOrgId();
     const [periods, availableSections, references, { reviewGradeWorkbook }] =
@@ -195,8 +195,9 @@ export function createBulkWorkbookState(options: {
     if (!file || options.getBlocked() || busy || !options.getCanEdit()) return;
     setBusy(true);
     try {
-      const XLSX = await import("xlsx");
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const { default: ExcelJS } = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await file.arrayBuffer());
       const review = await createPlan(workbook);
       if (review.changes.length + review.conflicts.length > 50_000) {
         review.errors.push(m.exams_workbook_too_many_changes());

@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { ChevronLeft, ChevronRight } from "@orbis/icons";
 import { LoadingIndicator } from "@orbis/ui";

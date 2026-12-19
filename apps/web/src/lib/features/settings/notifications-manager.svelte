@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
@@ -13,22 +13,22 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
+import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
 import {
   api,
   extractErrorMessage,
   type IntegrationDto,
   type NotificationPreferenceDto,
   type OrganizationSettingsDto,
-} from "$lib/api";
-import { isDesktopApp } from "$lib/api/runtime";
+} from "#lib/api";
+import { isDesktopApp } from "#lib/api/runtime";
 import {
   createIntegrationCapabilitiesQuery,
   createIntegrationsQuery,
-} from "$lib/features/ai/queries";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+} from "#lib/features/ai/queries";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 import { AppNotification } from "@orbis/icons";
 import {
   createMutation,

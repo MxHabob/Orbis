@@ -4,10 +4,10 @@ Vertical sidebar navigation with support for groups, custom actions, active indi
 and collapsibility.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
 import { Button } from "@orbis/ui/button";
-import { deLocalizeUrl, localizeHref } from "$lib/paraglide/runtime";
+import { deLocalizeUrl, localizeHref } from "#lib/paraglide/runtime";
 import { Sidebar } from "@orbis/icons";
 import type { Snippet } from "svelte";
 
@@ -43,7 +43,7 @@ let {
 function isActive(pathSegment: string): boolean {
   if (!basePath) return false;
   const unlocalizedPathname = decodeURIComponent(
-    deLocalizeUrl(page.url).pathname,
+    deLocalizeUrl(page.url.href).pathname,
   );
   if (pathSegment === "") {
     return unlocalizedPathname === basePath;

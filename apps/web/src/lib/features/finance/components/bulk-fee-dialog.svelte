@@ -5,8 +5,8 @@ import {
   queryKeys,
   type BulkStudentFeeRequest,
   type FeeTemplateDto,
-} from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import { untrack } from "svelte";
 import { createQuery } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
@@ -19,10 +19,10 @@ import {
   DialogTitle,
 } from "@orbis/ui/dialog";
 import { Label } from "@orbis/ui/label";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import { toast } from "@orbis/ui";
-import { operationStore } from "$lib/stores/operation-store.svelte";
-import { l, formatCurrency } from "$lib/core/i18n";
+import { operationStore } from "#lib/stores/operation-store.svelte";
+import { l, formatCurrency } from "#lib/core/i18n";
 
 let {
   open = $bindable(false),

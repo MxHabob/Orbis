@@ -3,18 +3,18 @@
 Displays persisted cohort promotion jobs, per-student audit details, and safe rollback actions.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage } from "$lib/api";
-import { formatDate, l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { extractErrorMessage } from "#lib/api";
+import { formatDate, l } from "#lib/core/i18n";
 import {
   createPeriodsQuery,
   createSectionsQuery,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 import {
   createprogressionJobsQuery,
   createProgressionJobDetailsQuery,
   createRollbackPromotionMutation,
-} from "$lib/features/academics/promotion-queries";
+} from "#lib/features/academics/promotion-queries";
 import { toast, LoadingIndicator } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";

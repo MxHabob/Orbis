@@ -4,19 +4,19 @@ Lists all discount/scholarship templates with OrbisGrid, CRUD via DiscountTempla
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   createDeleteDiscountTemplateMutation,
   createDiscountTemplatesQuery,
-} from "$lib/features/finance/queries";
+} from "#lib/features/finance/queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Plus, Refresh, Search } from "@orbis/icons";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatCurrency, l } from "$lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatCurrency, l } from "#lib/core/i18n";
 import { toast } from "@orbis/ui";
-import { confirmStore } from "$lib/stores";
-import DiscountTemplateSheet from "$lib/features/finance/components/discount-template-sheet.svelte";
+import { confirmStore } from "#lib/stores";
+import DiscountTemplateSheet from "#lib/features/finance/components/discount-template-sheet.svelte";
 import {
   OrbisGrid,
   type OrbisColumnDef,
@@ -24,7 +24,7 @@ import {
   type ActionItem,
 } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { discountTemplateFilterFields } from "$lib/core/filter-configs";
+import { discountTemplateFilterFields } from "#lib/core/filter-configs";
 
 let { orgId }: { orgId: string } = $props();
 

@@ -9,9 +9,9 @@ import type {
   SectionSubjectDto,
   TimeSlotDto,
   TimetableProblem,
-} from "$lib/api";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+} from "#lib/api";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Check, ClockRotateRight } from "@orbis/icons";
 import { TimetableGrid } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";

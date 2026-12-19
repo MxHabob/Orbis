@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   academicContext,
   authStore,
@@ -9,19 +9,19 @@ import {
   licenseStore,
   operationStore,
   uiStore,
-} from "$lib/stores";
-import { api, isDesktopApp } from "$lib/api";
-import { createOrganizationQuery } from "$lib/features/settings/queries";
+} from "#lib/stores";
+import { api, isDesktopApp } from "#lib/api";
+import { createOrganizationQuery } from "#lib/features/settings/queries";
 import {
   createDashboardAccessQuery,
   dashboardBranch,
-} from "$lib/features/dashboard/queries";
-import { createprogressionJobsQuery } from "$lib/features/academics/promotion-queries";
-import { updateManager } from "$lib/features/system/update-manager.svelte";
-import type { BulkCommitResult } from "$lib/features/bulk-entry/types";
-import type { SolverSetupStatusDto } from "$lib/api/types";
-import { formatDate } from "$lib/core/i18n";
-import { l } from "$lib/core/i18n/locale";
+} from "#lib/features/dashboard/queries";
+import { createprogressionJobsQuery } from "#lib/features/academics/promotion-queries";
+import { updateManager } from "#lib/features/system/update-manager.svelte";
+import type { BulkCommitResult } from "#lib/features/bulk-entry/types";
+import type { SolverSetupStatusDto } from "#lib/api/types";
+import { formatDate } from "#lib/core/i18n";
+import { l } from "#lib/core/i18n/locale";
 import { Progress } from "@orbis/ui/progress";
 import { Button } from "@orbis/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@orbis/ui/popover";
@@ -909,7 +909,7 @@ async function retryUpdate() {
 </footer>
 
 {#if selectedImportResult}
-  {#await import("$lib/features/bulk-entry/components/import-result-dialog.svelte") then { default: ImportResultDialog }}
+  {#await import("#lib/features/bulk-entry/components/import-result-dialog.svelte") then { default: ImportResultDialog }}
     <ImportResultDialog
       open={true}
       result={selectedImportResult}

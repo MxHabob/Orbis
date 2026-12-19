@@ -1,6 +1,6 @@
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
 import { confirmStore } from "./confirm.svelte";
 
 export interface OpenTab {

@@ -2,9 +2,9 @@
 import { onMount } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatNumber } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { formatNumber } from "#lib/core/i18n";
 import { CheckCircle, Plus, Refresh, Trash } from "@orbis/icons";
 import {
   OrbisGrid,
@@ -18,15 +18,15 @@ import { Button } from "@orbis/ui/button";
 import {
   createSectionSubjectsQuery,
   createSubjectsQuery,
-} from "$lib/features/academics/queries";
-import CourseCreateSheet from "$lib/features/learning/components/course-create-sheet.svelte";
+} from "#lib/features/academics/queries";
+import CourseCreateSheet from "#lib/features/learning/components/course-create-sheet.svelte";
 import {
   createLearningCoursesQuery,
   createLearningMutations,
   localizedTitle,
-} from "$lib/features/learning/queries";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { confirmStore, effectiveContext } from "$lib/stores";
+} from "#lib/features/learning/queries";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import { confirmStore, effectiveContext } from "#lib/stores";
 
 const orgId = $derived(page.params.orgId || "");
 const canManageCourses = $derived(

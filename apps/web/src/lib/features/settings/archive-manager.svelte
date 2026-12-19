@@ -4,7 +4,7 @@
   Fully rebuilt with Svelte 5 runes, hierarchical folder browsing, and multi-view operations.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { Button } from "@orbis/ui/button";
 import { HoldButton } from "@orbis/ui/hold-button";
@@ -21,10 +21,10 @@ import {
   Trash,
   XMark,
 } from "@orbis/icons";
-import { confirmStore } from "$lib/stores";
+import { confirmStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatDate } from "#lib/core/i18n";
 import {
   OrbisGrid,
   indexColumn,
@@ -33,7 +33,7 @@ import {
   type SelectionSnapshot,
   selectionColumn,
 } from "@orbis/svelte-grid";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import {
   useFolders,
   useFolderContents,
@@ -46,19 +46,19 @@ import {
   useDeleteFolder,
   resolveDocumentUrl,
   getDocumentSource,
-} from "$lib/features/documents/queries";
-import FolderCard from "$lib/features/documents/folder-card.svelte";
-import FolderBreadcrumbs from "$lib/features/documents/folder-breadcrumbs.svelte";
-import FolderCreateModal from "$lib/features/documents/folder-create-modal.svelte";
-import ArchiveDocumentCard from "$lib/features/documents/archive-document-card.svelte";
-import ArchivePreviewSheet from "$lib/features/documents/archive-preview-sheet.svelte";
-import ArchiveLoading from "$lib/features/documents/archive-loading.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+} from "#lib/features/documents/queries";
+import FolderCard from "#lib/features/documents/folder-card.svelte";
+import FolderBreadcrumbs from "#lib/features/documents/folder-breadcrumbs.svelte";
+import FolderCreateModal from "#lib/features/documents/folder-create-modal.svelte";
+import ArchiveDocumentCard from "#lib/features/documents/archive-document-card.svelte";
+import ArchivePreviewSheet from "#lib/features/documents/archive-preview-sheet.svelte";
+import ArchiveLoading from "#lib/features/documents/archive-loading.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
-} from "$lib/shared/components/searchable-multi-filter.svelte";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import type { DocumentDto, FolderDto } from "$lib/api";
+} from "#lib/shared/components/searchable-multi-filter.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import type { DocumentDto, FolderDto } from "#lib/api";
 
 let {
   orgId,

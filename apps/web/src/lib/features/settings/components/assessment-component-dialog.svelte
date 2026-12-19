@@ -1,7 +1,7 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -11,7 +11,7 @@ import {
   assessmentComponentInputSchema,
   type AssessmentComponentInput,
 } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { untrack } from "svelte";
 import {
   Dialog,
@@ -21,7 +21,7 @@ import {
   DialogFooter,
 } from "@orbis/ui/dialog";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 let {
   open = $bindable(false),
   component,

@@ -2,7 +2,7 @@ import { SvelteSet } from "svelte/reactivity";
 import {
   periodOverrideTargets,
   type PeriodOverrideTarget,
-} from "$lib/api/period-override";
+} from "#lib/api/period-override";
 
 function targetKey(target: PeriodOverrideTarget): string {
   return `${target.override_type}:${target.entity_id}:${target.period_id}`;

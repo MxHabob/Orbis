@@ -4,9 +4,9 @@ import type {
   GradeDto,
   RecordGradeItemRequest,
   StudentDetailDto,
-} from "$lib/api";
-import * as m from "$lib/paraglide/messages";
-import { academicPeriodChain as gradePeriodChain } from "$lib/features/academics/period-chain";
+} from "#lib/api";
+import * as m from "#lib/paraglide/messages";
+import { academicPeriodChain as gradePeriodChain } from "#lib/features/academics/period-chain";
 import {
   extractSchemeComponents,
   scoreToGradeLetter,
@@ -149,7 +149,7 @@ export function withSheetTotals(
 }
 
 async function loadStudents(sectionId: string, periodId: string) {
-  const { api } = await import("$lib/api");
+  const { api } = await import("#lib/api");
   const students: StudentDetailDto[] = [];
   let page = 1;
   let totalPages = 1;
@@ -167,8 +167,8 @@ async function loadStudents(sectionId: string, periodId: string) {
   return students;
 }
 
-export { isGradeEntryOpen } from "$lib/api/period-override";
-import { isGradeEntryOpen } from "$lib/api/period-override";
+export { isGradeEntryOpen } from "#lib/api/period-override";
+import { isGradeEntryOpen } from "#lib/api/period-override";
 
 export { gradePeriodChain };
 
@@ -197,7 +197,7 @@ export function makeGradeItem(
 }
 
 export async function loadGradeSheetReferences() {
-  const { api } = await import("$lib/api");
+  const { api } = await import("#lib/api");
   return Promise.all([api.listSubjects(), api.listAssessmentSchemes()]);
 }
 
@@ -305,7 +305,7 @@ export async function loadClassGradeSheet(
   periods: AcademicPeriodDto[] = [],
   references?: Awaited<ReturnType<typeof loadGradeSheetReferences>>,
 ) {
-  const { api } = await import("$lib/api");
+  const { api } = await import("#lib/api");
   const chain = gradePeriodChain(periodId, periods);
   let rosterPeriodId = periodId;
   let offerings = await api.listSectionSubjects(sectionId, rosterPeriodId);

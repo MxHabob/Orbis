@@ -2,8 +2,8 @@
 import { Button } from "@orbis/ui/button";
 import { LoadingIndicator } from "@orbis/ui";
 import { Clock } from "@orbis/icons";
-import { sessionManager } from "$lib/stores";
-import * as m from "$lib/paraglide/messages";
+import { sessionManager } from "#lib/stores";
+import * as m from "#lib/paraglide/messages";
 
 function formatCountdown(totalSecs: number): string {
   const mins = Math.floor(totalSecs / 60);

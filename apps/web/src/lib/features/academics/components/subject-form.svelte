@@ -1,23 +1,23 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, type SubjectDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, type SubjectDto } from "#lib/api";
 import {
   createSubjectInputSchema,
   type CreateSubjectInput,
 } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { FormField } from "@orbis/ui";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
-import InputColor from "$lib/shared/components/input-color.svelte";
+import InputColor from "#lib/shared/components/input-color.svelte";
 import { toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { untrack } from "svelte";
 import { Checkbox } from "@orbis/ui/checkbox";
-import { orgContext } from "$lib/stores";
-import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
+import { orgContext } from "#lib/stores";
+import AssessmentSchemeSelect from "#lib/features/academics/components/assessment-scheme-select.svelte";
 
 type SubjectDraft = {
   name: string;

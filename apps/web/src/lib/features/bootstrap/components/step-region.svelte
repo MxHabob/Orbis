@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import PhoneInput from "$lib/shared/components/phone-input.svelte";
+import * as m from "#lib/paraglide/messages";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
 import { COLOR_PRESETS, type OnboardingFormModel } from "../types";
 import {
   setupCurrencies,
@@ -8,8 +8,8 @@ import {
   regionName,
   applySetupRegion,
 } from "../setup-regions";
-import { getLocale } from "$lib/paraglide/runtime";
-import { languagePackStore } from "$lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
+import { languagePackStore } from "#lib/core/i18n";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Switch } from "@orbis/ui/switch";
@@ -22,10 +22,10 @@ import {
 } from "@orbis/ui/select";
 import { Check } from "@orbis/icons";
 import { Card, CardContent } from "@orbis/ui/card";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import LanguageSelect from "$lib/shared/components/language-select.svelte";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import TimezoneSettings from "$lib/shared/components/timezone-settings.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import LanguageSelect from "#lib/shared/components/language-select.svelte";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
+import TimezoneSettings from "#lib/shared/components/timezone-settings.svelte";
 
 let {
   form = $bindable<OnboardingFormModel>(),

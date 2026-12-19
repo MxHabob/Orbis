@@ -1,4 +1,4 @@
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createQuery } from "@tanstack/svelte-query";
 import { toast } from "@orbis/ui";
 import {
@@ -11,16 +11,16 @@ import {
   type ClassDto,
   type EnrollmentDto,
   type StudentDetailDto,
-} from "$lib/api";
+} from "#lib/api";
 import {
   createStudentAttendanceQuery,
   createStudentBehaviorQuery,
   createStudentQuery,
-} from "$lib/features/students/queries";
-import { createClassesQuery } from "$lib/features/academics";
-import { formatDecimal, formatNumber, formatPercent, l } from "$lib/core/i18n";
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
-import { academicContext } from "$lib/stores";
+} from "#lib/features/students/queries";
+import { createClassesQuery } from "#lib/features/academics";
+import { formatDecimal, formatNumber, formatPercent, l } from "#lib/core/i18n";
+import { periodOverrides } from "#lib/shared/utils/period-override.svelte";
+import { academicContext } from "#lib/stores";
 
 export type StudentInsight = {
   id: string;

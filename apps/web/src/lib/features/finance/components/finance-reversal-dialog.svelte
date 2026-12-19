@@ -1,6 +1,6 @@
 <script lang="ts">
-import { api, extractErrorMessage, queryClient, queryKeys } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+import { api, extractErrorMessage, queryClient, queryKeys } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import {

@@ -1,14 +1,14 @@
 <script lang="ts">
 import { onDestroy, onMount, untrack } from "svelte";
-import { realtimeSync } from "$lib/api/realtime-sync";
+import { realtimeSync } from "#lib/api/realtime-sync";
 import {
   createMutation,
   createQuery,
   useQueryClient,
 } from "@tanstack/svelte-query";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { formatNumber } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { formatNumber } from "#lib/core/i18n";
 /**
  * PrintDialog — Enhanced bulk printing dialog with Multi-Up support.
  * Supports multiple documents per sheet with WYSIWYG preview.
@@ -21,7 +21,7 @@ import {
   queryKeys,
   type BatchPrintParams,
   type ReportExtractionScope,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Label } from "@orbis/ui/label";
@@ -43,7 +43,7 @@ import { Progress } from "@orbis/ui/progress";
 import { Separator } from "@orbis/ui/separator";
 import { toast } from "@orbis/ui";
 
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
 import {
   CheckCircle,
   DocumentPage,
@@ -74,8 +74,8 @@ import {
   downloadBlob,
   revealDownloadedPath,
   saveReportOutput,
-} from "$lib/shared/utils/download";
-import { buildExportFilename } from "$lib/shared/utils/export";
+} from "#lib/shared/utils/download";
+import { buildExportFilename } from "#lib/shared/utils/export";
 import {
   getSavedPrintActiveTab,
   getSavedPrintTemplateId,
@@ -83,14 +83,14 @@ import {
   savePrintActiveTab,
   savePrintPreferences,
   saveSelectedPrintTemplateId,
-} from "$lib/stores/print.svelte";
+} from "#lib/stores/print.svelte";
 import SplitActionMenu, {
   type SplitActionItem,
-} from "$lib/shared/components/split-action-menu.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
-} from "$lib/shared/components/searchable-multi-filter.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+} from "#lib/shared/components/searchable-multi-filter.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 
 // ── Props ────────────────────────────────────────────────────
 

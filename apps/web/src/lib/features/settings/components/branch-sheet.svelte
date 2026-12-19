@@ -6,7 +6,7 @@ A slide-over Sheet component for creating or editing an organizational branch / 
 <script lang="ts">
 import { Sheet, SheetContent } from "@orbis/ui/sheet";
 import BranchForm from "./branch-form.svelte";
-import type { OrgUnitDto } from "$lib/api";
+import type { OrgUnitDto } from "#lib/api";
 
 let {
   open = $bindable(false),

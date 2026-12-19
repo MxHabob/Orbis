@@ -1,5 +1,5 @@
-import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { extractErrorMessage } from "#lib/api";
 import type {
   BulkCommitResult,
   BulkImportProfile,

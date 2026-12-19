@@ -6,8 +6,8 @@ import {
   createMutation,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
-import type { CalculationEngineSettings } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
+import type { CalculationEngineSettings } from "#lib/api";
 
 export function createOrgAcademicPolicyQuery(orgId: () => string) {
   return createQuery(() => ({

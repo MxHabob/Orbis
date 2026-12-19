@@ -26,7 +26,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Validate release tag
         id: meta
@@ -36,6 +36,16 @@ jobs:
           set -euo pipefail
           if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Release tags must use vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          git fetch origin main --tags --force
+          if ! git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::The requested tag '$TAG' does not exist in the repository."
+            exit 1
+          fi
+          TAG_COMMIT_SHA="$(git rev-list -n 1 "refs/tags/$TAG")"
+          if ! git merge-base --is-ancestor "$TAG_COMMIT_SHA" origin/main; then
+            echo "::error::Tag '$TAG' does not point to a commit reachable from main."
             exit 1
           fi
           VERSION="${TAG#v}"

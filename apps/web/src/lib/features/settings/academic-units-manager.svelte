@@ -3,9 +3,9 @@
 Allows administrators to manage organizational units, hierarchy tree, faculties, stages, and sections.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage, type OrgUnitDto } from "$lib/api";
-import { createRoomsQuery } from "$lib/features/academics/queries";
+import * as m from "#lib/paraglide/messages";
+import { extractErrorMessage, type OrgUnitDto } from "#lib/api";
+import { createRoomsQuery } from "#lib/features/academics/queries";
 import { createDeleteOrgUnitMutation, createOrgUnitsQuery } from "./queries";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
@@ -18,8 +18,8 @@ import {
   TableCell,
 } from "@orbis/ui/table";
 import { toast } from "@orbis/ui";
-import { l, isAr } from "$lib/core/i18n";
-import SearchField from "$lib/shared/components/search-field.svelte";
+import { l, isAr } from "#lib/core/i18n";
+import SearchField from "#lib/shared/components/search-field.svelte";
 import {
   BookOpen,
   BuildingOffice,
@@ -37,8 +37,8 @@ import {
   Trash,
   Users,
 } from "@orbis/icons";
-import OrgUnitSheet from "$lib/features/academics/components/org-unit-sheet.svelte";
-import { confirmStore, licenseStore } from "$lib/stores";
+import OrgUnitSheet from "#lib/features/academics/components/org-unit-sheet.svelte";
+import { confirmStore, licenseStore } from "#lib/stores";
 
 let { orgId }: { orgId: string } = $props();
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { api, queryKeys } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, queryKeys } from "#lib/api";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -22,7 +22,7 @@ import {
 } from "@orbis/ui/accordion";
 import { toast, FormField } from "@orbis/ui";
 import { discountTemplateInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 
 let {
   orgId,

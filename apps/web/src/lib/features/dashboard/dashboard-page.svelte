@@ -3,18 +3,18 @@
   Canonical feature page for Organization Overview / Dashboard.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createDashboardStatsQuery } from "./queries";
-import { extractErrorMessage } from "$lib/api";
+import { extractErrorMessage } from "#lib/api";
 import WelcomeSection from "./components/welcome-section.svelte";
 import QuickActions from "./components/quick-actions.svelte";
 import WidgetCards from "./components/widget-cards.svelte";
 import DesktopBanner from "./components/desktop-banner.svelte";
 import MulverseIntroDialog from "./components/mulverse-intro-dialog.svelte";
 import OrbisBrandMark from "./components/orbis-brand-mark.svelte";
-import { DashboardSkeleton } from "$lib/shared/components/skeletons";
-import ErrorState from "$lib/shared/components/error-state.svelte";
-import { authStore, effectiveContext } from "$lib/stores";
+import { DashboardSkeleton } from "#lib/shared/components/skeletons";
+import ErrorState from "#lib/shared/components/error-state.svelte";
+import { authStore, effectiveContext } from "#lib/stores";
 
 let { orgId }: { orgId: string } = $props();
 

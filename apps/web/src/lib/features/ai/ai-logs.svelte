@@ -1,12 +1,12 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Card, CardContent, CardFooter } from "@orbis/ui/card";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
-import SearchField from "$lib/shared/components/search-field.svelte";
-import AiEmptyState from "$lib/shared/components/ai-empty-state.svelte";
+import SearchField from "#lib/shared/components/search-field.svelte";
+import AiEmptyState from "#lib/shared/components/ai-empty-state.svelte";
 import { Bolt, InfoCircle, Sparkles } from "@orbis/icons";
-import { formatDate } from "$lib/core/i18n";
+import { formatDate } from "#lib/core/i18n";
 import {
   createAiStoredSessionsQuery,
   createAutopilotTasksQuery,

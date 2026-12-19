@@ -3,23 +3,23 @@
   User account information, preferences, and avatar management.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { Skeleton } from "@orbis/ui/skeleton";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { themeStore, authStore } from "$lib/stores";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import { themeStore, authStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
-import { getLocale } from "$lib/paraglide/runtime";
-import { changeAppLocale } from "$lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
+import { changeAppLocale } from "#lib/core/i18n";
 import { z } from "zod";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { createUpdateUserProfileMutation } from "./queries";
 
 import {
   AccountDetailsCard,
   AccountPreferencesCard,
   AccountAvatarCard,
-} from "$lib/features/auth";
+} from "#lib/features/auth";
 
 const accountProfileSchema = z.object({
   fullName: z.string().trim().min(1),

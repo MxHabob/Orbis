@@ -3,7 +3,7 @@ import {
   createMutation,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 import type {
   CreateExamSessionRequest,
   UpdateExamSessionRequest,
@@ -20,7 +20,7 @@ import type {
   SecretGradeBatchRequest,
   ExamProblem,
   ExamSolveStatusDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 
 /** Get all exam sessions for a period (or all org sessions if periodId is omitted). */
 export function createExamSessionsQuery(periodId: () => string | undefined) {

@@ -5,15 +5,15 @@ Separated from ApprovalPoliciesSheet following the standard Orbis Sheet/Form pat
 -->
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage } from "#lib/api";
 import type {
   OrganizationSettingsDto,
   RoleDto,
   WorkflowApprovalPolicyRuleDto,
   WorkflowPolicyCatalogItemDto,
-} from "$lib/api/types";
-import { l } from "$lib/core/i18n";
+} from "#lib/api/types";
+import { l } from "#lib/core/i18n";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";

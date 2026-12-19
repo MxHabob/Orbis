@@ -1,4 +1,4 @@
-import type { BootstrapRequest } from "$lib/api/types";
+import type { BootstrapRequest } from "#lib/api/types";
 import type { OnboardingFormModel } from "./types";
 
 export const BOOTSTRAP_REQUEST_FIELD_GROUPS = {

@@ -1,5 +1,5 @@
-import type { StudentDetailDto } from "$lib/api";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import type { StudentDetailDto } from "#lib/api";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { studentRegistrationSchema } from "@orbis/schemas";
 
 export class PersonalInfoState {

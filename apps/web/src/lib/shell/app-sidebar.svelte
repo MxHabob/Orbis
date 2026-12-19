@@ -5,7 +5,7 @@ Follows GitButler's AppSidebar pattern: icons-only, top nav + bottom actions,
 and an animated active indicator bar.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
 import { Button } from "@orbis/ui/button";
 import {
@@ -27,22 +27,22 @@ import {
   StudentAffairs,
   TemplateLibrary,
 } from "@orbis/icons";
-import { entitlementsStore } from "$lib/stores";
+import { entitlementsStore } from "#lib/stores";
 import OrgSidebarSwitcher from "./org-sidebar-switcher.svelte";
 import UserSidebarMenu from "./user-sidebar-menu.svelte";
 import UpgradeButton from "./upgrade-button.svelte";
 import GitIntegrationPopover from "./mulverse-integration-popover.svelte";
 import AutomationStatusPopover from "./orbis-autopilot-popover.svelte";
 import MoreActionsDropdown from "./more-actions-dropdown.svelte";
-import OnboardingPopover from "$lib/features/onboarding-wizard/onboarding-popover.svelte";
+import OnboardingPopover from "#lib/features/onboarding-wizard/onboarding-popover.svelte";
 
-import { deLocalizeUrl, localizeHref } from "$lib/paraglide/runtime";
-import { createOverrideRequestsQuery } from "$lib/features/workflow/queries";
-import { createOrganizationQuery } from "$lib/features/settings/queries";
-import { effectiveContext } from "$lib/stores";
-import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
-import { l } from "$lib/core/i18n/locale";
-import { prefetchRouteData } from "$lib/api";
+import { deLocalizeUrl, localizeHref } from "#lib/paraglide/runtime";
+import { createOverrideRequestsQuery } from "#lib/features/workflow/queries";
+import { createOrganizationQuery } from "#lib/features/settings/queries";
+import { effectiveContext } from "#lib/stores";
+import { MODULE_PERMISSIONS } from "#lib/core/iam/route-permissions";
+import { l } from "#lib/core/i18n/locale";
+import { prefetchRouteData } from "#lib/api";
 
 let {
   orgId,
@@ -166,7 +166,7 @@ const navItems = $derived(
 
 function isActive(href: string, match: "exact" | "prefix"): boolean {
   const unlocalizedPathname = decodeURIComponent(
-    deLocalizeUrl(page.url).pathname,
+    deLocalizeUrl(page.url.href).pathname,
   );
   if (match === "exact") return unlocalizedPathname === href;
   return unlocalizedPathname.startsWith(href);

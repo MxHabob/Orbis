@@ -5,12 +5,12 @@
 -->
 <script lang="ts">
 import { Avatar, AvatarImage, AvatarFallback } from "@orbis/ui/avatar";
-import { authStore } from "$lib/stores";
-import type { UserDto } from "$lib/api/types";
+import { authStore } from "#lib/stores";
+import type { UserDto } from "#lib/api/types";
 import {
   resolveDocumentUrl,
   resolveEntityDocumentUrl,
-} from "$lib/features/documents/queries";
+} from "#lib/features/documents/queries";
 
 interface Props {
   user?:

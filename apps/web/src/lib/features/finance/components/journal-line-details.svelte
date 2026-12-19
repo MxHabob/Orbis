@@ -1,7 +1,7 @@
 <script lang="ts">
-import type { JournalEntryDto } from "$lib/api";
-import { formatCurrency } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
+import type { JournalEntryDto } from "#lib/api";
+import { formatCurrency } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
 
 let {
   entry,

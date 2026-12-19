@@ -1,12 +1,12 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { l, formatDecimal } from "$lib/core/i18n";
-import { api, queryKeys } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { l, formatDecimal } from "#lib/core/i18n";
+import { api, queryKeys } from "#lib/api";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { feeTemplateInputSchema } from "@orbis/schemas";
-import { createClassesQuery } from "$lib/features/academics/queries";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { createClassesQuery } from "#lib/features/academics/queries";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -26,9 +26,9 @@ import {
   AccordionTrigger,
 } from "@orbis/ui/accordion";
 import { toast } from "@orbis/ui";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { calculateTaxPreview } from "../tax-preview";
 
 let {

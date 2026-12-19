@@ -4,16 +4,16 @@ Wraps all Human Resources / Employees routes inside a resizable double-sidebar l
 using <MainViewport>. Uses the shared SidebarNav component.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { deLocalizeUrl, localizeHref } from "$lib/paraglide/runtime";
+import { deLocalizeUrl, localizeHref } from "#lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { XMark } from "@orbis/icons";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SidebarNav from "$lib/shell/sidebar-nav.svelte";
-import PermissionGate from "$lib/shell/permission-gate.svelte";
-import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import SidebarNav from "#lib/shell/sidebar-nav.svelte";
+import PermissionGate from "#lib/shell/permission-gate.svelte";
+import { MODULE_PERMISSIONS } from "#lib/core/iam/route-permissions";
 import type { Snippet } from "svelte";
 
 let { children }: { children: Snippet } = $props();
@@ -21,7 +21,7 @@ let { children }: { children: Snippet } = $props();
 const orgId = $derived(page.params.orgId || "");
 const basePath = $derived(`/${orgId}/employees`);
 const isDirectory = $derived(
-  decodeURIComponent(deLocalizeUrl(page.url).pathname) === basePath,
+  decodeURIComponent(deLocalizeUrl(page.url.href).pathname) === basePath,
 );
 const statusFilter = $derived(page.url.searchParams.get("status") ?? "all");
 const typeFilter = $derived(page.url.searchParams.get("type") ?? "all");
@@ -35,13 +35,12 @@ function navigateWithFilters(nextStatus: string, nextType: string) {
   if (nextType !== "all") params.set("type", nextType);
   const query = params.toString();
   void goto(localizeHref(`${basePath}${query ? `?${query}` : ""}`), {
-    keepFocus: true,
-    noScroll: true,
+    reset: false,
   });
 }
 
 function clearFilters() {
-  void goto(localizeHref(basePath), { keepFocus: true, noScroll: true });
+  void goto(localizeHref(basePath), { reset: false });
 }
 
 const navGroups = $derived([

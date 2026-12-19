@@ -1,9 +1,9 @@
 <script lang="ts">
-import TitleBar from "$lib/shell/title-bar.svelte";
-import { isDesktopApp } from "$lib/api";
-import { uiStore } from "$lib/stores";
-import { printState } from "$lib/stores/print.svelte";
-import { localeState } from "$lib/core/i18n";
+import TitleBar from "#lib/shell/title-bar.svelte";
+import { isDesktopApp } from "#lib/api";
+import { uiStore } from "#lib/stores";
+import { printState } from "#lib/stores/print.svelte";
+import { localeState } from "#lib/core/i18n";
 
 let { children } = $props();
 </script>
@@ -21,13 +21,13 @@ let { children } = $props();
 
 <!-- Lazy-load SearchModal only when opened (saves ~15KB from initial bundle) -->
 {#if uiStore.showSearch}
-	{#await import("$lib/shell/search-modal.svelte") then { default: SearchModal }}
+	{#await import("#lib/shell/search-modal.svelte") then { default: SearchModal }}
 		<SearchModal />
 	{/await}
 {/if}
 
 {#if printState.isOpen}
-	{#await import("$lib/shared/components/print-dialog.svelte") then { default: PrintDialog }}
+	{#await import("#lib/shared/components/print-dialog.svelte") then { default: PrintDialog }}
 		{#key printState.requestId}
 		<PrintDialog
 			bind:open={printState.isOpen}

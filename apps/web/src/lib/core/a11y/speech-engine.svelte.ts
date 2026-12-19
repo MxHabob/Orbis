@@ -4,7 +4,7 @@ import type {
   SpeechScope,
   SpeechTableDetail,
 } from "../preferences/schema";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   WebSpeechDriver,
   type SpeechDriver,

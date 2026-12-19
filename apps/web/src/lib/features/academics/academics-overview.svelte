@@ -1,10 +1,10 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { onDestroy } from "svelte";
 import { quadOut } from "svelte/easing";
 import { fly } from "svelte/transition";
@@ -21,12 +21,12 @@ import {
   createPeriodsQuery,
   createacademicCalendarsQuery,
   createTeachersQuery,
-} from "$lib/features/academics/queries";
-import AcademicIntelligenceCard from "$lib/features/academics/components/academic-intelligence-card.svelte";
-import { createprogressionJobsQuery } from "$lib/features/academics/promotion-queries";
-import { academicContext, licenseStore } from "$lib/stores";
-import { createExamSessionsQuery } from "$lib/features/exams/queries";
-import { extractErrorMessage, type SectionSummaryItemDto } from "$lib/api";
+} from "#lib/features/academics/queries";
+import AcademicIntelligenceCard from "#lib/features/academics/components/academic-intelligence-card.svelte";
+import { createprogressionJobsQuery } from "#lib/features/academics/promotion-queries";
+import { academicContext, licenseStore } from "#lib/stores";
+import { createExamSessionsQuery } from "#lib/features/exams/queries";
+import { extractErrorMessage, type SectionSummaryItemDto } from "#lib/api";
 
 let { orgId }: { orgId: string } = $props();
 

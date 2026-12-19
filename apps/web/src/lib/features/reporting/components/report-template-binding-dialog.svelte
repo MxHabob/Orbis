@@ -1,11 +1,11 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage } from "#lib/api";
 import type {
   ReportDefinitionDto,
   TemplateBindingDto,
   TemplateDto,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import {
   Dialog,
@@ -22,7 +22,7 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { isAr } from "$lib/core/i18n";
+import { isAr } from "#lib/core/i18n";
 
 interface Props {
   open: boolean;

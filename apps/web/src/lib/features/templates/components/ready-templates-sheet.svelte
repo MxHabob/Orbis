@@ -1,15 +1,15 @@
 <script lang="ts">
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
-import * as m from "$lib/paraglide/messages";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Badge } from "@orbis/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
-import { api, extractErrorMessage } from "$lib/api";
+import { api, extractErrorMessage } from "#lib/api";
 import { toast } from "@orbis/ui";
-import { tabsStore } from "$lib/stores";
-import { l } from "$lib/core/i18n";
+import { tabsStore } from "#lib/stores";
+import { l } from "#lib/core/i18n";
 import {
   createTemplateFromCatalog,
   isNetworkUnavailable,

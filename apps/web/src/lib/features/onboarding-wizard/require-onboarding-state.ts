@@ -1,4 +1,4 @@
-import type { OnboardingStateDto } from "$lib/api/types";
+import type { OnboardingStateDto } from "#lib/api/types";
 
 export function requireOnboardingState(
   state: OnboardingStateDto | null,

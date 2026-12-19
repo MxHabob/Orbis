@@ -1,4 +1,4 @@
-import type { DashboardAccessDto } from "$lib/api/types";
+import type { DashboardAccessDto } from "#lib/api/types";
 
 export function dashboardBranch(
   access: DashboardAccessDto | undefined,

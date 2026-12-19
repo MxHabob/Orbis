@@ -1,20 +1,20 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { authStore } from "$lib/stores";
+import { authStore } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Label } from "@orbis/ui/label";
 import { FormField } from "@orbis/ui";
 import { Eye, EyeSlash } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 import { toast } from "@orbis/ui";
 import { createLoginInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import {
   createPasswordRecoveryRequestMutation,
   createPublicIdentityProvidersQuery,

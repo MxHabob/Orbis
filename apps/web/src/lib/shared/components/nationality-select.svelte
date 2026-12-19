@@ -4,16 +4,16 @@
   Supports bilingual Arabic/English nationality names, flags, search, and ISO codes.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
-import { isAr } from "$lib/core/i18n";
+import { isAr } from "#lib/core/i18n";
 import { countries } from "@orbis/location/countries-intl";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import {
   NATIONALITY_MESSAGES,
   resolveNationalityForCountry,
-} from "$lib/shared/utils/nationality";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+} from "#lib/shared/utils/nationality";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 
 interface Props {
   value?: string;

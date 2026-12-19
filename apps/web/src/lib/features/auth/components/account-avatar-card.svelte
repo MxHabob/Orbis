@@ -1,9 +1,9 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Label } from "@orbis/ui/label";
-import AvatarUpload from "$lib/shared/components/avatar-upload.svelte";
+import AvatarUpload from "#lib/shared/components/avatar-upload.svelte";
 import {
   Card,
   CardHeader,

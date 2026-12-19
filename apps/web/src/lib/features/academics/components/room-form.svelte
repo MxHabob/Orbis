@@ -1,11 +1,11 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage } from "$lib/api";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
-import { getOrgUnitLocationPath } from "$lib/features/academics/room-location";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage } from "#lib/api";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
+import { getOrgUnitLocationPath } from "#lib/features/academics/room-location";
 import { createRoomInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -20,7 +20,7 @@ import {
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   orgId,

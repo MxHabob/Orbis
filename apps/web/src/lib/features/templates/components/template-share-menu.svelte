@@ -1,9 +1,9 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import { api } from "$lib/api/client";
-import type { TemplateDto } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
-import { tabsStore } from "$lib/stores";
+import { api } from "#lib/api/client";
+import type { TemplateDto } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
+import { tabsStore } from "#lib/stores";
 import { deserializeDocument, serializeDocument } from "@docforge/core";
 import {
   ArrowDownTray,

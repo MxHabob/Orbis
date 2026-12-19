@@ -1,23 +1,23 @@
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
-import * as m from "$lib/paraglide/messages";
+import { openPrintDialog } from "#lib/stores/print.svelte";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { updateManager } from "$lib/features/system/update-manager.svelte";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { updateManager } from "#lib/features/system/update-manager.svelte";
 import {
   authStore,
   effectiveContext,
   tabsStore,
   themeStore,
   uiStore,
-} from "$lib/stores";
-import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
-import { localeState } from "$lib/core/i18n";
+} from "#lib/stores";
+import { MODULE_PERMISSIONS } from "#lib/core/iam/route-permissions";
+import { localeState } from "#lib/core/i18n";
 import { MULVERSE_URLS } from "@orbis/utils";
 import { Button } from "@orbis/ui/button";
 import { toast } from "@orbis/ui";
 import { Logo } from "@orbis/icons";
-import { AboutDialog, SupportDialog } from "$lib/features/system";
+import { AboutDialog, SupportDialog } from "#lib/features/system";
 import type {
   Menu,
   MenuItemOptions,

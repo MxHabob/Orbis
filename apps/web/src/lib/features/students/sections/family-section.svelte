@@ -4,8 +4,8 @@
   Uses Orbis ERP standard form controls, real-time parent search, and multi-guardian support.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import PhoneInput from "$lib/shared/components/phone-input.svelte";
+import * as m from "#lib/paraglide/messages";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
 import { Label } from "@orbis/ui/label";
 import { Input } from "@orbis/ui/input";
 import { Button } from "@orbis/ui/button";

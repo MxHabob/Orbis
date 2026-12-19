@@ -1,14 +1,14 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { Dialog, DialogContent, DialogTitle } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui/button";
-import { uiStore, authStore, operationStore, tabsStore } from "$lib/stores";
+import { uiStore, authStore, operationStore, tabsStore } from "#lib/stores";
 import { getRouteTitle } from "./route-titles";
 import { createQuery } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 import {
   AdjustmentsHorizontal,
   AppNotification,
@@ -40,7 +40,7 @@ import {
   matchStudent,
   normalizeArabic,
   normalizeDigits,
-} from "$lib/shared/utils/search";
+} from "#lib/shared/utils/search";
 import SearchModalResults from "./search-modal-results.svelte";
 import SearchModalFooter from "./search-modal-footer.svelte";
 import type { Component } from "svelte";
@@ -1234,8 +1234,7 @@ function askOrbisAboutSearch() {
   newUrl.searchParams.set("ask_orbis", query);
   void goto(newUrl.pathname + newUrl.search, {
     replaceState: true,
-    keepFocus: true,
-    noScroll: true,
+    reset: false,
   });
   uiStore.setSearch(false);
 }

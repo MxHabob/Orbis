@@ -4,34 +4,34 @@
   Follows the canonical Organization Settings layout using Card + SettingsRow + CopyableInput.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { confirmStore } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { confirmStore } from "#lib/stores";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type GroupDetailDto,
   type UserDto,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { Switch } from "@orbis/ui/switch";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
-import { formatDate, l } from "$lib/core/i18n";
+import { formatDate, l } from "#lib/core/i18n";
 import { Lock, Pencil, User, UserGroup } from "@orbis/icons";
-import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
-import { createUserQuery } from "$lib/features/settings/queries";
+import PersonDetailsSheet from "#lib/shared/components/person-details-sheet.svelte";
+import { createUserQuery } from "#lib/features/settings/queries";
 import {
   createMutation,
   createQuery,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import CopyableInput from "$lib/shared/components/copyable-input.svelte";
-import RoleSelect from "$lib/shared/components/role-select.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import CopyableInput from "#lib/shared/components/copyable-input.svelte";
+import RoleSelect from "#lib/shared/components/role-select.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 import ManageUserGroupsSheet from "./components/manage-user-groups-sheet.svelte";
 import { userAvatarDrafts } from "./user-avatar-draft.svelte";
 import { invalidateUserQueries, isUserActive } from "./user-detail";

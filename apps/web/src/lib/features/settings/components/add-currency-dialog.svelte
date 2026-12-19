@@ -8,11 +8,11 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api } from "#lib/api";
 import { toast } from "@orbis/ui";
 import { uniqueCurrencies } from "@orbis/location/currencies";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import { Button } from "@orbis/ui/button";
 import { FormField } from "@orbis/ui";
 import { Input } from "@orbis/ui/input";
@@ -47,9 +47,9 @@ import {
   Sparkles,
 } from "@orbis/icons";
 import { currencyInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 interface Props {
   open: boolean;

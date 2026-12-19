@@ -1,5 +1,5 @@
 <script lang="ts">
-import { FinancialOverviewReport } from "$lib/features/finance/components/reports";
+import { FinancialOverviewReport } from "#lib/features/finance/components/reports";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

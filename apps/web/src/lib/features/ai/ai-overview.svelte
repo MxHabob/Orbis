@@ -5,10 +5,10 @@
 -->
 <script lang="ts">
 import { onDestroy } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { formatNumber } from "$lib/core/i18n";
-import { api, queryKeys } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { formatNumber } from "#lib/core/i18n";
+import { api, queryKeys } from "#lib/api";
 import { createQuery } from "@tanstack/svelte-query";
 import {
   createAiStoredSessionsQuery,
@@ -16,7 +16,7 @@ import {
   createAutopilotTasksQuery,
   createIntegrationsQuery,
 } from "./queries";
-import { createOrgSettingsQuery } from "$lib/features/settings/queries";
+import { createOrgSettingsQuery } from "#lib/features/settings/queries";
 import {
   Avatar,
   AvatarController,
@@ -38,7 +38,7 @@ import {
   CardTitle,
 } from "@orbis/ui/card";
 import { Skeleton } from "@orbis/ui/skeleton";
-import AiPerformanceTrendCard from "$lib/features/ai/components/overview/ai-performance-trend-card.svelte";
+import AiPerformanceTrendCard from "#lib/features/ai/components/overview/ai-performance-trend-card.svelte";
 
 let { orgId }: { orgId: string } = $props();
 

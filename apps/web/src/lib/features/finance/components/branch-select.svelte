@@ -4,10 +4,10 @@
 -->
 <script lang="ts">
 import { onMount } from "svelte";
-import { api, type OrgUnitDto } from "$lib/api";
-import { l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import { api, type OrgUnitDto } from "#lib/api";
+import { l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 
 interface Props {
   value?: string | null;

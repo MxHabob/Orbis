@@ -5,20 +5,20 @@
   filling the screen cleanly with zero horizontal bloat.
 -->
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
-import { api, extractErrorMessage, type AcademicPeriodDto } from "$lib/api";
-import { formatDecimal, formatNumber, formatPercent } from "$lib/core/i18n";
-import { loadClassGradeSheet } from "$lib/features/exams/section-grade-sheet";
-import { scoreToGradeLetter } from "$lib/features/exams/grade-helpers";
-import { createStudentQuery } from "$lib/features/students/queries";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import { academicContext, authStore } from "$lib/stores";
-import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
+import { api, extractErrorMessage, type AcademicPeriodDto } from "#lib/api";
+import { formatDecimal, formatNumber, formatPercent } from "#lib/core/i18n";
+import { loadClassGradeSheet } from "#lib/features/exams/section-grade-sheet";
+import { scoreToGradeLetter } from "#lib/features/exams/grade-helpers";
+import { createStudentQuery } from "#lib/features/students/queries";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import PdfReportViewer from "#lib/shared/components/pdf-report-viewer.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import { academicContext, authStore } from "#lib/stores";
+import { usePersistedPreference } from "#lib/core/preferences/persisted-state.svelte";
 import { AcademicCap, DocumentCheck, InfoCircle, Printer } from "@orbis/icons";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { LoadingIndicator } from "@orbis/ui";

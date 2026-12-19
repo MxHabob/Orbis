@@ -1,8 +1,8 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import type { AccountDto } from "$lib/api";
-import { authStore } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import type { AccountDto } from "#lib/api";
+import { authStore } from "#lib/stores";
 import { createAccountsQuery } from "../queries";
 import { LoadingIndicator } from "@orbis/ui";
 import { Input } from "@orbis/ui/input";

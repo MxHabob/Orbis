@@ -5,7 +5,7 @@
 
 import { beforeNavigate, goto } from "$app/navigation";
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount, onDestroy } from "svelte";
 import { confirmStore } from "./confirm.svelte";
 import { tabsStore } from "./tabs.svelte";

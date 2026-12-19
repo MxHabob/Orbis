@@ -2,11 +2,11 @@
  * Dashboard domain queries — stats overview.
  */
 import { createQuery } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
-import { academicContext } from "$lib/stores/academic-context.svelte";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
+import { api, queryKeys } from "#lib/api";
+import { academicContext } from "#lib/stores/academic-context.svelte";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
 
-import type { DashboardAccessDto, DashboardCountsDto } from "$lib/api/types";
+import type { DashboardAccessDto, DashboardCountsDto } from "#lib/api/types";
 import { dashboardBranch } from "./branch-selection";
 export { dashboardBranch };
 

@@ -1,16 +1,16 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { api, extractErrorMessage } from "$lib/api";
-import { formatDateKey } from "$lib/core/i18n/format";
-import { formatDecimal } from "$lib/core/i18n";
+import { api, extractErrorMessage } from "#lib/api";
+import { formatDateKey } from "#lib/core/i18n/format";
+import { formatDecimal } from "#lib/core/i18n";
 import type { EnrollmentDto, FeeTemplateDto } from "@orbis/sdk";
-import * as m from "$lib/paraglide/messages";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import * as m from "#lib/paraglide/messages";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { feeAssignmentInputSchema } from "@orbis/schemas";
 import { FormField, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import { calculateTaxPreview } from "../tax-preview";
 
 let {

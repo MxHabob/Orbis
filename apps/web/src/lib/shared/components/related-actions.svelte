@@ -4,7 +4,7 @@ Windows 11 Fluent-style Related Actions / Support component using Accordion.
 Renders clean collapsible cards with primary hyperlink sub-links and bottom footer actions.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Accordion,
   AccordionItem,
@@ -12,7 +12,7 @@ import {
   AccordionContent,
 } from "@orbis/ui/accordion";
 import { GlobeAlt, QuestionMarkCircle } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 export interface SubLink {
   id?: string;

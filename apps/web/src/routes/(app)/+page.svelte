@@ -8,12 +8,12 @@
 -->
 <script lang="ts">
 import { goto } from "$app/navigation";
-import { authStore } from "$lib/stores";
+import { authStore } from "#lib/stores";
 import { onMount } from "svelte";
-import { resolveStartupPhase, type StartupState } from "$lib/core/startup";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
-import StatusStage from "$lib/shared/components/status-stage.svelte";
+import { resolveStartupPhase, type StartupState } from "#lib/core/startup";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import StatusStage from "#lib/shared/components/status-stage.svelte";
 
 let startupState: StartupState | null = $state(null);
 let statusText = $state<string>(

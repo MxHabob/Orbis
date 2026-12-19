@@ -17,7 +17,7 @@ import {
   type RegisterEmployeeRequest,
   type UpdateEmployeeRequest,
   type ProvisionEmployeeAccountRequest,
-} from "$lib/api";
+} from "#lib/api";
 
 const EMPLOYEE_SELECTOR_PAGE_SIZE = 100;
 

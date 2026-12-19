@@ -1,4 +1,4 @@
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import { localeState } from "./locale-state.svelte";
 
 /**

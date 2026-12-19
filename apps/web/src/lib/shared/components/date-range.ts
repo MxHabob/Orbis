@@ -1,4 +1,4 @@
-import { formatDateKey } from "$lib/core/i18n/date-key";
+import { formatDateKey } from "#lib/core/i18n/date-key";
 
 export type DateRangePreset =
   | "today"

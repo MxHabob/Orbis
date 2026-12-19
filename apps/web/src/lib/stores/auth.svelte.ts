@@ -1,25 +1,25 @@
 // ── Auth Store ───────────────────────────────────────────────────────
 // Svelte 5 Runes-based authentication state.
 
-import { api } from "$lib/api/client";
+import { api } from "#lib/api/client";
 import type {
   UserDto,
   EffectiveContextDto,
   LoginResponse,
   SessionMetadataDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 import {
   extractErrorMessage,
   getConnectionScope,
   setRemoteSessionToken,
-} from "$lib/api";
-import { ApiRequestError } from "$lib/api/unified-client";
+} from "#lib/api";
+import { ApiRequestError } from "#lib/api/unified-client";
 import { effectiveContext } from "./effective-context.svelte";
 import { systemStore } from "./system.svelte";
 import { workflowInbox } from "./workflow-inbox.svelte";
 import { sessionManager } from "./session-manager.svelte";
-import { sessionLifecycle } from "$lib/core/session/session-lifecycle";
-import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import { sessionLifecycle } from "#lib/core/session/session-lifecycle";
+import { preferencesService } from "#lib/core/preferences/preferences.svelte";
 import { academicContext } from "./academic-context.svelte";
 import { orgContext } from "./org-context.svelte";
 import { tabsStore } from "./tabs.svelte";

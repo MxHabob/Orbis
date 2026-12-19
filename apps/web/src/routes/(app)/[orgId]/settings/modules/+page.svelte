@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { ModuleEntitlementsManager } from "$lib/features/settings";
+import * as m from "#lib/paraglide/messages";
+import { ModuleEntitlementsManager } from "#lib/features/settings";
 </script>
 
 <svelte:head>

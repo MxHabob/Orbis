@@ -1,10 +1,10 @@
 <script lang="ts">
-import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
+import { formatCurrency, formatDate, isAr } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
 import { createAccountStatementQuery } from "./queries";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { untrack } from "svelte";
 
 let {

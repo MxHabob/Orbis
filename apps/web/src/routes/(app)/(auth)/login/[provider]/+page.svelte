@@ -1,7 +1,7 @@
 <script lang="ts">
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { ProviderAuth } from "$lib/features/auth";
+import * as m from "#lib/paraglide/messages";
+import { ProviderAuth } from "#lib/features/auth";
 
 const provider = $derived(page.params.provider?.toLowerCase() || "google");
 const providerName = $derived(

@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { untrack, type Snippet } from "svelte";
 import {
   DEFAULT_TEMPLATE_FONT,

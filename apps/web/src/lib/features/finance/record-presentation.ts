@@ -1,5 +1,5 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 export function financeRecordColumn(): OrbisColumnDef {
   return {

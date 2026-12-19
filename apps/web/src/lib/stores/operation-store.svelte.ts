@@ -4,16 +4,16 @@ import type {
   BulkRegisterJobDto,
   BulkRegisterEmployeeJobDto,
   BulkTransferStudentCommandResultDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 import type {
   BulkCommitResult,
   BulkProfileId,
   ChunkProgress,
-} from "$lib/features/bulk-entry/types";
-import { api, queryClient, queryKeys } from "$lib/api";
-import { realtimeSync } from "$lib/api/realtime-sync";
-import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/features/bulk-entry/types";
+import { api, queryClient, queryKeys } from "#lib/api";
+import { realtimeSync } from "#lib/api/realtime-sync";
+import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
+import * as m from "#lib/paraglide/messages";
 import { authStore } from "./auth.svelte";
 import { orgContext } from "./org-context.svelte";
 

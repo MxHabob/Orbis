@@ -4,10 +4,10 @@ Displays a prominent banner when viewing an archived (read-only) year.
 Place at the top of the main content area.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Lock } from "@orbis/icons";
 
-import { academicContext } from "$lib/stores";
+import { academicContext } from "#lib/stores";
 </script>
 
 {#if academicContext.isReadOnly}

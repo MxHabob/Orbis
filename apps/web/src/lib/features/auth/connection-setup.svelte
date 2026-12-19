@@ -6,15 +6,15 @@
 import { LoadingIndicator } from "@orbis/ui";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
-import { api } from "$lib/api/client";
-import { localizeHref, getLocale } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
+import type { ResolvedPathname } from "$app/types";
+import { api } from "#lib/api/client";
+import { localizeHref, getLocale } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
-import type { RemoteHealthResult } from "$lib/api/types";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
+import type { RemoteHealthResult } from "#lib/api/types";
 import {
   ArrowLeft,
   ArrowRight,
@@ -27,11 +27,11 @@ import {
   InfoCircle,
 } from "@orbis/icons";
 import { z } from "zod";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { onMount } from "svelte";
-import { configureApiClient, isDesktopApp } from "$lib/api";
-import { queryClient } from "$lib/api/query-client";
-import { authStore } from "$lib/stores";
+import { configureApiClient, isDesktopApp } from "#lib/api";
+import { queryClient } from "#lib/api/query-client";
+import { authStore } from "#lib/stores";
 
 const isRTL = $derived(getLocale().startsWith("ar"));
 
@@ -131,10 +131,9 @@ async function browseDatabasePath() {
 
 async function continueToOrganization() {
   const hasOrg = await api.systemHasOrganization();
-  await goto(
-    resolve(localizeHref(hasOrg ? "/login" : "/onboarding") as Pathname),
-    { replaceState: true },
-  );
+  await goto(localizeHref(hasOrg ? "/login" : "/onboarding"), {
+    replaceState: true,
+  });
 }
 
 let isCheckingHealth = $state(false);

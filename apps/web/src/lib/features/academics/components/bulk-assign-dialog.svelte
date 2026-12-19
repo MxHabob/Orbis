@@ -4,9 +4,9 @@
   Allows batch changes to teachers, scheme, weekly hours, and active status.
 -->
 <script lang="ts">
-import { l } from "$lib/core/i18n";
-import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
-import * as m from "$lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import AssessmentSchemeSelect from "#lib/features/academics/components/assessment-scheme-select.svelte";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import {
   Dialog,

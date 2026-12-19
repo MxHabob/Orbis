@@ -1,8 +1,8 @@
 <script lang="ts">
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatNumber } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatNumber } from "#lib/core/i18n";
 import {
   AcademicCap,
   ArchiveBox,
@@ -22,7 +22,7 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { toast } from "@orbis/ui";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
@@ -36,9 +36,9 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@orbis/ui/tabs";
-import DiscussionForm from "$lib/features/learning/components/discussion-form.svelte";
-import LessonCreateSheet from "$lib/features/learning/components/lesson-create-sheet.svelte";
-import ModuleForm from "$lib/features/learning/components/module-form.svelte";
+import DiscussionForm from "#lib/features/learning/components/discussion-form.svelte";
+import LessonCreateSheet from "#lib/features/learning/components/lesson-create-sheet.svelte";
+import ModuleForm from "#lib/features/learning/components/module-form.svelte";
 import {
   createLearningAssignmentsQuery,
   createLearningCourseAnalyticsQuery,
@@ -49,9 +49,9 @@ import {
   createLearningQuestionsQuery,
   createLearningQuizzesQuery,
   localizedTitle,
-} from "$lib/features/learning/queries";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { confirmStore, effectiveContext } from "$lib/stores";
+} from "#lib/features/learning/queries";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import { confirmStore, effectiveContext } from "#lib/stores";
 
 const orgId = $derived(page.params.orgId || "");
 const courseId = $derived(page.params.courseId || "");

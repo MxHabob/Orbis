@@ -4,9 +4,9 @@
 -->
 <script lang="ts">
 import type { LanguagePackManifest } from "@orbis/i18n";
-import { languagePackStore } from "$lib/core/i18n/packs.svelte";
-import * as m from "$lib/paraglide/messages";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import { languagePackStore } from "#lib/core/i18n/packs.svelte";
+import * as m from "#lib/paraglide/messages";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 
 let {
   value = $bindable("ar"),

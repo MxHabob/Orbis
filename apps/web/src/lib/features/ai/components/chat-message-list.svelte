@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { marked } from "marked";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
@@ -15,7 +15,7 @@ import {
   type GridRow,
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
-import { resolveDocumentUrl } from "$lib/features/documents/queries";
+import { resolveDocumentUrl } from "#lib/features/documents/queries";
 import AiLoadingSkeleton from "./ai-loading-skeleton.svelte";
 import {
   Check,
@@ -36,7 +36,7 @@ import {
 import type {
   AiChatMessage,
   ActionWithStatus,
-} from "$lib/features/ai/session-store";
+} from "#lib/features/ai/session-store";
 import { fade } from "svelte/transition";
 
 // Configure marked with GFM & breaks

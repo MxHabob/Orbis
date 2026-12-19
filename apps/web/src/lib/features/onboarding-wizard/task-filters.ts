@@ -1,4 +1,4 @@
-import type { SetupTaskDto } from "$lib/api/types";
+import type { SetupTaskDto } from "#lib/api/types";
 
 export type SetupTaskFilter =
   | "all"

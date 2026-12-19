@@ -2,7 +2,7 @@
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { formatDate, getWeekdayOptions } from "$lib/core/i18n";
+import { formatDate, getWeekdayOptions } from "#lib/core/i18n";
 import {
   api,
   extractErrorMessage,
@@ -14,9 +14,9 @@ import {
   type TeacherConstraintDto,
   type TimetableProblem,
   type TimetableSolveStatusDto,
-} from "$lib/api";
+} from "#lib/api";
 import SolverRulesPanel from "./solver-rules-panel.svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import {
   createPeriodsQuery,
@@ -75,12 +75,12 @@ import {
   UserPlus,
   XMark,
 } from "@orbis/icons";
-import { confirmStore } from "$lib/stores/confirm.svelte";
-import { academicContext } from "$lib/stores";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import { confirmStore } from "#lib/stores/confirm.svelte";
+import { academicContext } from "#lib/stores";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import AssignmentsWorkspace from "../assignments-workspace.svelte";
 import SectionSubjectSheet from "./section-subject-sheet.svelte";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
 import { getTeacherDisplayName } from "./teacher-select.svelte";
 import SolverGeneratorSheet from "./solver-generator-sheet.svelte";
 import StudioOverviewGrid from "./studio-overview-grid.svelte";

@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui";
 import {
   Card,
@@ -15,8 +15,8 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { ChartContainer, DonutChart, type DonutSlice } from "@orbis/ui/chart";
-import { formatNumber } from "$lib/core/i18n";
-import { createAcademicIntelligenceQuery } from "$lib/features/academics/queries";
+import { formatNumber } from "#lib/core/i18n";
+import { createAcademicIntelligenceQuery } from "#lib/features/academics/queries";
 import DragIndicator from "../components/drag-indicator.svelte";
 
 let {

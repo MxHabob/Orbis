@@ -8,7 +8,7 @@ import type {
   SolverPreferencesDto,
   TeacherConstraintDto,
   TimetableProblem,
-} from "$lib/api";
+} from "#lib/api";
 import * as Sheet from "@orbis/ui/sheet";
 import SolverGeneratorForm from "./solver-generator-form.svelte";
 import type {

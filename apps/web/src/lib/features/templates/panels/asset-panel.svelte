@@ -1,7 +1,7 @@
 <script lang="ts">
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
-import * as m from "$lib/paraglide/messages";
-import { confirmStore } from "$lib/stores";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import * as m from "#lib/paraglide/messages";
+import { confirmStore } from "#lib/stores";
 import { LoadingIndicator, toast } from "@orbis/ui";
 /**
  * AssetPanel — Image/logo/stamp library.
@@ -13,7 +13,7 @@ import {
   useDeleteDocument,
   useDocuments,
   useUploadFile,
-} from "$lib/features/documents/queries";
+} from "#lib/features/documents/queries";
 import { ArrowUpTray, Photo, Plus, Search, Trash } from "@orbis/icons";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";

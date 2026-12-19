@@ -6,7 +6,7 @@ import {
   type StudentFeeDto,
   type StudentDetailDto,
   type DiscountTemplateDto,
-} from "$lib/api";
+} from "#lib/api";
 
 export class FinancialInfoState {
   orgId: string;

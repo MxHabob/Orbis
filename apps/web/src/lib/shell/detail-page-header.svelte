@@ -6,8 +6,8 @@ Provides a back button, title slot, and actions slot in a consistent layout.
 <script lang="ts">
 import { Button } from "@orbis/ui/button";
 import { ArrowLeft, ArrowRight, Printer } from "@orbis/icons";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import type { Snippet } from "svelte";
 
@@ -27,7 +27,7 @@ let {
   printIds?: string[];
 } = $props();
 
-import { openPrintDialog } from "$lib/stores/print.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 
 function handleBack(e: MouseEvent) {
   if (backHref) {

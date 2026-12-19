@@ -13,7 +13,7 @@ import {
   type CreateGroupRequest,
   type UpdateGroupRequest,
   type BulkAssignGroupRequest,
-} from "$lib/api";
+} from "#lib/api";
 
 /** List all user groups for an organization. */
 export function createGroupsQuery(orgId: () => string) {

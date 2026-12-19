@@ -14,8 +14,8 @@
  * - Always use formatDate(), formatCurrency(), formatNumber(), formatPercent()
  */
 
-import { getLocale } from "$lib/paraglide/runtime";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { getLocale } from "#lib/paraglide/runtime";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { formatDateKey as createDateKey } from "./date-key";
 
 // ── Internal helpers ─────────────────────────────────────────────

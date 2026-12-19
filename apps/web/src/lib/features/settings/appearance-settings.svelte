@@ -5,11 +5,11 @@ import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
-import { languagePackStore } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { appearanceStore } from "$lib/stores/appearance.svelte";
-import { THEME_PACKS, themeStore } from "$lib/stores/theme.svelte";
+import { languagePackStore } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { appearanceStore } from "#lib/stores/appearance.svelte";
+import { THEME_PACKS, themeStore } from "#lib/stores/theme.svelte";
 
 type Choice = {
   value: string;

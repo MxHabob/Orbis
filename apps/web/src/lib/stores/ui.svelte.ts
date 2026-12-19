@@ -3,12 +3,12 @@
 // `focusMode`, dialogs) and delegates all persisted preferences to `preferencesService`.
 
 import { page } from "$app/state";
-import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import { preferencesService } from "#lib/core/preferences/preferences.svelte";
 import {
   PREFERENCE_DEFINITIONS,
   type PreferenceKey,
   type PreferenceValueMap,
-} from "$lib/core/preferences/schema";
+} from "#lib/core/preferences/schema";
 
 export interface UiPreferenceScope {
   userId: string;

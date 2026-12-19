@@ -3,8 +3,8 @@
 Welcome empty state for a new Ask Orbis conversation with quick prompt suggestions.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Avatar, type AvatarController } from "@orbis/avatar-engine";
 import { ArrowLeft, ArrowRight } from "@orbis/icons";
 

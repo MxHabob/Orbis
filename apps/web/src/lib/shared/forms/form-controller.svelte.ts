@@ -1,4 +1,4 @@
-import { OrbisError } from "$lib/api";
+import { OrbisError } from "#lib/api";
 import { createForm } from "@tanstack/svelte-form";
 import { z } from "zod";
 

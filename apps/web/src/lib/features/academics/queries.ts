@@ -24,8 +24,8 @@ import {
   type AttendanceDto,
   type GradeDto,
   type ReportDefinitionDto,
-} from "$lib/api";
-import { academicContext } from "$lib/stores";
+} from "#lib/api";
+import { academicContext } from "#lib/stores";
 
 /** Invalidate all cached academic calendar (years & periods) queries. */
 export async function invalidateCalendarQueries(queryClient: QueryClient) {

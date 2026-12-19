@@ -1,5 +1,5 @@
 <script lang="ts">
-import { formatDate } from "$lib/core/i18n";
+import { formatDate } from "#lib/core/i18n";
 import { LoadingIndicator } from "@orbis/ui";
 import {
   Sheet,
@@ -22,9 +22,9 @@ import {
   InfoCircle,
   Sparkles,
 } from "@orbis/icons";
-import { api, extractErrorMessage } from "$lib/api";
+import { api, extractErrorMessage } from "#lib/api";
 import { toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 interface Props {
   open: boolean;

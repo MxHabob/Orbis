@@ -1,6 +1,6 @@
 <script lang="ts">
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
-import * as m from "$lib/paraglide/messages";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Sheet, SheetContent, SheetFooter } from "@orbis/ui/sheet";
 import {
@@ -13,8 +13,8 @@ import {
   Sparkles,
   Refresh,
 } from "@orbis/icons";
-import type { DocumentDto } from "$lib/api";
-import { formatDate as formatOrgDate } from "$lib/core/i18n";
+import type { DocumentDto } from "#lib/api";
+import { formatDate as formatOrgDate } from "#lib/core/i18n";
 
 let {
   open = $bindable(false),

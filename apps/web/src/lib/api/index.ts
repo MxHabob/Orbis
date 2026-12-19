@@ -6,7 +6,7 @@
  *   - RemoteClient (HTTP fetch) when running in a browser or web preview
  *
  * Usage:
- *   import { getApiClient } from '$lib/api';
+ *   import { getApiClient } from '#lib/api';
  *   const api = getApiClient();
  *   const org = await api.getCurrentOrg();
  */

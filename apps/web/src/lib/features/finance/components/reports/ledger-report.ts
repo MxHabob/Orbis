@@ -1,4 +1,4 @@
-import type { AccountDto, CurrencyDto } from "$lib/api";
+import type { AccountDto, CurrencyDto } from "#lib/api";
 
 type LedgerAccount = Pick<AccountDto, "account_type" | "balances">;
 

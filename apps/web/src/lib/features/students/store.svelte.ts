@@ -2,8 +2,8 @@
 // Svelte 5 Runes-based students filters and UI state.
 // No server data is stored directly in $state.
 
-import type { StudentDetailDto, EnrollmentDto } from "$lib/api/types";
-import { matchStudent } from "$lib/shared/utils/search";
+import type { StudentDetailDto, EnrollmentDto } from "#lib/api/types";
+import { matchStudent } from "#lib/shared/utils/search";
 
 class StudentsStore {
   selectedId = $state<string | null>(null);

@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createQuery } from "@tanstack/svelte-query";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { CheckCircle, Info, InfoCircle, Sparkles } from "@orbis/icons";
 import WorkspaceCard from "./workspace-card.svelte";

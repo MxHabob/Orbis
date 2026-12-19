@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount, type Snippet } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@orbis/ui/sheet";
 import { XMark } from "@orbis/icons";

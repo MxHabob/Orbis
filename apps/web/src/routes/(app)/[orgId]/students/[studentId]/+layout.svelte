@@ -6,29 +6,29 @@ Uses shared DetailPageHeader, SecondaryMenu, and MainViewport.
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
+import { api, extractErrorMessage, queryKeys } from "#lib/api";
 import {
   createClassesQuery,
   createPeriodsQuery,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 import {
   createEnrollmentsQuery,
   createStudentQuery,
-} from "$lib/features/students/queries";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { l } from "$lib/core/i18n";
-import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
+} from "#lib/features/students/queries";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { l } from "#lib/core/i18n";
+import PdfReportViewer from "#lib/shared/components/pdf-report-viewer.svelte";
 import RelatedActions, {
   type ActionGroup,
   type FooterAction,
-} from "$lib/shared/components/related-actions.svelte";
-import DetailPageHeader from "$lib/shell/detail-page-header.svelte";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
+} from "#lib/shared/components/related-actions.svelte";
+import DetailPageHeader from "#lib/shell/detail-page-header.svelte";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
 
-import AvatarUpload from "$lib/shared/components/avatar-upload.svelte";
-import { academicContext, confirmStore } from "$lib/stores";
+import AvatarUpload from "#lib/shared/components/avatar-upload.svelte";
+import { academicContext, confirmStore } from "#lib/stores";
 import {
   AcademicCap,
   ArrowsRightLeft,
@@ -48,7 +48,7 @@ import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Label } from "@orbis/ui/label";
-import SectionSelect from "$lib/features/academics/components/section-select.svelte";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
 import {
   Dialog,
   DialogContent,
@@ -61,9 +61,9 @@ import { Skeleton } from "@orbis/ui/skeleton";
 import { useQueryClient } from "@tanstack/svelte-query";
 import type { Snippet } from "svelte";
 
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
-import CallGuardianDialog from "$lib/features/students/components/call-guardian-dialog.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import PersonDetailsSheet from "#lib/shared/components/person-details-sheet.svelte";
+import CallGuardianDialog from "#lib/features/students/components/call-guardian-dialog.svelte";
 
 let personSheetOpen = $state(false);
 let callGuardianOpen = $state(false);
@@ -103,8 +103,7 @@ function handleAskOrbis() {
   );
   goto(newUrl.pathname + newUrl.search, {
     replaceState: true,
-    keepFocus: true,
-    noScroll: true,
+    reset: false,
   });
 }
 

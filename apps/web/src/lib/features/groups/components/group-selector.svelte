@@ -5,11 +5,11 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Badge } from "@orbis/ui/badge";
 import { Input } from "@orbis/ui/input";
 import { ArrowPath, CheckCircle, Search, UserGroup, XMark } from "@orbis/icons";
-import { formatNumber } from "$lib/core/i18n";
+import { formatNumber } from "#lib/core/i18n";
 import { createGroupsQuery } from "../queries";
 
 interface Props {

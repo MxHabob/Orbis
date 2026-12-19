@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { XMark } from "@orbis/icons";
 import { onMount } from "svelte";
 

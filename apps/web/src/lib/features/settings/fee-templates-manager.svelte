@@ -4,19 +4,19 @@ Lists all fee templates with OrbisGrid, allowing CRUD through FeeTemplateSheet.
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { api, queryKeys } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, queryKeys } from "#lib/api";
 import { useQueryClient } from "@tanstack/svelte-query";
-import { createFeeTemplatesQuery } from "$lib/features/finance/queries";
-import { confirmStore, effectiveContext } from "$lib/stores";
+import { createFeeTemplatesQuery } from "#lib/features/finance/queries";
+import { confirmStore, effectiveContext } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Plus, Refresh, Search } from "@orbis/icons";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatCurrency, formatDate, l } from "$lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatCurrency, formatDate, l } from "#lib/core/i18n";
 import { toast } from "@orbis/ui";
-import BulkFeeDialog from "$lib/features/finance/components/bulk-fee-dialog.svelte";
-import FeeTemplateSheet from "$lib/features/finance/components/fee-template-sheet.svelte";
+import BulkFeeDialog from "#lib/features/finance/components/bulk-fee-dialog.svelte";
+import FeeTemplateSheet from "#lib/features/finance/components/fee-template-sheet.svelte";
 import {
   OrbisGrid,
   type OrbisColumnDef,
@@ -24,7 +24,7 @@ import {
   type ActionItem,
 } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { feeTemplateFilterFields } from "$lib/core/filter-configs";
+import { feeTemplateFilterFields } from "#lib/core/filter-configs";
 
 let { orgId }: { orgId: string } = $props();
 

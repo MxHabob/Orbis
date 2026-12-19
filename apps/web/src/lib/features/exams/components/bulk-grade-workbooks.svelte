@@ -1,7 +1,7 @@
 <script lang="ts">
 import { ArrowUpTray, Download, Printer, Refresh, Search } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
-import type { AcademicPeriodDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import type { AcademicPeriodDto } from "#lib/api";
 import { LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -9,7 +9,7 @@ import { Input } from "@orbis/ui/input";
 import { Popover, PopoverContent } from "@orbis/ui/popover";
 import SplitActionMenu, {
   type SplitActionMenuItem,
-} from "$lib/shared/components/split-action-menu.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
 import type { GradeWorkbookPlan } from "../grade-workbook";
 import { createBulkWorkbookState } from "../bulk-grade-workbooks.svelte.ts";
 

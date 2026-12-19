@@ -4,8 +4,8 @@
   and automated evaluation badge.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { onDestroy } from "svelte";
 import { quadOut } from "svelte/easing";
 import { fly } from "svelte/transition";
@@ -15,7 +15,7 @@ import {
   type AvatarHat,
   pickNextAvatarHat,
 } from "@orbis/avatar-engine";
-import type { StudentInsight } from "$lib/features/students/student-details-state.svelte";
+import type { StudentInsight } from "#lib/features/students/student-details-state.svelte";
 
 let {
   insights,

@@ -19,7 +19,6 @@
     "./timezones": "./src/timezones.ts"
   },
   "devDependencies": {
-    "next": "16.1.5",
     "typescript": "catalog:"
   }
 }

@@ -1,8 +1,8 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import { api, type BulkRegisterEmployeeCommandItem } from "$lib/api";
-import { operationStore } from "$lib/stores";
-import { splitPersonName } from "$lib/shared/utils/person-name";
-import * as m from "$lib/paraglide/messages";
+import { api, type BulkRegisterEmployeeCommandItem } from "#lib/api";
+import { operationStore } from "#lib/stores";
+import { splitPersonName } from "#lib/shared/utils/person-name";
+import * as m from "#lib/paraglide/messages";
 import {
   findDuplicateIndex,
   type BulkValidationContext,

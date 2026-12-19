@@ -7,10 +7,10 @@ interactive tool inspections, and consequential action approvals.
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { api, isDesktopApp } from "$lib/api";
-import { invokeDesktopCommand } from "$lib/api/desktop-command-performance";
-import type { AiCustomReportRequest } from "$lib/api/types";
-import { formatAiErrorMessage } from "$lib/features/ai/error-formatter";
+import { api, isDesktopApp } from "#lib/api";
+import { invokeDesktopCommand } from "#lib/api/desktop-command-performance";
+import type { AiCustomReportRequest } from "#lib/api/types";
+import { formatAiErrorMessage } from "#lib/features/ai/error-formatter";
 import {
   type ActionWithStatus,
   type AiChatMessage,
@@ -21,17 +21,17 @@ import {
   parseAiUiData,
   saveFileContext,
   saveFileSession,
-} from "$lib/features/ai/session-store";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import Resizer from "$lib/shell/resizer.svelte";
-import { academicContext, aiContext, authStore, uiStore } from "$lib/stores";
+} from "#lib/features/ai/session-store";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import Resizer from "#lib/shell/resizer.svelte";
+import { academicContext, aiContext, authStore, uiStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
-import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
+import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
 import {
   applyTemplateAiDesign,
   getTemplateAiEditorContext,
-} from "$lib/features/templates/template-ai-bridge";
+} from "#lib/features/templates/template-ai-bridge";
 import { onMount, tick } from "svelte";
 import { useQueryClient } from "@tanstack/svelte-query";
 import AgentCockpit from "../components/agent-cockpit.svelte";
@@ -203,8 +203,7 @@ function handleClose() {
     newUrl.searchParams.delete("ask_orbis");
     goto(newUrl.pathname + newUrl.search, {
       replaceState: true,
-      keepFocus: true,
-      noScroll: true,
+      reset: false,
     });
   }
 }
@@ -263,7 +262,7 @@ async function executeChatStream(
   void saveFileSession(current);
 
   try {
-    const aiMessages: import("$lib/api/types").AiMessage[] = current.messages
+    const aiMessages: import("#lib/api/types").AiMessage[] = current.messages
       .filter(
         (msg) =>
           (msg.content.trim().length > 0 ||
@@ -468,7 +467,7 @@ async function handleEditUserMessage(msgId: string, newText: string) {
 
 async function submitMessage(
   queryText?: string,
-  attachments?: import("$lib/api/types").AiAttachment[],
+  attachments?: import("#lib/api/types").AiAttachment[],
 ) {
   const text = (queryText || inputValue).trim();
   if ((!text && (!attachments || attachments.length === 0)) || isThinking)
@@ -696,7 +695,7 @@ async function downloadActionReport(action: ActionWithStatus) {
       json: "application/json",
       html: "text/html;charset=utf-8",
     };
-    const { saveExportedFile } = await import("$lib/shared/utils/download");
+    const { saveExportedFile } = await import("#lib/shared/utils/download");
     await saveExportedFile({
       data: new Uint8Array(bytes),
       filename: `orbis-report-${action.reportJobId}.${format}`,

@@ -4,11 +4,11 @@
   or need temporary coverage without duplicating HR leave records.
 -->
 <script lang="ts">
-import { api, extractErrorMessage } from "$lib/api";
-import { l } from "$lib/core/i18n";
-import { Permissions } from "$lib/core/iam/permissions";
-import { effectiveContext } from "$lib/stores";
-import * as m from "$lib/paraglide/messages";
+import { api, extractErrorMessage } from "#lib/api";
+import { l } from "#lib/core/i18n";
+import { Permissions } from "#lib/core/iam/permissions";
+import { effectiveContext } from "#lib/stores";
+import * as m from "#lib/paraglide/messages";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";

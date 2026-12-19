@@ -1,5 +1,5 @@
-import type { SetupTaskDto } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
+import type { SetupTaskDto } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
 
 // ═══════════════════════════════════════════════════════════════
 // Onboarding Step Model

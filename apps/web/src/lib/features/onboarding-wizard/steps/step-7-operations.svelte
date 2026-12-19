@@ -1,10 +1,10 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api } from "#lib/api";
 import type {
   OrganizationSettingsDto,
   DocumentRequirementDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 import { toast } from "@orbis/ui";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -21,7 +21,7 @@ import { Check, Document, Plus, Trash } from "@orbis/icons";
 import OnboardingSection from "../onboarding-section.svelte";
 import OnboardingPresetBar from "../components/onboarding-preset-bar.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import {
   createOnboardingOperationsQueries,

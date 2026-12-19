@@ -1,4 +1,4 @@
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 /**
  * Formats AI and LLM provider errors into clear, natural, and conversational responses from the agent.

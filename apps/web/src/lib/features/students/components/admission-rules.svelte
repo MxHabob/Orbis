@@ -5,9 +5,9 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@orbis/ui/accordion";
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import type { AcademicPeriodDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import type { AcademicPeriodDto } from "#lib/api";
 import type { StudentFormState } from "../form-state.svelte";
 
 let {

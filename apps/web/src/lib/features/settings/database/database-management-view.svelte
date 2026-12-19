@@ -1,8 +1,8 @@
 <!-- @component Database management for connection, backup, restore, maintenance, and diagnostics. -->
 <script lang="ts">
 import { page } from "$app/state";
-import type { ConnectionMode } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
+import type { ConnectionMode } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
 import {
   ArrowDownTray,
   ArrowPath,
@@ -34,7 +34,7 @@ import {
   startDesktopCommandPerformance,
   stopDesktopCommandPerformance,
   type DesktopCommandPerformance,
-} from "$lib/api/desktop-command-performance";
+} from "#lib/api/desktop-command-performance";
 import CreateDatabaseDialog from "./create-database-dialog.svelte";
 import DatabaseManagementHeader from "./database-management-header.svelte";
 import DatabaseManagementMetrics from "./database-management-metrics.svelte";

@@ -8,8 +8,8 @@ import type {
   AcademicPeriodDto,
   ClassDto,
   SubjectDto,
-} from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import { ArrowRight, BookOpen, Calendar, Eye } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import PeriodSelect from "./period-select.svelte";

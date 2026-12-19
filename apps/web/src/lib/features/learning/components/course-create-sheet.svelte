@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { SectionSubjectDto, SubjectDto } from "$lib/api";
+import type { SectionSubjectDto, SubjectDto } from "#lib/api";
 import { Sheet, SheetContent } from "@orbis/ui/sheet";
 import CourseForm from "./course-form.svelte";
 

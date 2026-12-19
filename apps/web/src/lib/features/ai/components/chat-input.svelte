@@ -3,9 +3,9 @@
 Ask Orbis prompt composer with slash command menu and integrated AI provider/model selector.
 -->
 <script lang="ts">
-import type { AiAttachment } from "$lib/api/types";
-import { useUploadFile } from "$lib/features/documents/queries";
-import * as m from "$lib/paraglide/messages";
+import type { AiAttachment } from "#lib/api/types";
+import { useUploadFile } from "#lib/features/documents/queries";
+import * as m from "#lib/paraglide/messages";
 import { ArrowRight, Clip, Photo, Plus, XMark } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";

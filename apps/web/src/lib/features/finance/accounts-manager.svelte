@@ -1,12 +1,12 @@
 <script lang="ts">
-import { effectiveContext } from "$lib/stores";
+import { effectiveContext } from "#lib/stores";
 import CashierCashAccounts from "./components/cashier-cash-accounts.svelte";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { tick } from "svelte";
 import { useQueryClient } from "@tanstack/svelte-query";
-import { api, extractErrorMessage, queryKeys, type AccountDto } from "$lib/api";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { api, extractErrorMessage, queryKeys, type AccountDto } from "#lib/api";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Button } from "@orbis/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
@@ -16,7 +16,7 @@ import { Label } from "@orbis/ui/label";
 import { Badge } from "@orbis/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
 import { toast } from "@orbis/ui";
-import { confirmStore } from "$lib/stores";
+import { confirmStore } from "#lib/stores";
 import {
   Plus,
   BuildingLibrary,
@@ -28,8 +28,8 @@ import {
   ArrowRightTag,
   Trash,
 } from "@orbis/icons";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatCurrency, formatDate, isAr, l } from "$lib/core/i18n";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { formatCurrency, formatDate, isAr, l } from "#lib/core/i18n";
 import {
   OrbisGrid,
   type GridActionEvent,
@@ -43,7 +43,7 @@ import {
   canParentAccount,
   nextAccountCode,
 } from "./account-hierarchy";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
 import {
   Select,
@@ -51,13 +51,13 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import { accountFilterFields } from "$lib/core/filter-configs";
+import { accountFilterFields } from "#lib/core/filter-configs";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import {
   createAccountsQuery,
   createCurrenciesQuery,
-} from "$lib/features/finance/queries";
+} from "#lib/features/finance/queries";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -546,7 +546,7 @@ async function exportAccountsCsv() {
       row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
     )
     .join("\n");
-  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  const { saveExportedFile } = await import("#lib/shared/utils/download");
   await saveExportedFile({
     data: "\ufeff" + csv,
     filename: `chart-of-accounts-${orgId}.csv`,

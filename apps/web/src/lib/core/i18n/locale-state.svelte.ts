@@ -1,4 +1,4 @@
-import { locales } from "$lib/paraglide/runtime";
+import { locales } from "#lib/paraglide/runtime";
 import { languagePackStore } from "./packs.svelte";
 
 export type AppLocale = (typeof locales)[number];

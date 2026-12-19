@@ -6,9 +6,9 @@ Prevents unauthorized child components from mounting and firing API queries.
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { effectiveContext } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { effectiveContext } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Lock } from "@orbis/icons";
 import type { Snippet } from "svelte";

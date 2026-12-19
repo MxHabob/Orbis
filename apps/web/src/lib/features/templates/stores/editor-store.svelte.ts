@@ -1,6 +1,6 @@
 import { getPageDimensions } from "@docforge/core";
 import { FloppyDisk, Grid } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 // ═══════════════════════════════════════════════════════════════
 // Template Designer — Editor Store (Svelte 5 Runes)
 // Central reactive state for the template designer.

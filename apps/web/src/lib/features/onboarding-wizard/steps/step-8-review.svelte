@@ -1,7 +1,7 @@
 <script lang="ts">
 import { LoadingIndicator, toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { effectiveContext, systemStore } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { effectiveContext, systemStore } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Progress } from "@orbis/ui/progress";
@@ -14,8 +14,8 @@ import {
 } from "../onboarding-steps";
 import { navigateOnboardingRoute } from "../navigation";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
-import { l } from "$lib/core/i18n";
-import { extractErrorMessage, type SetupTaskDto } from "$lib/api";
+import { l } from "#lib/core/i18n";
+import { extractErrorMessage, type SetupTaskDto } from "#lib/api";
 
 let { orgId }: { orgId: string } = $props();
 

@@ -1,18 +1,18 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, queryKeys } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, queryKeys } from "#lib/api";
 import type {
   FeeTemplateDto,
   DiscountTemplateDto,
   AccountDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 import { toast } from "@orbis/ui";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import {
   Select,
   SelectTrigger,

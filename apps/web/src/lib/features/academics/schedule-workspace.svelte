@@ -12,8 +12,8 @@ import {
   queryKeys,
   type ScheduleLessonRequest,
   type OrgUnitDto,
-} from "$lib/api";
-import { getLocale } from "$lib/paraglide/runtime";
+} from "#lib/api";
+import { getLocale } from "#lib/paraglide/runtime";
 import { toast } from "@orbis/ui";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { TimetableGrid } from "@orbis/ui";
@@ -31,8 +31,8 @@ import {
   UserPlus,
   Users,
 } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import * as m from "#lib/paraglide/messages";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import LessonSubstitutionsSheet from "./components/lesson-substitutions-sheet.svelte";
 
 import {
@@ -41,14 +41,14 @@ import {
   LessonSheet,
   TimeSlotSheet,
   SolverDrawer,
-} from "$lib/features/academics";
-import ErrorState from "$lib/shared/components/error-state.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { l, getWeekdayOptions } from "$lib/core/i18n";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import { academicContext, effectiveContext } from "$lib/stores";
-import { Permissions } from "$lib/core/iam/permissions";
-import { openPrintDialog } from "$lib/stores/print.svelte";
+} from "#lib/features/academics";
+import ErrorState from "#lib/shared/components/error-state.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import { l, getWeekdayOptions } from "#lib/core/i18n";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
+import { academicContext, effectiveContext } from "#lib/stores";
+import { Permissions } from "#lib/core/iam/permissions";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 
 let { orgId }: { orgId: string } = $props();
 

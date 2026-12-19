@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * FlyoutPanel — Sliding panel overlay.
  * Slides from the side rail over the canvas.

@@ -1,16 +1,16 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
-import { localizeHref, getLocale } from "$lib/paraglide/runtime";
+import type { ResolvedPathname } from "$app/types";
+import { localizeHref, getLocale } from "#lib/paraglide/runtime";
 import {
   authStore,
   effectiveContext,
   notificationStore,
   workflowInbox,
-} from "$lib/stores";
+} from "#lib/stores";
 import { toast, LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
@@ -30,8 +30,8 @@ import {
   SoundHigh,
   UserPlus,
 } from "@orbis/icons";
-import type { NotificationDto } from "$lib/api/types";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
+import type { NotificationDto } from "#lib/api/types";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
 
 let { orgId = "" }: { orgId?: string } = $props();
 
@@ -165,7 +165,7 @@ async function navigateTo(
 ) {
   open = false;
   try {
-    await goto(resolve(href as Pathname));
+    await goto(href);
   } catch (error) {
     console.error("Failed to navigate from the popover:", error);
     toast.error(failureMessage);

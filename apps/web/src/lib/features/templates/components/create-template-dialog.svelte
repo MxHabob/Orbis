@@ -1,8 +1,8 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { FormField } from "@orbis/ui";
-import { api } from "$lib/api/client";
+import { api } from "#lib/api/client";
 import {
   Dialog,
   DialogContent,
@@ -17,9 +17,9 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { templateInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 interface Props {
   open: boolean;
@@ -39,7 +39,7 @@ let {
   onsubmit,
 }: Props = $props();
 
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 
 interface DataSourceOption {
   key: string;

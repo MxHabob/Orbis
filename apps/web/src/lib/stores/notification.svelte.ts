@@ -7,12 +7,12 @@
  */
 
 import { toast } from "@orbis/ui";
-import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
-import { api, extractErrorMessage } from "$lib/api";
-import { realtimeSync } from "$lib/api/realtime-sync";
-import { isDesktopApp } from "$lib/api/runtime";
-import type { NotificationDto } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
+import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
+import { api, extractErrorMessage } from "#lib/api";
+import { realtimeSync } from "#lib/api/realtime-sync";
+import { isDesktopApp } from "#lib/api/runtime";
+import type { NotificationDto } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
 
 type NotificationListFilter = {
   category?: string;

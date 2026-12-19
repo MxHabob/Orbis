@@ -3,15 +3,15 @@
   Student attendance statistics and history log.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type AttendanceDto,
-} from "$lib/api";
+} from "#lib/api";
 import { createQuery } from "@tanstack/svelte-query";
-import { academicContext } from "$lib/stores";
+import { academicContext } from "#lib/stores";
 import {
   Calendar,
   ClockRotateRight,
@@ -19,17 +19,17 @@ import {
   UserMinus,
 } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
-import StudentMetricCard from "$lib/features/students/components/student-metric-card.svelte";
-import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
+import StudentMetricCard from "#lib/features/students/components/student-metric-card.svelte";
+import StudentSectionState from "#lib/features/students/components/student-section-state.svelte";
 import {
   createStudentAttendanceQuery,
   createStudentQuery,
-} from "$lib/features/students/queries";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatNumber, formatPercent } from "$lib/core/i18n";
+} from "#lib/features/students/queries";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatNumber, formatPercent } from "#lib/core/i18n";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { attendanceFilterFields } from "$lib/core/filter-configs";
+import { attendanceFilterFields } from "#lib/core/filter-configs";
 
 let { orgId, studentId }: { orgId: string; studentId: string } = $props();
 

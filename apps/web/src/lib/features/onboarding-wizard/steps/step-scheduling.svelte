@@ -1,7 +1,7 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent } from "@orbis/ui/card";
 

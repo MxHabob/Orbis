@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import AcademicCalendarsManager from "$lib/features/settings/academic-calendars-manager.svelte";
+import AcademicCalendarsManager from "#lib/features/settings/academic-calendars-manager.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 </script>

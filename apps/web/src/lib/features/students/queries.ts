@@ -9,8 +9,8 @@ import {
   keepPreviousData,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   api,
   extractErrorMessage,
@@ -29,12 +29,12 @@ import {
   type AssignGuardianRequest,
   type RecordBehaviorRequest,
   type UploadDocumentRequest,
-} from "$lib/api";
+} from "#lib/api";
 import { studentsStore } from "./store.svelte";
-import { buildExportFilename, exportToExcel } from "$lib/shared/utils/export";
-import { formatDate } from "$lib/core/i18n";
+import { buildExportFilename, exportToExcel } from "#lib/shared/utils/export";
+import { formatDate } from "#lib/core/i18n";
 import { toast } from "@orbis/ui";
-import { academicContext } from "$lib/stores";
+import { academicContext } from "#lib/stores";
 
 /** Query and actions for the students directory screen. */
 export function createStudentDirectoryQuery(

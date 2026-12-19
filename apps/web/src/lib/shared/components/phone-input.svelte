@@ -5,17 +5,17 @@
   and supports full keyboard arrow navigation for country selection.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { isAr } from "$lib/core/i18n";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import * as m from "#lib/paraglide/messages";
+import { isAr } from "#lib/core/i18n";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import {
   formatLocalDigits,
   getMaxDigits,
   getPhoneCountries,
   parsePhoneValue,
   type PhoneCountryItem,
-} from "$lib/shared/utils/phone";
+} from "#lib/shared/utils/phone";
 import { Input } from "@orbis/ui/input";
 import { cn } from "@orbis/ui/utils";
 

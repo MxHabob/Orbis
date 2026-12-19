@@ -5,7 +5,7 @@ Pill-style category filter bar using official UI Button component.
 <script lang="ts">
 import type { CategoryDef } from "@orbis/app-store";
 import { Button } from "@orbis/ui/button";
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 
 let {
   categories,

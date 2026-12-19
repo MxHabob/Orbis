@@ -5,18 +5,18 @@ Renders appropriate input types: text, password, number, url, select, switch.
 -->
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import type { AppSetting } from "@orbis/app-store";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { FormField } from "@orbis/ui";
 import { Switch } from "@orbis/ui/switch";
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 import { untrack } from "svelte";
 import { toast } from "@orbis/ui";
 import { createAppSettingsSchema } from "@orbis/schemas";
 import { open } from "@tauri-apps/plugin-dialog";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import {
   Select,
   SelectContent,
@@ -26,7 +26,7 @@ import {
 import {
   ensureModelCatalog,
   getModelOptions,
-} from "$lib/features/ai/model-catalog.svelte";
+} from "#lib/features/ai/model-catalog.svelte";
 
 let {
   appId,

@@ -6,7 +6,7 @@ Product key activation dialog. Can be opened from:
 - License expired banner
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@orbis/ui/dialog";
-import { licenseStore } from "$lib/stores";
+import { licenseStore } from "#lib/stores";
 import LicenseActivationForm from "./license-activation-form.svelte";
 
 let { open = $bindable(false) }: { open: boolean } = $props();

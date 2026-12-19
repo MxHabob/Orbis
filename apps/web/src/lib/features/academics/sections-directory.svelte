@@ -1,15 +1,15 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   extractErrorMessage,
   type SectionDto,
   type SectionSummaryItemDto,
-} from "$lib/api";
+} from "#lib/api";
 import {
   createDeleteSectionMutation,
   createSectionsSummaryQuery,
 } from "./queries";
-import { academicContext } from "$lib/stores";
+import { academicContext } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import {
@@ -22,12 +22,12 @@ import {
   CardFooter,
 } from "@orbis/ui/card";
 import { BookOpen, Plus, Users, Refresh, Pencil, Trash } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { l } from "$lib/core/i18n/locale";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { l } from "#lib/core/i18n/locale";
 import { toast } from "@orbis/ui";
-import SectionCreateSheet from "$lib/features/academics/components/section-create-sheet.svelte";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import { confirmStore } from "$lib/stores";
+import SectionCreateSheet from "#lib/features/academics/components/section-create-sheet.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import { confirmStore } from "#lib/stores";
 
 let { orgId }: { orgId: string } = $props();
 const deleteSectionMutation = createDeleteSectionMutation(() => orgId);

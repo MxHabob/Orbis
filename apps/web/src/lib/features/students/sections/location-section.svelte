@@ -3,7 +3,7 @@
   Residential Address & Previous Academic Institution Details.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Label } from "@orbis/ui/label";
 import { Input } from "@orbis/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";

@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
 import { createOrgSettingsQuery } from "./queries";
 import AuthenticationSettingsCard from "./components/authentication-settings-card.svelte";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { SetupTaskDto } from "$lib/api/types";
+import type { SetupTaskDto } from "#lib/api/types";
 import {
   deriveSteps,
   findNextIncompleteStep,

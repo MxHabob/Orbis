@@ -3,8 +3,8 @@
   Renders the canonical DashboardPage feature component.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { DashboardPage } from "$lib/features/dashboard";
+import * as m from "#lib/paraglide/messages";
+import { DashboardPage } from "#lib/features/dashboard";
 import type { LayoutData } from "./$types";
 
 let { data }: { data: LayoutData } = $props();

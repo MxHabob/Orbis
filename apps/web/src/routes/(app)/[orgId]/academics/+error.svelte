@@ -4,12 +4,12 @@
   Catches route-level data loading or rendering failures.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
 import { invalidateAll } from "$app/navigation";
 import { Button } from "@orbis/ui/button";
 import { ArrowLeft, InfoCircle, Refresh } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 const orgId = $derived(page.params.orgId || "");
 const status = $derived(page.status || 500);

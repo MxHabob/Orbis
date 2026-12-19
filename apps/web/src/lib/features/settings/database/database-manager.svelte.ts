@@ -6,9 +6,9 @@
  */
 
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { api, configureApiClient } from "$lib/api";
-import { queryClient } from "$lib/api/query-client";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { api, configureApiClient } from "#lib/api";
+import { queryClient } from "#lib/api/query-client";
 import type {
   DatabaseStatusDto,
   ConnectionConfig,
@@ -18,8 +18,8 @@ import type {
   IntegrityResultDto,
   OptimizeResultDto,
   ConnectionMode,
-} from "$lib/api/types";
-import { authStore, confirmStore } from "$lib/stores";
+} from "#lib/api/types";
+import { authStore, confirmStore } from "#lib/stores";
 
 export class DatabaseManagerController {
   private readonly connection = api;

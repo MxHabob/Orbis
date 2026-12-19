@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
 import type { Snippet } from "svelte";
 
 let { children }: { children: Snippet } = $props();

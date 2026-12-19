@@ -7,14 +7,14 @@
 <script lang="ts">
 import { page } from "$app/state";
 import { createQuery } from "@tanstack/svelte-query";
-import { api } from "$lib/api";
-import type { SectionSubjectDto, SubjectDto, UserDto } from "$lib/api/types";
+import { api } from "#lib/api";
+import type { SectionSubjectDto, SubjectDto, UserDto } from "#lib/api/types";
 import { Button } from "@orbis/ui/button";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { academicContext } from "$lib/stores";
-import AssessmentSchemeSheet from "$lib/features/assessment/assessment-scheme-sheet.svelte";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { academicContext } from "#lib/stores";
+import AssessmentSchemeSheet from "#lib/features/assessment/assessment-scheme-sheet.svelte";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
 

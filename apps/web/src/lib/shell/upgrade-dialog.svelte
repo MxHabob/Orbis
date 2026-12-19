@@ -4,12 +4,12 @@ A premium modal dialog for upgrading to the Business Plan.
 Triggered by the Bolt icon in the sidebar. Matches Sentry's upgrade layout.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Dialog, DialogContent } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui";
 import { Check, XMark } from "@orbis/icons";
 import { MULVERSE_URLS } from "@orbis/utils";
-import { licenseStore, uiStore } from "$lib/stores";
+import { licenseStore, uiStore } from "#lib/stores";
 
 let { open = $bindable(false) }: { open: boolean } = $props();
 

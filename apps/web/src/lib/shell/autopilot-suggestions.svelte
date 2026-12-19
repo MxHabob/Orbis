@@ -1,11 +1,11 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { ClockRotateRight, InfoCircle, Sparkles } from "@orbis/icons";
 
-import { formatDate } from "$lib/core/i18n";
+import { formatDate } from "#lib/core/i18n";
 
 let {
   tasks,

@@ -1,6 +1,6 @@
-import type { TimeSlotDto } from "$lib/api";
-import { isAr } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
+import type { TimeSlotDto } from "#lib/api";
+import { isAr } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
 import { ARABIC_PERIOD_NAMES, ENGLISH_PERIOD_NAMES } from "@orbis/ui/timetable";
 
 export interface BreakRule {

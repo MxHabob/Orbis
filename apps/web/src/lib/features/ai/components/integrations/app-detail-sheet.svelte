@@ -1,13 +1,13 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import type { OrbisApp } from "@orbis/app-store";
-import { api, extractErrorMessage } from "$lib/api";
-import { l } from "$lib/core/i18n";
+import { api, extractErrorMessage } from "#lib/api";
+import { l } from "#lib/core/i18n";
 // NOTE: l() is kept only for dynamic app data (name_ar/description_ar etc.), not for static UI strings.
-import { renderReleaseMarkdown } from "$lib/utils/release-markdown";
+import { renderReleaseMarkdown } from "#lib/utils/release-markdown";
 import {
   Accordion,
   AccordionContent,

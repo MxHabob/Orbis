@@ -2,9 +2,9 @@ import type {
   PrintScopeOption,
   PrintSectionSelection,
   UnifiedPrintConfig,
-} from "$lib/shared/components/print-dialog.svelte";
+} from "#lib/shared/components/print-dialog.svelte";
 import { isSheetSize, type MultiUpConfig } from "@docforge/core";
-import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import { preferencesService } from "#lib/core/preferences/preferences.svelte";
 
 // ═══════════════════════════════════════════════════════════════
 // Global Print Store (Svelte 5)

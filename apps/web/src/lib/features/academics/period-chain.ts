@@ -1,4 +1,4 @@
-import type { AcademicPeriodDto } from "$lib/api";
+import type { AcademicPeriodDto } from "#lib/api";
 
 export function academicPeriodChain(
   periodId: string,

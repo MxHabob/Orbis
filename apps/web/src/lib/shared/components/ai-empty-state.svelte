@@ -10,7 +10,7 @@ Features:
 - Midday/Notion minimal design system
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onDestroy } from "svelte";
 import { Avatar, AvatarController, type AvatarHat } from "@orbis/avatar-engine";
 import { Button } from "@orbis/ui/button";

@@ -1,9 +1,9 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
+import * as m from "#lib/paraglide/messages";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
 import { MULVERSE_URLS } from "@orbis/utils";
-import { api } from "$lib/api/client";
-import type { AppInfo } from "$lib/api/types";
+import { api } from "#lib/api/client";
+import type { AppInfo } from "#lib/api/types";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +12,7 @@ import {
 } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui/button";
 import { GlobeAlt, Sparkles } from "@orbis/icons";
-import mulverseOrbisImg from "$lib/assets/mulverse-orbis.webp";
+import mulverseOrbisImg from "#lib/assets/mulverse-orbis.webp";
 
 let { open = $bindable(false) }: { open?: boolean } = $props();
 

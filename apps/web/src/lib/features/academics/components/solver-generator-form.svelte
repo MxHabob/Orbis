@@ -8,8 +8,8 @@ import type {
   SolverPreferencesDto,
   TeacherConstraintDto,
   TimetableProblem,
-} from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import { InfoCircle } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import { SheetFooter, SheetHeader, SheetTitle } from "@orbis/ui/sheet";

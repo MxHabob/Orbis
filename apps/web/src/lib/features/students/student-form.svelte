@@ -1,10 +1,10 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import { deLocalizeUrl } from "$lib/paraglide/runtime";
-import { tabsStore } from "$lib/stores/tabs.svelte";
-import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
+import { deLocalizeUrl } from "#lib/paraglide/runtime";
+import { tabsStore } from "#lib/stores/tabs.svelte";
+import { useUnsavedGuard } from "#lib/stores/unsaved-guard.svelte";
 import { tick, untrack } from "svelte";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
@@ -16,19 +16,19 @@ import {
   DropdownMenuTrigger,
 } from "@orbis/ui/dropdown-menu";
 
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 import { StudentFormState } from "./form-state.svelte";
 import {
   createClassesQuery,
   createSectionsSummaryQuery,
-} from "$lib/features/academics";
+} from "#lib/features/academics";
 import {
   createOrgSettingsQuery,
   orgSettingsQueryOptions,
-} from "$lib/features/settings/queries";
+} from "#lib/features/settings/queries";
 import { useQueryClient } from "@tanstack/svelte-query";
-import { academicContext } from "$lib/stores/academic-context.svelte";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
+import { academicContext } from "#lib/stores/academic-context.svelte";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
 
 import AdmissionRules from "./components/admission-rules.svelte";
 import ProfileSection from "./sections/profile-section.svelte";
@@ -129,7 +129,7 @@ function initializeForm() {
 }
 
 const activeFormTabId = $derived.by(() => {
-  const pathname = deLocalizeUrl(page.url).pathname;
+  const pathname = deLocalizeUrl(page.url.href).pathname;
   return (
     tabsStore.tabs.find(
       (tab) => tab.id === tabsStore.activeTabId && tab.path === pathname,
@@ -407,7 +407,7 @@ async function handleSave(saveAsDraft = false) {
   const submittedDraft = draft;
   const submittedTabId = tabId;
   const submittedOrgId = orgId;
-  const submittedPath = deLocalizeUrl(page.url).pathname;
+  const submittedPath = deLocalizeUrl(page.url.href).pathname;
   await form.handleSave(queryClient, saveAsDraft, () => {
     submittedDraft.initialSectionId = submittedDraft.form.personal.sectionId;
     submittedDraft.initialFormSnapshot = getFormSnapshot(submittedDraft.form);
@@ -415,7 +415,7 @@ async function handleSave(saveAsDraft = false) {
     tabsStore.clearDraft(submittedTabId);
     if (draft === submittedDraft) guard.markClean();
     return (
-      deLocalizeUrl(page.url).pathname === submittedPath &&
+      deLocalizeUrl(page.url.href).pathname === submittedPath &&
       (!submittedTabId || tabsStore.activeTabId === submittedTabId)
     );
   });

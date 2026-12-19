@@ -1,8 +1,8 @@
 <script lang="ts">
 import { createMutation } from "@tanstack/svelte-query";
 import { LoadingIndicator, toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage, queryKeys } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -13,8 +13,8 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import TimezoneSettings from "$lib/shared/components/timezone-settings.svelte";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
+import TimezoneSettings from "#lib/shared/components/timezone-settings.svelte";
 import OnboardingSection from "../onboarding-section.svelte";
 import {
   createOnboardingDefaultsQuery,
@@ -23,7 +23,7 @@ import {
 } from "../onboarding-queries";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let { orgId }: { orgId: string } = $props();
 

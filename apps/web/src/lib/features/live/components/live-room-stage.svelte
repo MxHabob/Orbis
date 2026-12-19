@@ -11,13 +11,13 @@ import {
   type RemoteTrack,
   type RemoteTrackPublication,
 } from "livekit-client";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   loadWebLivePreferences,
   saveWebLivePreferences,
-} from "$lib/features/live/preferences";
-import LiveDeviceDialog from "$lib/features/live/components/live-device-dialog.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+} from "#lib/features/live/preferences";
+import LiveDeviceDialog from "#lib/features/live/components/live-device-dialog.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import {
   ArrowUpCircle,
   Camera,

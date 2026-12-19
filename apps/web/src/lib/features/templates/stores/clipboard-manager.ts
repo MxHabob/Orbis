@@ -1,5 +1,5 @@
 import { Clipboard } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 // ═══════════════════════════════════════════════════════════════
 // Template Designer — Clipboard Manager
 // Clipboard, cut, paste for template nodes.

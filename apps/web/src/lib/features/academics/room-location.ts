@@ -1,5 +1,5 @@
-import { l } from "$lib/core/i18n";
-import type { OrgUnitDto } from "$lib/api";
+import { l } from "#lib/core/i18n";
+import type { OrgUnitDto } from "#lib/api";
 
 export function getOrgUnitLocationPath(
   unitId: string,

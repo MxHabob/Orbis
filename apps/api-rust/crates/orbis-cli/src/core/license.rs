@@ -98,13 +98,13 @@ pub async fn import_snapshot_file(state: &CliState, source_file: &Path) -> Resul
         .with_context(|| format!("Cannot read license file {}", source_file.display()))?;
 
     let (dir, is_staging) = resolve_working_license_dir(state)?;
-    fs::write(dir.join(SNAPSHOT_FILE), &raw)?;
+    write_private_file(&dir.join(SNAPSHOT_FILE), raw.as_bytes())?;
 
     if let Ok(snapshot) = serde_json::from_str::<LicenseSnapshot>(&raw) {
         if !snapshot.installation_id.trim().is_empty() {
-            fs::write(
-                dir.join(INSTALLATION_ID_FILE),
-                snapshot.installation_id.trim(),
+            write_private_file(
+                &dir.join(INSTALLATION_ID_FILE),
+                snapshot.installation_id.trim().as_bytes(),
             )?;
         }
     } else if let Some(parent) = source_file.parent() {
@@ -113,7 +113,10 @@ pub async fn import_snapshot_file(state: &CliState, source_file: &Path) -> Resul
             let install_id = fs::read_to_string(&sibling_install_id)
                 .with_context(|| format!("Cannot read {}", sibling_install_id.display()))?;
             if !install_id.trim().is_empty() {
-                fs::write(dir.join(INSTALLATION_ID_FILE), install_id.trim())?;
+                write_private_file(
+                    &dir.join(INSTALLATION_ID_FILE),
+                    install_id.trim().as_bytes(),
+                )?;
             }
         }
     }
@@ -256,12 +259,34 @@ pub async fn read_active_license_credentials(state: &CliState) -> Result<(String
     if installation_id.is_empty() {
         return Err(anyhow!("Installation ID is missing from license state."));
     }
-    let mulverse_url = std::env::var("MULVERSE_BASE_URL")
+    let mulverse_url = std::env::var("MULVERSE_API_URL")
         .ok()
         .filter(|v| !v.trim().is_empty())
+        .or_else(|| {
+            std::env::var("MULVERSE_BASE_URL")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+        })
         .unwrap_or_else(|| orbis_infra::adapters::mulverse_client::DEFAULT_BASE_URL.to_string());
 
     Ok((license_id, installation_id, mulverse_url))
+}
+
+fn write_private_file(path: &Path, contents: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(path)
+        .with_context(|| format!("Failed to open {}", path.display()))?;
+    file.write_all(contents)
+        .with_context(|| format!("Failed to write {}", path.display()))?;
+    Ok(())
 }
 
 fn metadata_text(metadata: Option<&serde_json::Value>, key: &str) -> Option<String> {

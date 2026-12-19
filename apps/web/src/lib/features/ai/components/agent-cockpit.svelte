@@ -3,9 +3,9 @@
 Searchable and filterable catalog of system tools available to the Ask Orbis agent.
 -->
 <script lang="ts">
-import { createAiToolsQuery } from "$lib/features/ai/queries";
-import * as m from "$lib/paraglide/messages";
-import SearchField from "$lib/shared/components/search-field.svelte";
+import { createAiToolsQuery } from "#lib/features/ai/queries";
+import * as m from "#lib/paraglide/messages";
+import SearchField from "#lib/shared/components/search-field.svelte";
 import { ArrowRight, Lock, Wrench } from "@orbis/icons";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";

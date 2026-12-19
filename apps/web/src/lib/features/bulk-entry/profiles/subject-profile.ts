@@ -1,6 +1,6 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import { api, type CreateSubjectRequest } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+import { api, type CreateSubjectRequest } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import type {
   BulkCellIssue,
   BulkChunkCommitResult,

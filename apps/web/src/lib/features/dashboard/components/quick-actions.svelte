@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import {
@@ -11,13 +11,13 @@ import {
   UserPlus,
 } from "@orbis/icons";
 
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 import {
   academicContext,
   workflowInbox,
   effectiveContext,
   tabsStore,
-} from "$lib/stores";
+} from "#lib/stores";
 
 let { orgId }: { orgId: string } = $props();
 

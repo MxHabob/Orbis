@@ -1,7 +1,7 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import PhoneInput from "$lib/shared/components/phone-input.svelte";
+import * as m from "#lib/paraglide/messages";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";

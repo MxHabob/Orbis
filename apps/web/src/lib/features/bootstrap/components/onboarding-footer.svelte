@@ -4,8 +4,8 @@
   and Primary Continue/Launch button.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import SetupWizardFooter from "$lib/shared/components/setup-wizard-footer.svelte";
+import * as m from "#lib/paraglide/messages";
+import SetupWizardFooter from "#lib/shared/components/setup-wizard-footer.svelte";
 
 let {
   canGoBack = false,

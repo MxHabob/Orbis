@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import { createIntegrationsQuery } from "$lib/features/ai/queries";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import { createIntegrationsQuery } from "#lib/features/ai/queries";
 import { getAppById, type AppCategory } from "@orbis/app-store";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";

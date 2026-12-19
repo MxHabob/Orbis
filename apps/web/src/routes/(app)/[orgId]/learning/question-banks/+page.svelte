@@ -1,8 +1,8 @@
 <script lang="ts">
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatNumber } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatNumber } from "#lib/core/i18n";
 import { Plus, Trash } from "@orbis/icons";
 import {
   OrbisGrid,
@@ -12,7 +12,7 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import { toast } from "@orbis/ui";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Dialog, DialogContent } from "@orbis/ui/dialog";
 import { Input } from "@orbis/ui/input";
@@ -22,17 +22,17 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import { createSubjectsQuery } from "$lib/features/academics/queries";
-import QtiImportForm from "$lib/features/learning/components/qti-import-form.svelte";
-import QuestionBankCreateSheet from "$lib/features/learning/components/question-bank-create-sheet.svelte";
+import { createSubjectsQuery } from "#lib/features/academics/queries";
+import QtiImportForm from "#lib/features/learning/components/qti-import-form.svelte";
+import QuestionBankCreateSheet from "#lib/features/learning/components/question-bank-create-sheet.svelte";
 import {
   createLearningMutations,
   createLearningQuestionBanksQuery,
   createLearningQuestionsQuery,
   localizedTitle,
-} from "$lib/features/learning/queries";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { confirmStore } from "$lib/stores";
+} from "#lib/features/learning/queries";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import { confirmStore } from "#lib/stores";
 
 const orgId = $derived(page.params.orgId || "");
 const banksQuery = createLearningQuestionBanksQuery();

@@ -1,9 +1,9 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { untrack } from "svelte";
-import { api, extractErrorMessage, type ScheduleLessonRequest } from "$lib/api";
-import { getWeekdayOptions, l } from "$lib/core/i18n";
-import { createSectionSubjectsQuery } from "$lib/features/academics/queries";
+import { api, extractErrorMessage, type ScheduleLessonRequest } from "#lib/api";
+import { getWeekdayOptions, l } from "#lib/core/i18n";
+import { createSectionSubjectsQuery } from "#lib/features/academics/queries";
 import { lessonFormInputSchema } from "@orbis/schemas";
 import {
   Accordion,
@@ -29,8 +29,8 @@ import {
   Users,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import TeacherSelect from "#lib/features/academics/components/teacher-select.svelte";
 import { FormField } from "@orbis/ui";
 
 type Props = {

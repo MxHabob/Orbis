@@ -1,4 +1,4 @@
-﻿import type { ProcessPaymentRequest } from "$lib/api/types";
+﻿import type { ProcessPaymentRequest } from "#lib/api/types";
 
 export async function paymentRequestFingerprint(
   request: ProcessPaymentRequest,
@@ -36,8 +36,8 @@ export function persistentGatewayAttempt(key: string): string {
 export async function gatewayAttemptMessage(
   id: string,
 ): Promise<string | undefined> {
-  const { api } = await import("$lib/api");
-  const m = await import("$lib/paraglide/messages");
+  const { api } = await import("#lib/api");
+  const m = await import("#lib/paraglide/messages");
   const result = await api.gatewayPaymentStatus(id).catch(() => undefined);
   switch (result?.status) {
     case "completed":

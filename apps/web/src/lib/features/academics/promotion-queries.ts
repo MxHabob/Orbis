@@ -14,7 +14,7 @@ import {
   type ProgressionDetailDto,
   type ProgressionFeeAssessmentSummaryDto,
   type PromoteCohortInput,
-} from "$lib/api";
+} from "#lib/api";
 
 /** List all cohort promotion jobs */
 export function createprogressionJobsQuery(orgId: () => string) {

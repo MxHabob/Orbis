@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { useQueryClient } from "@tanstack/svelte-query";
 import {
@@ -7,7 +7,7 @@ import {
   extractErrorMessage,
   queryKeys,
   type AccountProvisioningResultDto,
-} from "$lib/api";
+} from "#lib/api";
 import {
   Dialog,
   DialogContent,
@@ -19,12 +19,12 @@ import { Input } from "@orbis/ui/input";
 import { FormField, toast } from "@orbis/ui";
 import { GlobeAlt } from "@orbis/icons";
 import { MULVERSE_URLS } from "@orbis/utils";
-import { l } from "$lib/core/i18n";
-import { IAM_DOMAINS } from "$lib/core/iam/permissions";
-import { authStore, effectiveContext } from "$lib/stores";
-import CredentialDeliveryModal from "$lib/shared/components/credential-delivery-modal.svelte";
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
-import mulverseBanner from "$lib/assets/image.png";
+import { l } from "#lib/core/i18n";
+import { IAM_DOMAINS } from "#lib/core/iam/permissions";
+import { authStore, effectiveContext } from "#lib/stores";
+import CredentialDeliveryModal from "#lib/shared/components/credential-delivery-modal.svelte";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import mulverseBanner from "#lib/assets/image.png";
 
 let {
   orgId,

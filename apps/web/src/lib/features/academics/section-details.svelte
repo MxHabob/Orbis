@@ -10,34 +10,34 @@
   4. RelatedActions Footer (complete section operations & batch print)
 -->
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { openPrintDialog } from "#lib/stores/print.svelte";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { quadOut } from "svelte/easing";
 import { fly } from "svelte/transition";
 import { AcademicCap, CheckSquare, Printer, Users } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent } from "@orbis/ui/card";
 import { Skeleton } from "@orbis/ui/skeleton";
-import { createOrganizationQuery } from "$lib/features/settings/queries";
-import { formatDateKey } from "$lib/core/i18n/format";
-import { academicContext } from "$lib/stores";
-import { extractErrorMessage } from "$lib/api";
+import { createOrganizationQuery } from "#lib/features/settings/queries";
+import { formatDateKey } from "#lib/core/i18n/format";
+import { academicContext } from "#lib/stores";
+import { extractErrorMessage } from "#lib/api";
 
 import {
   createClassQuery,
   createClassStudentsQuery,
   createClassAttendanceQuery,
   createSectionSubjectsQuery,
-} from "$lib/features/academics";
+} from "#lib/features/academics";
 
 import RelatedActions, {
   type ActionGroup,
   type FooterAction,
-} from "$lib/shared/components/related-actions.svelte";
-import SectionScheduleWidget from "$lib/shared/components/section-schedule-widget.svelte";
-import SectionSubjectsWidget from "$lib/shared/components/section-subjects-widget.svelte";
-import SectionAiInsights from "$lib/features/academics/components/section-ai-insights.svelte";
+} from "#lib/shared/components/related-actions.svelte";
+import SectionScheduleWidget from "#lib/shared/components/section-schedule-widget.svelte";
+import SectionSubjectsWidget from "#lib/shared/components/section-subjects-widget.svelte";
+import SectionAiInsights from "#lib/features/academics/components/section-ai-insights.svelte";
 
 let { orgId, sectionId }: { orgId: string; sectionId: string } = $props();
 

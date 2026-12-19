@@ -5,10 +5,10 @@ import {
   type DocumentRequirementDto,
   type DocumentDto,
   type StudentDetailDto,
-} from "$lib/api";
+} from "#lib/api";
 import { toast } from "@orbis/ui";
-import { l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
 
 export interface StudentDocAttachment {
   requirementCode: string;

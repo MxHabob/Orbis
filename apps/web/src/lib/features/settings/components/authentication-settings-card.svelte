@@ -1,7 +1,7 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import {
@@ -30,10 +30,10 @@ import {
   type PlatformSessionPolicy,
   type SecuritySettings,
   type SessionConcurrencyStrategy,
-} from "$lib/api";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
-import { createPublicIdentityProvidersQuery } from "$lib/features/auth/queries";
+} from "#lib/api";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
+import { createPublicIdentityProvidersQuery } from "#lib/features/auth/queries";
 import { createUpdateOrgSettingsMutation } from "../queries";
 
 let { orgId, settings }: { orgId: string; settings: OrganizationSettingsDto } =

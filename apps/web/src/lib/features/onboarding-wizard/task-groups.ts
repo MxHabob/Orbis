@@ -2,7 +2,7 @@ import type {
   CategoryProgressDto,
   OnboardingStateDto,
   SetupTaskDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 
 export interface OnboardingTaskGroup extends CategoryProgressDto {
   tasks: SetupTaskDto[];

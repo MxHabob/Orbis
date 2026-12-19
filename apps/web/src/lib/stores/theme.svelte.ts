@@ -1,10 +1,10 @@
 // ── Theme Store ──────────────────────────────────────────────────────
 // Svelte 5 Runes-based theme management (light/dark/system + CSS theme packs).
 
-import { base } from "$app/paths";
-import { preferencesService } from "$lib/core/preferences/preferences.svelte";
-import type { ThemeMode, ThemePackId } from "$lib/core/preferences/schema";
-import * as m from "$lib/paraglide/messages";
+import { asset } from "$app/paths";
+import { preferencesService } from "#lib/core/preferences/preferences.svelte";
+import type { ThemeMode, ThemePackId } from "#lib/core/preferences/schema";
+import * as m from "#lib/paraglide/messages";
 
 type Theme = ThemeMode;
 
@@ -310,7 +310,9 @@ class ThemeStore {
       linkEl?.remove();
     } else {
       root.dataset.theme = this.pack;
-      const href = `${base}/themes/${this.pack}.css`;
+      const href = asset(
+        `/themes/${this.pack}.css` as Parameters<typeof asset>[0],
+      );
       if (!linkEl) {
         linkEl = document.createElement("link");
         linkEl.id = linkId;

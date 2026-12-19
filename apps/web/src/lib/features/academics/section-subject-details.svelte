@@ -5,21 +5,21 @@
   Supports numeric scores and status tokens (absent/excused/exempt).
 -->
 <script lang="ts">
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
+import { periodOverrides } from "#lib/shared/utils/period-override.svelte";
 import {
   gradePeriodOverride,
   isGradePeriodOverrideable,
-} from "$lib/api/period-override";
+} from "#lib/api/period-override";
 
 import { LoadingIndicator } from "@orbis/ui";
-import { api, extractErrorMessage } from "$lib/api";
-import { clearDraft, loadDraft, saveDraft } from "$lib/api/draft-store";
+import { api, extractErrorMessage } from "#lib/api";
+import { clearDraft, loadDraft, saveDraft } from "#lib/api/draft-store";
 import { Button } from "@orbis/ui/button";
 import { toast } from "@orbis/ui";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { getLocale } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
-import { academicContext, effectiveContext } from "$lib/stores";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import { getLocale } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { academicContext, effectiveContext } from "#lib/stores";
 import { OrbisGrid, type CellEditEvent } from "@orbis/svelte-grid";
 import { Refresh } from "@orbis/icons";
 import {
@@ -33,13 +33,13 @@ import {
   type GradeCell,
   type GradeMatrixResponse,
   type GradeMatrixStudent,
-} from "$lib/features/exams/grade-helpers";
+} from "#lib/features/exams/grade-helpers";
 
 import {
   createClassStudentsQuery,
   createGradesQuery,
-} from "$lib/features/academics/queries";
-import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
+} from "#lib/features/academics/queries";
+import { createAssessmentSchemesQuery } from "#lib/features/academics/queries-assessment";
 
 let {
   orgId,

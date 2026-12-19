@@ -1,4 +1,4 @@
-import { api, extractErrorMessage } from "$lib/api";
+import { api, extractErrorMessage } from "#lib/api";
 import {
   getEnabledModuleIds,
   isModuleEnabled,

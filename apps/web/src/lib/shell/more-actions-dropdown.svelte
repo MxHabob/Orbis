@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { MULVERSE_URLS } from "@orbis/utils";
 
 import { Button } from "@orbis/ui/button";
@@ -15,9 +15,9 @@ import {
   DropdownMenuPortal,
 } from "@orbis/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@orbis/ui";
-import { isDesktopApp } from "$lib/api";
-import { authStore, effectiveContext } from "$lib/stores";
-import MulverseIntroDialog from "$lib/features/dashboard/components/mulverse-intro-dialog.svelte";
+import { isDesktopApp } from "#lib/api";
+import { authStore, effectiveContext } from "#lib/stores";
+import MulverseIntroDialog from "#lib/features/dashboard/components/mulverse-intro-dialog.svelte";
 import {
   AboutDialog,
   BackupCliDialog,

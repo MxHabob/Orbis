@@ -3,21 +3,21 @@
 Clean, responsive Academic Periods directory powered by TanStack Query.
 -->
 <script lang="ts">
-import { extractErrorMessage } from "$lib/api";
+import { extractErrorMessage } from "#lib/api";
 import {
   isGradeEntryOpen,
   isPeriodActive,
   isPeriodLocked,
-} from "$lib/api/period-override";
-import { formatDate, l } from "$lib/core/i18n";
+} from "#lib/api/period-override";
+import { formatDate, l } from "#lib/core/i18n";
 import {
   createacademicCalendarsQuery,
   createPeriodLifecycleMutations,
   createPeriodsQuery,
-} from "$lib/features/academics/queries";
-import PeriodCreateSheet from "$lib/features/academics/components/period-create-sheet.svelte";
-import * as m from "$lib/paraglide/messages";
-import { confirmStore } from "$lib/stores";
+} from "#lib/features/academics/queries";
+import PeriodCreateSheet from "#lib/features/academics/components/period-create-sheet.svelte";
+import * as m from "#lib/paraglide/messages";
+import { confirmStore } from "#lib/stores";
 import type { AcademicPeriodDto } from "@orbis/sdk";
 import {
   Calendar,
@@ -47,7 +47,7 @@ import {
 } from "@orbis/ui/table";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
-} from "$lib/shared/components/searchable-multi-filter.svelte";
+} from "#lib/shared/components/searchable-multi-filter.svelte";
 
 let { orgId }: { orgId: string } = $props();
 

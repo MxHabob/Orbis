@@ -1,13 +1,13 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Switch } from "@orbis/ui/switch";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import TimezoneSettings from "$lib/shared/components/timezone-settings.svelte";
-import LocaleSettings from "$lib/shared/components/locale-settings.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
+import TimezoneSettings from "#lib/shared/components/timezone-settings.svelte";
+import LocaleSettings from "#lib/shared/components/locale-settings.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 
 interface Props {
   currency: string;

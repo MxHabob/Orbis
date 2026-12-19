@@ -8,13 +8,13 @@ import type {
   AcademicPeriodDto,
   AcademicContextResponse,
 } from "@orbis/sdk";
-import { api } from "$lib/api/client";
+import { api } from "#lib/api/client";
 import type {
   EntityProfile,
   PolicyGradeBand,
-} from "$lib/api/entity-profile.types";
-import { extractErrorMessage } from "$lib/api";
-import { isPeriodActive } from "$lib/api/period-override";
+} from "#lib/api/entity-profile.types";
+import { extractErrorMessage } from "#lib/api";
+import { isPeriodActive } from "#lib/api/period-override";
 import { toast } from "@orbis/ui";
 
 class AcademicContextStore {
@@ -128,7 +128,7 @@ class AcademicContextStore {
     await api.updateSettings({
       ...latest,
       entity_profile: updated as unknown as NonNullable<
-        import("$lib/api").OrganizationSettingsDto["entity_profile"]
+        import("#lib/api").OrganizationSettingsDto["entity_profile"]
       >,
     });
   }
@@ -149,7 +149,7 @@ class AcademicContextStore {
     await api.updateSettings({
       ...latest,
       entity_profile: updated as unknown as NonNullable<
-        import("$lib/api").OrganizationSettingsDto["entity_profile"]
+        import("#lib/api").OrganizationSettingsDto["entity_profile"]
       >,
     });
   }

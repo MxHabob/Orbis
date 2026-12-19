@@ -1,10 +1,10 @@
 <!-- @component System modules showcase mosaic (top) and activation controls (bottom). -->
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
-import { entitlementsStore, licenseStore } from "$lib/stores";
+import { entitlementsStore, licenseStore } from "#lib/stores";
 import type { OrbisModuleId } from "@orbis/sdk";
 import MosaicGrid from "./components/mosaic-grid.svelte";
 import MosaicShowcaseTile, {

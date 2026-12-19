@@ -15,7 +15,7 @@ import {
   type UpdateTemplateRequest,
   type TemplateVersionDto,
   type TemplateBindingDto,
-} from "$lib/api";
+} from "#lib/api";
 
 /** Query for listing templates with optional filters */
 export function createTemplatesQuery(

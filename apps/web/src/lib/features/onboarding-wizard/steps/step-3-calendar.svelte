@@ -1,6 +1,6 @@
 <script lang="ts">
 import { LoadingIndicator, toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
@@ -8,17 +8,17 @@ import {
   type AcademicCalendarDto,
   type AcademicPeriodDto,
   type CalendarDefaultsDto,
-} from "$lib/api";
+} from "#lib/api";
 import {
   createacademicCalendarsQuery,
   createPeriodsQuery,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 import {
   createOnboardingDefaultsQuery,
   useOnboardingQueryClient,
 } from "../onboarding-queries";
-import { formatDate, l } from "$lib/core/i18n";
-import { orgContext } from "$lib/stores";
+import { formatDate, l } from "#lib/core/i18n";
+import { orgContext } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -33,7 +33,7 @@ import { Calendar } from "@orbis/icons";
 import OnboardingSection from "../onboarding-section.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import DeleteRecordButton from "../components/delete-record-button.svelte";
 
 let { orgId }: { orgId: string } = $props();

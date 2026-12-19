@@ -1,4 +1,4 @@
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { createAccountsQuery, createCurrenciesQuery } from "../../queries";
 import { reportCurrencies, summarizeLedger } from "./ledger-report";
 

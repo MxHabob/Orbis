@@ -1,10 +1,10 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { authStore } from "$lib/stores";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import { createOrganizationQuery } from "$lib/features/settings/queries";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { authStore } from "#lib/stores";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import { createOrganizationQuery } from "#lib/features/settings/queries";
+import { formatDate } from "#lib/core/i18n";
 import { Clock } from "@orbis/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@orbis/ui/popover";
 

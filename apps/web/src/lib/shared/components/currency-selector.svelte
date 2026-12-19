@@ -4,13 +4,13 @@
   Relying 100% on active currencies from the backend database via `api.listCurrencies()`.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
-import { l } from "$lib/core/i18n";
-import type { CurrencyDto } from "$lib/api/types";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import { api } from "$lib/api";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import { l } from "#lib/core/i18n";
+import type { CurrencyDto } from "#lib/api/types";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import { api } from "#lib/api";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 import { Label } from "@orbis/ui/label";
 
 type CurrencyOption =

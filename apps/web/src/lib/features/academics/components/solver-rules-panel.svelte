@@ -1,12 +1,12 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l, getWeekdayOptions } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { l, getWeekdayOptions } from "#lib/core/i18n";
 import type {
   EmploymentTypeRuleDto,
   SolverPreferencesDto,
   TeacherConstraintDto,
   TimetableProblem,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";

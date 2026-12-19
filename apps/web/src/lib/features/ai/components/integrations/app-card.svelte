@@ -4,13 +4,13 @@ Integration app card — uses official UI Card and Badge components with localiz
 Shows: icon, name, short description, category tag, status badge.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import type { OrbisApp } from "@orbis/app-store";
 import { getCategoryName, getCategoryNameAr } from "@orbis/app-store";
 import AppIcon from "./app-icon.svelte";
 import { Badge } from "@orbis/ui/badge";
 import { Card, CardContent, CardFooter } from "@orbis/ui/card";
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 
 let {
   app,

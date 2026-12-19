@@ -1,8 +1,8 @@
 <script lang="ts">
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatDate } from "#lib/core/i18n";
 import { LoadingIndicator, FormField, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -33,7 +33,7 @@ import {
 } from "@orbis/icons";
 import SplitActionMenu, {
   type SplitActionItem,
-} from "$lib/shared/components/split-action-menu.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
 import {
   api,
   extractErrorMessage,
@@ -49,16 +49,16 @@ import {
   type SectionSubjectDto,
   type StudentDto,
   type SubjectDto,
-} from "$lib/api";
-import { createBatchRecordSecretGradesMutation } from "$lib/features/exams/queries";
+} from "#lib/api";
+import { createBatchRecordSecretGradesMutation } from "#lib/features/exams/queries";
 import {
   parseSheetScore,
   resolveSchemeForPeriod,
-} from "$lib/features/exams/section-grade-sheet";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import SecretGradeFileImport from "$lib/features/exams/components/secret-grade-file-import.svelte";
-import SecretGenerateSheet from "$lib/features/exams/components/secret-generate-sheet.svelte";
-import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
+} from "#lib/features/exams/section-grade-sheet";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import SecretGradeFileImport from "#lib/features/exams/components/secret-grade-file-import.svelte";
+import SecretGenerateSheet from "#lib/features/exams/components/secret-generate-sheet.svelte";
+import ExamScheduleSelect from "#lib/features/exams/components/exam-schedule-select.svelte";
 
 type BlindStatus = "present" | "absent" | "excused" | "exempt" | "deprived";
 

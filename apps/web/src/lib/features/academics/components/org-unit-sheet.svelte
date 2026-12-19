@@ -5,7 +5,7 @@ Uses the shared @orbis/ui/sheet component.
 -->
 <script lang="ts">
 import { Sheet, SheetContent } from "@orbis/ui/sheet";
-import type { OrgUnitDto } from "$lib/api";
+import type { OrgUnitDto } from "#lib/api";
 import OrgUnitForm from "./org-unit-form.svelte";
 
 let {

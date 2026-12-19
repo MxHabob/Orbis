@@ -5,8 +5,8 @@ import {
   registerTokenUpdatedHandler,
   setRemoteSessionToken,
   type SessionMetadataDto,
-} from "$lib/api";
-import { ApiRequestError } from "$lib/api/unified-client";
+} from "#lib/api";
+import { ApiRequestError } from "#lib/api/unified-client";
 import type { AuthRecoveryContext } from "@orbis/sdk";
 
 const TOKEN_KEY = "orbis_token";

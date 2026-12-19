@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Card } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -20,7 +20,7 @@ import type {
   CommitteeRuleInput,
   ExamSessionDto,
   SectionDto,
-} from "$lib/api";
+} from "#lib/api";
 import {
   createExamCommitteesQuery,
   createCommitteeMutation,

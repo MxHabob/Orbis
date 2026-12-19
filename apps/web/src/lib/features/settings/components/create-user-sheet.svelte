@@ -10,9 +10,9 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import PhoneInput from "$lib/shared/components/phone-input.svelte";
-import { l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
+import { l } from "#lib/core/i18n";
 import {
   api,
   queryKeys,
@@ -21,26 +21,26 @@ import {
   type EmployeeDetailDto,
   type StudentDetailDto,
   type GuardianDto,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Badge } from "@orbis/ui/badge";
 import { FormField } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import * as Sheet from "@orbis/ui/sheet";
 import { toast } from "@orbis/ui";
 import { Eye, EyeSlash } from "@orbis/icons";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-import { createIntegrationCapabilitiesQuery } from "$lib/features/ai/queries";
-import { createEmployeesQuery } from "$lib/features/employees/queries";
-import { createStudentsQuery } from "$lib/features/students/queries";
-import { GroupSelector } from "$lib/features/groups";
-import RoleSelect from "$lib/shared/components/role-select.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import { authStore } from "$lib/stores/auth.svelte";
-import { uiStore } from "$lib/stores/ui.svelte";
+import { createIntegrationCapabilitiesQuery } from "#lib/features/ai/queries";
+import { createEmployeesQuery } from "#lib/features/employees/queries";
+import { createStudentsQuery } from "#lib/features/students/queries";
+import { GroupSelector } from "#lib/features/groups";
+import RoleSelect from "#lib/shared/components/role-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import { authStore } from "#lib/stores/auth.svelte";
+import { uiStore } from "#lib/stores/ui.svelte";
 
 interface Props {
   open?: boolean;

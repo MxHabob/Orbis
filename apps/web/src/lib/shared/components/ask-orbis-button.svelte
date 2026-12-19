@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { Button } from "@orbis/ui/button";
@@ -46,8 +46,7 @@ function askOrbis() {
   newUrl.searchParams.set("ask_orbis", query);
   goto(newUrl.pathname + newUrl.search, {
     replaceState: true,
-    keepFocus: true,
-    noScroll: true,
+    reset: false,
   });
 }
 </script>

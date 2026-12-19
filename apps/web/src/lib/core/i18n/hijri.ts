@@ -135,7 +135,7 @@ export function getNextHijriSchoolCalendar(
   };
 }
 
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 export const getHijriMonths = () => [
   m.common_hijri_month_1(),

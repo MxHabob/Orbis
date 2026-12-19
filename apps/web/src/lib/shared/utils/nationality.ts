@@ -1,6 +1,6 @@
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { countries } from "@orbis/location/countries-intl";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 
 export const NATIONALITY_MESSAGES: Partial<
   Record<string, typeof m.nationality_sa>

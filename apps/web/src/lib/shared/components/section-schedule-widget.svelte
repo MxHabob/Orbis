@@ -1,12 +1,12 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createQuery } from "@tanstack/svelte-query";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { TimetableGrid } from "@orbis/ui";
 import { ArrowForward, Calendar, ClockRotateRight } from "@orbis/icons";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { formatDate } from "#lib/core/i18n";
 import WorkspaceCard from "./workspace-card.svelte";
 import { page } from "$app/state";
 

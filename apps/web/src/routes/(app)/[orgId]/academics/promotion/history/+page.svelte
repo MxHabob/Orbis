@@ -1,5 +1,5 @@
 <script lang="ts">
-import PromotionHistory from "$lib/features/academics/promotion-history.svelte";
+import PromotionHistory from "#lib/features/academics/promotion-history.svelte";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

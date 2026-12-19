@@ -3,8 +3,8 @@
   This is the equivalent of GitButler's [projectId]/+layout.svelte.
 -->
 <script lang="ts">
-import AppChrome from "$lib/shell/app-chrome.svelte";
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
+import AppChrome from "#lib/shell/app-chrome.svelte";
+import { periodOverrides } from "#lib/shared/utils/period-override.svelte";
 import {
   authStore,
   systemStore,
@@ -12,25 +12,25 @@ import {
   entitlementsStore,
   uiStore,
   academicContext,
-} from "$lib/stores";
+} from "#lib/stores";
 import { afterNavigate, goto, replaceState } from "$app/navigation";
 import { page } from "$app/state";
 import { onMount } from "svelte";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
-import { api } from "$lib/api";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { localeState } from "$lib/core/i18n";
+import { api } from "#lib/api";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { localeState } from "#lib/core/i18n";
 import { LoadingIndicator, toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import LicenseFeatureGate from "$lib/shell/license-feature-gate.svelte";
-import SessionWarningBanner from "$lib/shell/session-warning-banner.svelte";
-import ReauthModal from "$lib/features/auth/components/reauth-modal.svelte";
-import { sessionManager } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import LicenseFeatureGate from "#lib/shell/license-feature-gate.svelte";
+import SessionWarningBanner from "#lib/shell/session-warning-banner.svelte";
+import ReauthModal from "#lib/features/auth/components/reauth-modal.svelte";
+import { sessionManager } from "#lib/stores";
 import {
   isStandaloneWindow,
   STANDALONE_WINDOW_PARAM,
-} from "$lib/shell/window-mode";
+} from "#lib/shell/window-mode";
 
 let { data, children }: { data: LayoutData; children: Snippet } = $props();
 let authReady = $state(false);
@@ -98,7 +98,7 @@ $effect(() => {
         {@render children()}
       </LicenseFeatureGate>
       {#if uiStore.showActivationDialog}
-        {#await import("$lib/shell/activation-dialog.svelte") then { default: ActivationDialog }}
+        {#await import("#lib/shell/activation-dialog.svelte") then { default: ActivationDialog }}
           <ActivationDialog bind:open={uiStore.showActivationDialog} />
         {/await}
       {/if}
@@ -111,7 +111,7 @@ $effect(() => {
         {@render children()}
       </AppChrome>
       {#if periodOverrides.request}
-        {#await import("$lib/shared/components/override-request-dialog.svelte") then { default: OverrideRequestDialog }}
+        {#await import("#lib/shared/components/override-request-dialog.svelte") then { default: OverrideRequestDialog }}
           <OverrideRequestDialog orgId={data.orgId} />
         {/await}
       {/if}

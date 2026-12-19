@@ -1,4 +1,4 @@
-import type { UiContext } from "$lib/api/types";
+import type { UiContext } from "#lib/api/types";
 
 export interface AiPageContext extends UiContext {
   domain?:

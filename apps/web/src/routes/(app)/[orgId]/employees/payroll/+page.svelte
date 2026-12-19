@@ -10,19 +10,19 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { api, extractErrorMessage, type PayrollItemInputDto } from "$lib/api";
-import { formatCurrency } from "$lib/core/i18n";
-import { formatDateKey } from "$lib/core/i18n/date-key";
+import { api, extractErrorMessage, type PayrollItemInputDto } from "#lib/api";
+import { formatCurrency } from "#lib/core/i18n";
+import { formatDateKey } from "#lib/core/i18n/date-key";
 import { untrack } from "svelte";
 import {
   createCashAccountsQuery,
   createDisbursePayrollMutation,
   createJournalEntriesQuery,
   createPostPayrollAccrualMutation,
-} from "$lib/features/finance/queries";
-import * as m from "$lib/paraglide/messages";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
-import { orgContext } from "$lib/stores/org-context.svelte";
+} from "#lib/features/finance/queries";
+import * as m from "#lib/paraglide/messages";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 const today = untrack(() => formatDateKey(new Date(), orgContext.timezone));

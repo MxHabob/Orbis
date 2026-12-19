@@ -12,20 +12,20 @@ import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Pencil, Share, Sparkles, Trash, Users } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { l } from "$lib/core/i18n/locale";
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
-import { confirmStore } from "$lib/stores";
-import DetailPageHeader from "$lib/shell/detail-page-header.svelte";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import type { SplitActionItem } from "$lib/shared/components/split-action-menu.svelte";
-import SectionCreateSheet from "$lib/features/academics/components/section-create-sheet.svelte";
-import CapacityIndicator from "$lib/shared/components/capacity-indicator.svelte";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { l } from "#lib/core/i18n/locale";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage, queryKeys } from "#lib/api";
+import { confirmStore } from "#lib/stores";
+import DetailPageHeader from "#lib/shell/detail-page-header.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import type { SplitActionItem } from "#lib/shared/components/split-action-menu.svelte";
+import SectionCreateSheet from "#lib/features/academics/components/section-create-sheet.svelte";
+import CapacityIndicator from "#lib/shared/components/capacity-indicator.svelte";
 import {
   createClassQuery,
   createClassStudentsQuery,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
 
@@ -100,8 +100,7 @@ function handleAskOrbis() {
   );
   goto(newUrl.pathname + newUrl.search, {
     replaceState: true,
-    keepFocus: true,
-    noScroll: true,
+    reset: false,
   });
 }
 

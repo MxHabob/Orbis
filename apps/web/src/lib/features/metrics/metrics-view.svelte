@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
-import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import { preferencesService } from "#lib/core/preferences/preferences.svelte";
 import type { ChartId, ChartLayoutItem, ColSpan } from "./utils/types";
 import { DEFAULT_CHART_LAYOUT } from "./utils/types";
 import MetricsSettings from "./components/metrics-settings.svelte";
@@ -10,7 +10,7 @@ import DraggableChartCard from "./components/draggable-chart-card.svelte";
 
 // Cards
 import InstitutionOverviewCard from "./cards/institution-overview-card.svelte";
-import AcademicIntelligenceCard from "$lib/features/academics/components/academic-intelligence-card.svelte";
+import AcademicIntelligenceCard from "#lib/features/academics/components/academic-intelligence-card.svelte";
 import AttendanceTrendsCard from "./cards/attendance-trends-card.svelte";
 import TotalStudentsCard from "./cards/total-students-card.svelte";
 import GenderDistributionCard from "./cards/gender-distribution-card.svelte";

@@ -1,18 +1,18 @@
 <script lang="ts">
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
-import * as m from "$lib/paraglide/messages";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
-import { api } from "$lib/api/client";
-import { isDesktopApp } from "$lib/api/runtime";
-import { extractErrorMessage } from "$lib/api";
-import type { AppInfo, ReleaseChangelogItem } from "$lib/api/types";
-import { formatDate as formatOrgDate } from "$lib/core/i18n";
+import { api } from "#lib/api/client";
+import { isDesktopApp } from "#lib/api/runtime";
+import { extractErrorMessage } from "#lib/api";
+import type { AppInfo, ReleaseChangelogItem } from "#lib/api/types";
+import { formatDate as formatOrgDate } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import { ArrowPath, Sparkles } from "@orbis/icons";
-import ReleaseMarkdown from "$lib/features/system/release-markdown.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { updateManager } from "$lib/features/system/update-manager.svelte";
+import ReleaseMarkdown from "#lib/features/system/release-markdown.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import { updateManager } from "#lib/features/system/update-manager.svelte";
 
 let releases = $state<ReleaseChangelogItem[]>([]);
 let appInfo = $state<AppInfo | null>(null);

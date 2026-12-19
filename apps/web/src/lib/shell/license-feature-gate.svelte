@@ -1,13 +1,13 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { effectiveContext, licenseStore, uiStore } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { effectiveContext, licenseStore, uiStore } from "#lib/stores";
 import { Button, toast } from "@orbis/ui";
 import { HoldButton } from "@orbis/ui/hold-button";
 import { MULVERSE_URLS } from "@orbis/utils";
 import type { Snippet } from "svelte";
-import type { EntitlementKey } from "$lib/api/types";
+import type { EntitlementKey } from "#lib/api/types";
 
 let {
   feature = null,

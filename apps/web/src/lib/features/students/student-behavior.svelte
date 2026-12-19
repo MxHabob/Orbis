@@ -3,22 +3,22 @@
   Behavior incidents log and AI-assisted evaluation summary.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type BehaviorRecordDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage, type BehaviorRecordDto } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { Plus, Sparkles } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { getLocale } from "$lib/paraglide/runtime";
-import BehaviorRecordDialog from "$lib/features/students/components/behavior-record-dialog.svelte";
-import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
+import { getLocale } from "#lib/paraglide/runtime";
+import BehaviorRecordDialog from "#lib/features/students/components/behavior-record-dialog.svelte";
+import StudentSectionState from "#lib/features/students/components/student-section-state.svelte";
 import {
   createRecordBehaviorMutation,
   createStudentBehaviorQuery,
-} from "$lib/features/students/queries";
+} from "#lib/features/students/queries";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { behaviorFilterFields } from "$lib/core/filter-configs";
+import { behaviorFilterFields } from "#lib/core/filter-configs";
 
 let { orgId, studentId }: { orgId: string; studentId: string } = $props();
 

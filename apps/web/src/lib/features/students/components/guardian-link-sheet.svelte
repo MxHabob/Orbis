@@ -4,8 +4,8 @@
 -->
 <script lang="ts">
 import * as Sheet from "@orbis/ui/sheet";
-import GuardianForm from "$lib/features/students/components/guardian-form.svelte";
-import type { GuardianDto } from "$lib/api";
+import GuardianForm from "#lib/features/students/components/guardian-form.svelte";
+import type { GuardianDto } from "#lib/api";
 
 let {
   open = $bindable(false),

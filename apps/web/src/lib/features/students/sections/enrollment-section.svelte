@@ -1,11 +1,11 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { BookOpen } from "@orbis/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Label } from "@orbis/ui/label";
-import { SectionSelect } from "$lib/features/academics";
-import CapacityIndicator from "$lib/shared/components/capacity-indicator.svelte";
-import StudyModeSelect from "$lib/shared/components/study-mode-select.svelte";
+import { SectionSelect } from "#lib/features/academics";
+import CapacityIndicator from "#lib/shared/components/capacity-indicator.svelte";
+import StudyModeSelect from "#lib/shared/components/study-mode-select.svelte";
 import type { StudentFormState } from "../form-state.svelte";
 
 let { state }: { state: StudentFormState } = $props();

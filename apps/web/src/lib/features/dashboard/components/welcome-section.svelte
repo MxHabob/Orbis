@@ -1,9 +1,9 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { quadOut } from "svelte/easing";
 import { fly } from "svelte/transition";
-import { localizeHref } from "$lib/paraglide/runtime";
-import type { DashboardCountsDto } from "$lib/api/types";
+import { localizeHref } from "#lib/paraglide/runtime";
+import type { DashboardCountsDto } from "#lib/api/types";
 import DashboardGreeting from "./dashboard-greeting.svelte";
 
 let {

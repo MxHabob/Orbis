@@ -9,17 +9,17 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import { extractErrorMessage } from "$lib/api";
-import { formatCurrency, l } from "$lib/core/i18n";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+import { extractErrorMessage } from "#lib/api";
+import { formatCurrency, l } from "#lib/core/i18n";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
 import { createCostCentersQuery, createFinanceOverviewQuery } from "./queries";
-import * as m from "$lib/paraglide/messages";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import ErrorState from "$lib/shared/components/error-state.svelte";
-import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
-import { getDateRangeForPreset } from "$lib/shared/components/date-range";
-import { FinanceSkeleton } from "$lib/shared/components/skeletons";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import * as m from "#lib/paraglide/messages";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import ErrorState from "#lib/shared/components/error-state.svelte";
+import DateRangeFilter from "#lib/shared/components/date-range-filter.svelte";
+import { getDateRangeForPreset } from "#lib/shared/components/date-range";
+import { FinanceSkeleton } from "#lib/shared/components/skeletons";
+import { orgContext } from "#lib/stores/org-context.svelte";
 
 let { orgId }: { orgId: string } = $props();
 let dateRange = $state(getDateRangeForPreset("all_time"));

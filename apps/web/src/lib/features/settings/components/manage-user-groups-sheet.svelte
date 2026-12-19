@@ -6,9 +6,9 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import { api } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import { api } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import {
   Sheet,
@@ -19,7 +19,7 @@ import {
 } from "@orbis/ui/sheet";
 import { toast } from "@orbis/ui";
 import { ArrowPath, UserGroup } from "@orbis/icons";
-import { GroupSelector } from "$lib/features/groups";
+import { GroupSelector } from "#lib/features/groups";
 
 interface Props {
   open?: boolean;

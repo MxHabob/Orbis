@@ -1,12 +1,12 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Input } from "@orbis/ui/input";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
-import CopyableInput from "$lib/shared/components/copyable-input.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
+import CopyableInput from "#lib/shared/components/copyable-input.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 interface Props {
   slug: string;

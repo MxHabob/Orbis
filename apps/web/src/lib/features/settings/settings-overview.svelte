@@ -1,14 +1,14 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { extractErrorMessage } from "#lib/api";
 import { toast } from "@orbis/ui";
-import { changeAppLocale } from "$lib/core/i18n";
+import { changeAppLocale } from "#lib/core/i18n";
 import {
   createOrganizationQuery,
   createUpdateOrganizationMutation,
 } from "./queries";
 import GeneralSettingsForm from "./components/general-settings-form.svelte";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
 
 let { orgId }: { orgId: string } = $props();
 

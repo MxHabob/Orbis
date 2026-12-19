@@ -5,8 +5,8 @@ using <MainViewport>. Uses the shared SidebarNav component.
 Groups: General / Assessment & Grades / Outputs
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { createSectionsQuery } from "$lib/features/academics/queries";
+import * as m from "#lib/paraglide/messages";
+import { createSectionsQuery } from "#lib/features/academics/queries";
 import {
   AcademicCap,
   BookOpen,
@@ -17,11 +17,11 @@ import {
   TaskList,
   UserBadgeCheck,
 } from "@orbis/icons";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SidebarNav from "$lib/shell/sidebar-nav.svelte";
-import PermissionGate from "$lib/shell/permission-gate.svelte";
-import ArchivedBanner from "$lib/features/academics/archived-banner.svelte";
-import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import SidebarNav from "#lib/shell/sidebar-nav.svelte";
+import PermissionGate from "#lib/shell/permission-gate.svelte";
+import ArchivedBanner from "#lib/features/academics/archived-banner.svelte";
+import { MODULE_PERMISSIONS } from "#lib/core/iam/route-permissions";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
 

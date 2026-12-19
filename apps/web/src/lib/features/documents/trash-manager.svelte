@@ -4,7 +4,7 @@
   Built with Svelte 5 runes, batch operations, restoration, and permanent purge.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -18,7 +18,7 @@ import {
   Check,
   XMark,
 } from "@orbis/icons";
-import { confirmStore } from "$lib/stores";
+import { confirmStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
 import {
   useTrashDocuments,
@@ -26,23 +26,23 @@ import {
   usePurgeDocument,
   resolveDocumentUrl,
   getDocumentSource,
-} from "$lib/features/documents/queries";
-import TrashDocumentCard from "$lib/features/documents/trash-document-card.svelte";
-import ArchiveSelectionCell from "$lib/features/documents/archive-selection-cell.svelte";
-import ArchivePreviewSheet from "$lib/features/documents/archive-preview-sheet.svelte";
-import ArchiveLoading from "$lib/features/documents/archive-loading.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+} from "#lib/features/documents/queries";
+import TrashDocumentCard from "#lib/features/documents/trash-document-card.svelte";
+import ArchiveSelectionCell from "#lib/features/documents/archive-selection-cell.svelte";
+import ArchivePreviewSheet from "#lib/features/documents/archive-preview-sheet.svelte";
+import ArchiveLoading from "#lib/features/documents/archive-loading.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
-} from "$lib/shared/components/searchable-multi-filter.svelte";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
+} from "#lib/shared/components/searchable-multi-filter.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
 import {
   OrbisGrid,
   type GridActionEvent,
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
-import { getLocale } from "$lib/paraglide/runtime";
-import type { DocumentDto } from "$lib/api";
+import { getLocale } from "#lib/paraglide/runtime";
+import type { DocumentDto } from "#lib/api";
 
 let {
   orgId,

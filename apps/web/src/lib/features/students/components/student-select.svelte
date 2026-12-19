@@ -4,11 +4,11 @@
 -->
 <script lang="ts">
 import { page } from "$app/state";
-import { l } from "$lib/core/i18n";
-import { createStudentsQuery } from "$lib/features/students/queries";
-import * as m from "$lib/paraglide/messages";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import { authStore } from "$lib/stores";
+import { l } from "#lib/core/i18n";
+import { createStudentsQuery } from "#lib/features/students/queries";
+import * as m from "#lib/paraglide/messages";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import { authStore } from "#lib/stores";
 
 interface Props {
   value?: string | null;

@@ -1,14 +1,14 @@
 <script lang="ts">
 import { LoadingIndicator, toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type OrgUnitDto,
   type RoomDto,
-} from "$lib/api";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+} from "#lib/api";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
 import {
   createOnboardingRoomsQuery,
   useOnboardingQueryClient,
@@ -29,7 +29,7 @@ import OnboardingSection from "../onboarding-section.svelte";
 import OnboardingPresetBar from "../components/onboarding-preset-bar.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import DeleteRecordButton from "../components/delete-record-button.svelte";
 
 let { orgId }: { orgId: string } = $props();

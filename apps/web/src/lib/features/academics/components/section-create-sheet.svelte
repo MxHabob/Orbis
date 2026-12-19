@@ -8,8 +8,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@orbis/ui/tabs";
 import SectionForm from "./section-form.svelte";
 import SectionBulkForm from "./section-bulk-form.svelte";
-import * as m from "$lib/paraglide/messages";
-import type { SectionDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import type { SectionDto } from "#lib/api";
 
 type CreateMode = "single" | "bulk";
 

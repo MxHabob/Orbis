@@ -20,15 +20,15 @@ Follows GitButler's "Chrome Shell" pattern:
 <script lang="ts">
 import AppSidebar from "./app-sidebar.svelte";
 import StatusBar from "./status-bar.svelte";
-import { licenseStore, uiStore } from "$lib/stores";
+import { licenseStore, uiStore } from "#lib/stores";
 import type { Snippet } from "svelte";
 import { slide } from "svelte/transition";
 import { page } from "$app/state";
 import { useQueryClient } from "@tanstack/svelte-query";
 import LicenseFeatureGate from "./license-feature-gate.svelte";
-import AskOrbisSidebar from "$lib/features/ai/views/sidebar.svelte";
-import type { EntitlementKey } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
+import AskOrbisSidebar from "#lib/features/ai/views/sidebar.svelte";
+import type { EntitlementKey } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
 
 let {
   orgId,

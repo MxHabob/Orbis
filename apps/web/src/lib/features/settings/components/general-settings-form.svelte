@@ -1,7 +1,7 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import InfoSettingsCard from "./info-settings-card.svelte";
 import BrandingSettingsCard from "./branding-settings-card.svelte";
 import RegionalSettingsCard from "./regional-settings-card.svelte";
@@ -11,14 +11,14 @@ import BranchSettingsCard from "./branch-settings-card.svelte";
 import OrganizationProfileSettingsCard from "./organization-profile-settings-card.svelte";
 import StaticDataSettingsCard from "./static-data-settings-card.svelte";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import { toast } from "@orbis/ui";
 
-import { api, type OrganizationSettingsDto } from "$lib/api";
+import { api, type OrganizationSettingsDto } from "#lib/api";
 import { generalSettingsInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import { systemStore } from "$lib/stores";
-import { formatLicensePlan } from "$lib/utils/license";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import { systemStore } from "#lib/stores";
+import { formatLicensePlan } from "#lib/utils/license";
 
 let { org, orgId, isSaving, onsave, onsaveavatar, onremove, onlanguagechange } =
   $props<{

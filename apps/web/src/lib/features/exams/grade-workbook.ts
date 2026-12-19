@@ -1,13 +1,17 @@
-﻿import * as XLSX from "xlsx-js-style";
-import type { RecordGradeItemRequest } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
-import { excelStyles, setCellStyle } from "$lib/shared/utils/excel-styles";
+﻿import ExcelJS from "exceljs";
+import type { RecordGradeItemRequest } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
+import {
+  encodeCellRef,
+  excelStyles,
+  setCellStyle,
+  unwrapExcelCellValue,
+} from "#lib/shared/utils/excel-styles";
 import {
   gradeStatus,
   makeGradeItem,
   parseSheetScore,
   savedScore,
-  type SheetComponent,
   type SheetRow,
   type SheetScore,
   type SheetSubject,
@@ -139,12 +143,11 @@ export function buildGradeWorkbook(
     arabic: boolean;
   },
   scopes: GradeWorkbookSheet[],
-) {
-  const workbook = XLSX.utils.book_new();
-  workbook.Workbook = { Views: [{ RTL: context.arabic }] };
+): ExcelJS.Workbook {
+  const workbook = new ExcelJS.Workbook();
   const manifest = [[manifestVersion, context.orgId, context.periodId]];
   for (const scope of scopes) {
-    const name = safeSheetName(scope.sectionName, workbook.SheetNames.length);
+    const name = safeSheetName(scope.sectionName, workbook.worksheets.length);
     const subjects = scope.subjects.filter(
       (subject) => subject.components.length,
     );
@@ -164,7 +167,10 @@ export function buildGradeWorkbook(
       },
     ]);
     const groupLabels = identityFields.map(() => "");
-    const merges: XLSX.Range[] = [];
+    const merges: Array<{
+      s: { r: number; c: number };
+      e: { r: number; c: number };
+    }> = [];
     let col = identityFields.length;
     const subtotalColumns: number[] = [];
     for (const subject of subjects) {
@@ -196,7 +202,7 @@ export function buildGradeWorkbook(
     merges.push({ s: { r: 2, c: 0 }, e: { r: 3, c: 0 } });
     merges.push({ s: { r: 2, c: 1 }, e: { r: 3, c: 1 } });
     merges.push({ s: { r: 2, c: 2 }, e: { r: 3, c: 2 } });
-    // Start the heading at the first visible (# / student name) column.
+
     const snapshotFields = fieldsInSnapshotOrder(scope.subjects);
     const headers = [
       [
@@ -236,31 +242,51 @@ export function buildGradeWorkbook(
       ),
       ...layout.map((column) => row[column.key] ?? ""),
     ]);
-    const sheet = XLSX.utils.aoa_to_sheet([...headers, ...values]);
+
+    const sheet = workbook.addWorksheet(name, {
+      views: [{ rightToLeft: context.arabic }],
+    });
+    for (const row of headers) {
+      sheet.addRow(row);
+    }
+    for (const row of values) {
+      sheet.addRow(row);
+    }
+
     const maxNameLen = scope.rows.reduce(
       (max, row) => Math.max(max, studentText(row, context.arabic).length),
       18,
     );
-    sheet["!rows"] = [
-      { hpt: 30 },
-      { hpt: 24 },
-      { hpt: 24 },
-      { hpt: 20 },
-      { hidden: true },
-      ...values.map(() => ({ hpt: 20 })),
-    ];
-    sheet["!cols"] = [
-      { wch: 6 },
-      { wch: Math.max(30, Math.min(48, maxNameLen + 6)) },
-      { wch: 18 },
+    sheet.getRow(1).height = 30;
+    sheet.getRow(2).height = 24;
+    sheet.getRow(3).height = 24;
+    sheet.getRow(4).height = 20;
+    sheet.getRow(5).hidden = true;
+    for (let i = 0; i < values.length; i++) {
+      sheet.getRow(firstStudentRow + 1 + i).height = 20;
+    }
+
+    sheet.columns = [
+      { width: 6 },
+      { width: Math.max(30, Math.min(48, maxNameLen + 6)) },
+      { width: 18 },
       { hidden: true },
       { hidden: true },
       { hidden: true },
       ...layout.map((column) => ({
-        wch: Math.max(13, Math.min(22, column.label.length + 5)),
+        width: Math.max(13, Math.min(22, column.label.length + 5)),
       })),
     ];
-    sheet["!merges"] = merges;
+
+    for (const merge of merges) {
+      sheet.mergeCells(
+        merge.s.r + 1,
+        merge.s.c + 1,
+        merge.e.r + 1,
+        merge.e.c + 1,
+      );
+    }
+
     const lastCol = subtotalColumns.length ? col : Math.max(1, col - 1);
     const subtotalSet = new Set(subtotalColumns);
     const grandTotalCol = subtotalColumns.length ? col : -1;
@@ -320,15 +346,10 @@ export function buildGradeWorkbook(
       const end = start + subject.components.length;
       for (let index = 0; index < values.length; index++) {
         const r = firstStudentRow + index;
-        const range = XLSX.utils.encode_range({
-          s: { r, c: start },
-          e: { r, c: end - 1 },
-        });
+        const range = `${encodeCellRef(r, start)}:${encodeCellRef(r, end - 1)}`;
         const subtotal = values[index]?.[end];
-        sheet[XLSX.utils.encode_cell({ r, c: end })] = {
-          t: typeof subtotal === "number" ? "n" : "s",
-          v: typeof subtotal === "number" ? subtotal : "",
-          f:
+        sheet.getCell(r + 1, end + 1).value = {
+          formula:
             "IF(COUNT(" +
             range +
             ")+COUNTIF(" +
@@ -338,6 +359,7 @@ export function buildGradeWorkbook(
             ',"\u063a")=0,"",SUM(' +
             range +
             "))",
+          result: typeof subtotal === "number" ? subtotal : undefined,
         };
       }
       start = end + 1;
@@ -345,14 +367,11 @@ export function buildGradeWorkbook(
     if (subtotalColumns.length) {
       for (let index = 0; index < values.length; index++) {
         const r = firstStudentRow + index;
-        const cells = subtotalColumns
-          .map((c) => XLSX.utils.encode_cell({ r, c }))
-          .join(",");
+        const cells = subtotalColumns.map((c) => encodeCellRef(r, c)).join(",");
         const total = scope.rows[index]?.total;
-        sheet[XLSX.utils.encode_cell({ r, c: col })] = {
-          t: typeof total === "number" ? "n" : "s",
-          v: typeof total === "number" ? total : "",
-          f: "IF(COUNT(" + cells + ')=0,"",SUM(' + cells + "))",
+        sheet.getCell(r + 1, col + 1).value = {
+          formula: "IF(COUNT(" + cells + ')=0,"",SUM(' + cells + "))",
+          result: typeof total === "number" ? total : undefined,
         };
       }
     }
@@ -407,7 +426,7 @@ export function buildGradeWorkbook(
         );
       }
     }
-    XLSX.utils.book_append_sheet(workbook, sheet, name);
+
     manifest.push([
       name,
       scope.sectionId,
@@ -415,13 +434,17 @@ export function buildGradeWorkbook(
       schemaOf(scope.subjects),
     ]);
   }
-  const guide = XLSX.utils.aoa_to_sheet([
-    [m.exams_workbook_guide()],
-    [m.exams_workbook_guide_scores()],
-    [m.exams_workbook_guide_scope()],
-  ]);
-  guide["!cols"] = [{ wch: 100 }];
-  guide["!rows"] = [{ hpt: 28 }, { hpt: 24 }, { hpt: 24 }];
+
+  const guide = workbook.addWorksheet(m.exams_workbook_guide(), {
+    views: [{ rightToLeft: context.arabic }],
+  });
+  guide.addRow([m.exams_workbook_guide()]);
+  guide.addRow([m.exams_workbook_guide_scores()]);
+  guide.addRow([m.exams_workbook_guide_scope()]);
+  guide.columns = [{ width: 100 }];
+  guide.getRow(1).height = 28;
+  guide.getRow(2).height = 24;
+  guide.getRow(3).height = 24;
   setCellStyle(guide, 0, 0, excelStyles.titleBanner(context.arabic));
   setCellStyle(
     guide,
@@ -443,31 +466,27 @@ export function buildGradeWorkbook(
       wrapText: true,
     }),
   );
-  XLSX.utils.book_append_sheet(workbook, guide, m.exams_workbook_guide());
-  XLSX.utils.book_append_sheet(
-    workbook,
-    XLSX.utils.aoa_to_sheet(manifest),
-    manifestName,
-  );
-  workbook.Workbook.Sheets = workbook.SheetNames.map((sheetName) => ({
-    name: sheetName,
-    Hidden: sheetName === manifestName ? 2 : 0,
-  }));
+
+  const manifestSheet = workbook.addWorksheet(manifestName, {
+    state: "veryHidden",
+  });
+  for (const row of manifest) {
+    manifestSheet.addRow(row);
+  }
   return workbook;
 }
 
-export function isGradeWorkbook(workbook: XLSX.WorkBook) {
-  return Boolean(workbook.Sheets[manifestName]);
+export function isGradeWorkbook(workbook: ExcelJS.Workbook) {
+  return Boolean(workbook.getWorksheet(manifestName));
 }
 
 export async function downloadGradeWorkbook(
-  workbook: XLSX.WorkBook,
+  workbook: ExcelJS.Workbook,
   filename: string,
 ) {
-  const { saveExportedFile } = await import("$lib/shared/utils/download");
-  const bytes = new Uint8Array(
-    XLSX.write(workbook, { bookType: "xlsx", type: "array" }),
-  );
+  const { saveExportedFile } = await import("#lib/shared/utils/download");
+  const buffer = await workbook.xlsx.writeBuffer();
+  const bytes = new Uint8Array(buffer);
   return saveExportedFile({
     data: bytes,
     filename,
@@ -478,18 +497,34 @@ export async function downloadGradeWorkbook(
   });
 }
 
+function sheetToAoA(sheet: ExcelJS.Worksheet): unknown[][] {
+  const rows: unknown[][] = [];
+  const maxRow = sheet.rowCount;
+  const maxCol = sheet.columnCount;
+  for (let r = 1; r <= maxRow; r++) {
+    const row = sheet.getRow(r);
+    const values: unknown[] = new Array(maxCol);
+    for (let c = 1; c <= maxCol; c++) {
+      const val = unwrapExcelCellValue(row.getCell(c).value);
+      values[c - 1] = val ?? "";
+    }
+    rows.push(values);
+  }
+  return rows;
+}
+
 function readManifest(
-  workbook: XLSX.WorkBook,
+  workbook: ExcelJS.Workbook,
   context: GradeWorkbookContext,
 ): SheetManifest[] {
-  const manifest = workbook.Sheets[manifestName];
+  const manifest = workbook.getWorksheet(manifestName);
   if (!manifest) throw new Error(m.exams_workbook_template_required());
-  const [[version, orgId, periodId] = [], ...entries] =
-    XLSX.utils.sheet_to_json<string[]>(manifest, {
-      header: 1,
-      raw: false,
-      blankrows: false,
-    });
+  const rawRows = sheetToAoA(manifest).filter((row) =>
+    row.some((cell) => String(cell ?? "").trim() !== ""),
+  );
+  const [[version, orgId, periodId] = [], ...entries] = rawRows.map((row) =>
+    row.map((cell) => String(cell ?? "")),
+  );
   if (
     version !== manifestVersion ||
     orgId !== context.orgId ||
@@ -508,7 +543,7 @@ function readManifest(
       !schema ||
       names.has(name) ||
       sectionIds.has(sectionId) ||
-      !workbook.Sheets[name]
+      !workbook.getWorksheet(name)
     ) {
       throw new Error(m.exams_grade_sheet_file_context());
     }
@@ -541,7 +576,7 @@ function readSnapshot(value: unknown): [SheetScore, string | null][] | null {
 }
 
 export async function reviewGradeWorkbook(
-  workbook: XLSX.WorkBook,
+  workbook: ExcelJS.Workbook,
   context: GradeWorkbookContext,
   loadSheet: (sectionId: string) => Promise<GradeWorkbookSheet>,
   arabic: boolean,
@@ -562,7 +597,7 @@ export async function reviewGradeWorkbook(
           ? ""
           : col === undefined
             ? ` · ${row + 1}`
-            : ` · ${XLSX.utils.encode_cell({ r: row, c: col })}`;
+            : ` · ${encodeCellRef(row, col)}`;
       plan.errors.push(`${scope.sectionName}${address} — ${message}`);
     };
     if (
@@ -573,13 +608,8 @@ export async function reviewGradeWorkbook(
       continue;
     }
     const fields = fieldsInSnapshotOrder(scope.subjects);
-    const sheet = workbook.Sheets[entry.name]!;
-    const data = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
-      header: 1,
-      raw: true,
-      defval: "",
-      range: 0,
-    });
+    const sheet = workbook.getWorksheet(entry.name)!;
+    const data = sheetToAoA(sheet);
     const keys = (data[fieldRow] ?? []).map(String);
     const indexByKey = new Map<string, number>();
     for (const [index, key] of keys.entries()) {

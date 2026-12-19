@@ -281,7 +281,7 @@ impl AppState {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| format!("Failed to create AppData dir: {e}"))?;
             }
-            std::fs::write(&secret_path, &secret)
+            write_private_secret(&secret_path, &secret)
                 .map_err(|e| format!("Failed to write JWT secret: {e}"))?;
             Ok(secret)
         }
@@ -306,9 +306,24 @@ impl AppState {
                 std::fs::create_dir_all(parent)
                     .map_err(|error| format!("Failed to create AppData dir: {error}"))?;
             }
-            std::fs::write(&key_path, &key)
+            write_private_secret(&key_path, &key)
                 .map_err(|error| format!("Failed to write MFA encryption key: {error}"))?;
             Ok(key)
         }
     }
+}
+
+fn write_private_secret(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(contents.as_bytes())?;
+    file.sync_all()?;
+    Ok(())
 }

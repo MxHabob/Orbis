@@ -4,9 +4,9 @@ Layout for Multi-Branch Management & Institutional Governance.
 Wraps all branch sub-routes with the shared SecondaryMenu navigation bar.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
 import { BuildingOffice, ShieldCheck } from "@orbis/icons";
 
 import type { Snippet } from "svelte";

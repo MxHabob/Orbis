@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 import type { Component, Snippet } from "svelte";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { Card } from "@orbis/ui/card";
 import { Skeleton } from "@orbis/ui/skeleton";
 

@@ -1,8 +1,8 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, type RoleDto } from "$lib/api";
-import { formatDate, l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { api, type RoleDto } from "#lib/api";
+import { formatDate, l } from "#lib/core/i18n";
 import { createQuery } from "@tanstack/svelte-query";
 import { Card } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
@@ -21,7 +21,7 @@ import {
   UserBadgeCheck,
   XMark,
 } from "@orbis/icons";
-import type { OverrideRequestDto } from "$lib/api/types";
+import type { OverrideRequestDto } from "#lib/api/types";
 
 let {
   request,

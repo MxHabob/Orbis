@@ -3,13 +3,13 @@
 Dedicated page for institutional branch policies and data isolation governance.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
 import { onMount } from "svelte";
-import { api, extractErrorMessage } from "$lib/api";
+import { api, extractErrorMessage } from "#lib/api";
 import { toast } from "@orbis/ui";
 
-import BranchSettingsCard from "$lib/features/settings/components/branch-settings-card.svelte";
+import BranchSettingsCard from "#lib/features/settings/components/branch-settings-card.svelte";
 
 let orgId = $derived((page.params.orgId as string) || "");
 let currentOrg = $state<any>(null);

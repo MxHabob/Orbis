@@ -5,7 +5,7 @@
   Supports optional primary/assistant/substitute teachers, unassigning, and deleting unused links.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { untrack } from "svelte";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -17,24 +17,24 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import { api, extractErrorMessage } from "$lib/api";
+import { api, extractErrorMessage } from "#lib/api";
 import type {
   SectionSubjectDto,
   AssessmentSchemeDto,
   AssignSectionSubjectRequest,
   UpdateSectionSubjectRequest,
-} from "$lib/api";
+} from "#lib/api";
 import { toast } from "@orbis/ui";
 import { Trash } from "@orbis/icons";
-import { confirmStore } from "$lib/stores/confirm.svelte";
+import { confirmStore } from "#lib/stores/confirm.svelte";
 
-import SectionSelect from "$lib/features/academics/components/section-select.svelte";
-import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
-import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
+import SubjectSelect from "#lib/features/academics/components/subject-select.svelte";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
+import TeacherSelect from "#lib/features/academics/components/teacher-select.svelte";
+import AssessmentSchemeSelect from "#lib/features/academics/components/assessment-scheme-select.svelte";
 import { classSubjectFormInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
 
 let {

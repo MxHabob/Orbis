@@ -1,18 +1,18 @@
 <!-- @component StepReview -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   type OnboardingFormModel,
   EDUCATIONAL_TRACK_OPTIONS,
   ORGANIZATION_SIZE_OPTIONS,
 } from "../types";
 import { setupRegions, regionName } from "../setup-regions";
-import type { BootstrapResult } from "$lib/api/types";
+import type { BootstrapResult } from "#lib/api/types";
 import { getBlueprint } from "@orbis/blueprints";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent } from "@orbis/ui/card";
-import StatusStage from "$lib/shared/components/status-stage.svelte";
+import StatusStage from "#lib/shared/components/status-stage.svelte";
 
 let {
   form,

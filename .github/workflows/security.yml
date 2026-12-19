@@ -28,14 +28,29 @@ jobs:
 
       - name: Audit Rust dependencies (API)
         uses: rustsec/audit-check@v2
-        continue-on-error: true
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           working-directory: apps/api-rust
 
       - name: Audit Rust dependencies (Desktop)
         uses: rustsec/audit-check@v2
-        continue-on-error: true
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           working-directory: apps/desktop/src-tauri
+
+  js-audit:
+    name: JavaScript · Dependency Security Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - name: Audit workspace dependencies
+        run: bun audit --audit-level=high

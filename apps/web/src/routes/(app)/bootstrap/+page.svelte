@@ -5,11 +5,11 @@
   Organization, Administrator, IAM, Currencies, Chart of Accounts.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
-import { licenseStore, uiStore } from "$lib/stores";
-import StatusStage from "$lib/shared/components/status-stage.svelte";
-import { BootstrapWizard } from "$lib/features/bootstrap";
+import { licenseStore, uiStore } from "#lib/stores";
+import StatusStage from "#lib/shared/components/status-stage.svelte";
+import { BootstrapWizard } from "#lib/features/bootstrap";
 
 let licenseReady = $state(false);
 
@@ -32,7 +32,7 @@ onMount(async () => {
 {/if}
 
 {#if uiStore.showActivationDialog}
-  {#await import("$lib/shell/activation-dialog.svelte") then { default: ActivationDialog }}
+  {#await import("#lib/shell/activation-dialog.svelte") then { default: ActivationDialog }}
     <ActivationDialog bind:open={uiStore.showActivationDialog} />
   {/await}
 {/if}

@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import {
@@ -19,15 +19,15 @@ import {
 import { Plus, Trash } from "@orbis/icons";
 import SplitActionMenu, {
   type SplitActionItem,
-} from "$lib/shared/components/split-action-menu.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import ExamScheduleSelect from "$lib/features/exams/components/exam-schedule-select.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import ExamScheduleSelect from "#lib/features/exams/components/exam-schedule-select.svelte";
 import type {
   ExamScheduleDto,
   SectionDto,
   SectionSubjectDto,
   SubjectDto,
-} from "$lib/api";
+} from "#lib/api";
 
 let {
   schedules,

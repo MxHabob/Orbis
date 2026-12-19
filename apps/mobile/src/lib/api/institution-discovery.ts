@@ -68,9 +68,7 @@ function createLocalInstitution(
   }
 
   if (!isAllowedInstitutionEndpoint(url.toString())) {
-    throw new Error(
-      "Local HTTP is allowed only for private IPv4 addresses; other servers must use HTTPS.",
-    );
+    throw new Error("Server address must use a valid HTTPS URL.");
   }
 
   const endpointUrl = url.toString().replace(/\/+$/, "");
@@ -115,18 +113,21 @@ export function createDiscoveredLocalInstitution(
   const name = service.txt.name?.trim() || service.name.trim();
   if (name.length < 2 || name.length > 100) return null;
 
-  const scheme =
-    service.txt.scheme?.trim().toLowerCase() === "https" ? "https" : "http";
+  const scheme = service.txt.scheme?.trim().toLowerCase();
+  if (scheme !== "https") return null;
+
   const advertisedHost = service.txt.host?.trim().toLowerCase();
-  const targetHost =
-    advertisedHost &&
-    advertisedHost.includes(".") &&
-    !advertisedHost.endsWith(".local")
-      ? advertisedHost
-      : address;
+  if (
+    !advertisedHost ||
+    !advertisedHost.includes(".") ||
+    advertisedHost.endsWith(".local")
+  ) {
+    return null;
+  }
+
   const institution = createLocalInstitution(
     name,
-    `${scheme}://${targetHost}:${service.port}`,
+    `https://${advertisedHost}:${service.port}`,
   );
   const organizationId = service.txt.organization_id;
   const hasValidOrganizationId =
@@ -339,11 +340,12 @@ export function isAllowedInstitutionEndpoint(value: string): boolean {
       !url.search &&
       !url.hash;
 
-    return (
-      hasSafeComponents &&
-      (url.protocol === "https:" ||
-        (url.protocol === "http:" && isPrivateIpv4Address(url.hostname)))
-    );
+    const isDevLoopback =
+      __DEV__ &&
+      url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "10.0.2.2"].includes(url.hostname);
+
+    return hasSafeComponents && (url.protocol === "https:" || isDevLoopback);
   } catch {
     return false;
   }

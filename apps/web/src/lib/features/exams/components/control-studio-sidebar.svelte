@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatDate } from "#lib/core/i18n";
 import {
   ArrowRight,
   Calendar,
@@ -14,8 +14,8 @@ import {
   Users,
 } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
-import type { ExamSessionDto } from "$lib/api";
-import ExamStatusBadge from "$lib/features/exams/components/status-badge.svelte";
+import type { ExamSessionDto } from "#lib/api";
+import ExamStatusBadge from "#lib/features/exams/components/status-badge.svelte";
 
 export type ControlStudioTab =
   | "schedules"

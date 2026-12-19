@@ -13,18 +13,18 @@ import {
   queryKeys,
   type AcademicCalendarDto,
   type CalendarDefaultsDto,
-} from "$lib/api";
-import * as m from "$lib/paraglide/messages";
-import { academicContext, orgContext } from "$lib/stores";
-import { createOnboardingDefaultsQuery } from "$lib/features/onboarding-wizard/onboarding-queries";
+} from "#lib/api";
+import * as m from "#lib/paraglide/messages";
+import { academicContext, orgContext } from "#lib/stores";
+import { createOnboardingDefaultsQuery } from "#lib/features/onboarding-wizard/onboarding-queries";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { FormField } from "@orbis/ui";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 
 let {
   orgId,

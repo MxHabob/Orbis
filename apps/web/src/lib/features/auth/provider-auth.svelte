@@ -4,21 +4,21 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
-import { api } from "$lib/api";
-import { authStore } from "$lib/stores";
+import { api } from "#lib/api";
+import { authStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { CheckCircle, InfoCircle, Refresh } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 
-import { isDesktopApp } from "$lib/api/runtime";
-import BackgroundPattern from "$lib/features/auth/components/background-pattern.svelte";
-import MfaChallengeModal from "$lib/features/auth/components/mfa-challenge-modal.svelte";
+import { isDesktopApp } from "#lib/api/runtime";
+import BackgroundPattern from "#lib/features/auth/components/background-pattern.svelte";
+import MfaChallengeModal from "#lib/features/auth/components/mfa-challenge-modal.svelte";
 
 let { provider }: { provider?: string } = $props();
 

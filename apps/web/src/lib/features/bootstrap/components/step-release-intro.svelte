@@ -1,14 +1,14 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createQuery } from "@tanstack/svelte-query";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import { Badge } from "@orbis/ui/badge";
 import { Card, CardContent } from "@orbis/ui/card";
 import { Calendar, Sparkles } from "@orbis/icons";
-import ReleaseMarkdown from "$lib/features/system/release-markdown.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { formatDate as formatOrgDate } from "$lib/core/i18n";
-import { createChangelogQuery } from "$lib/features/auth/queries";
+import ReleaseMarkdown from "#lib/features/system/release-markdown.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import { formatDate as formatOrgDate } from "#lib/core/i18n";
+import { createChangelogQuery } from "#lib/features/auth/queries";
 
 const appInfoQuery = createQuery(() => ({
   queryKey: ["system", "app-info"] as const,

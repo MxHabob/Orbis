@@ -1,10 +1,10 @@
 import { createQuery } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatDate } from "#lib/core/i18n";
 import { toast } from "@orbis/ui";
 import { Check, Pencil } from "@orbis/icons";
-import type { SplitActionItem } from "$lib/shared/components/split-action-menu.svelte";
+import type { SplitActionItem } from "#lib/shared/components/split-action-menu.svelte";
 import {
   api,
   extractErrorMessage,
@@ -19,22 +19,22 @@ import {
   type SectionSubjectDto,
   type StudentDto,
   type SubjectDto,
-} from "$lib/api";
-import { confirmStore, effectiveContext } from "$lib/stores";
+} from "#lib/api";
+import { confirmStore, effectiveContext } from "#lib/stores";
 import {
   createClassesQuery,
   createPeriodsQuery,
   createRoomsQuery,
   createSubjectsQuery,
-} from "$lib/features/academics";
-import { academicPeriodChain } from "$lib/features/academics/period-chain";
+} from "#lib/features/academics";
+import { academicPeriodChain } from "#lib/features/academics/period-chain";
 import {
   loadPeriodEnrollments,
   loadPeriodStudents,
   resolveEffectiveEnrollments,
-} from "$lib/features/exams/session-details-loader";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import { createStudentsQuery } from "$lib/features/students/queries";
+} from "#lib/features/exams/session-details-loader";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
+import { createStudentsQuery } from "#lib/features/students/queries";
 import {
   createDeleteProctorMutation,
   createDeleteSeatingMutation,
@@ -45,11 +45,11 @@ import {
   createGenerateSeatingMutation,
   createUpdateExamHallMutation,
   createUpdateSessionMutation,
-} from "$lib/features/exams/queries";
+} from "#lib/features/exams/queries";
 import type {
   SeatingDistributionMode,
   SeatingFillMode,
-} from "$lib/features/exams/seating-distribution";
+} from "#lib/features/exams/seating-distribution";
 
 export function createExamSessionStudioState(
   getOrgId: () => string,

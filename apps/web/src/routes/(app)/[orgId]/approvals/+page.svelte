@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import ApprovalsManager from "$lib/features/settings/approvals-manager.svelte";
+import ApprovalsManager from "#lib/features/settings/approvals-manager.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 const requestedTab = $derived(page.url.searchParams.get("tab"));

@@ -1,6 +1,6 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import {
@@ -25,7 +25,7 @@ import {
   type CreateFolderRequest,
   type CreateCurriculumFolderRequest,
   type StudentDetailDto,
-} from "$lib/api";
+} from "#lib/api";
 import { createQuery } from "@tanstack/svelte-query";
 import { toast } from "@orbis/ui";
 

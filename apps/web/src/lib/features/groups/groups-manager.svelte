@@ -6,11 +6,11 @@
 import { Skeleton } from "@orbis/ui/skeleton";
 import { LoadingIndicator } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import * as m from "$lib/paraglide/messages";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
+import type { ResolvedPathname } from "$app/types";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -43,21 +43,21 @@ import {
   Users,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { formatNumber, formatDate, l } from "$lib/core/i18n";
-import { extractErrorMessage } from "$lib/api";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { formatNumber, formatDate, l } from "#lib/core/i18n";
+import { extractErrorMessage } from "#lib/api";
 import type {
   GroupDetailDto,
   CreateGroupRequest,
   UpdateGroupRequest,
-} from "$lib/api/types";
+} from "#lib/api/types";
 import {
   createGroupsQuery,
   createCreateGroupMutation,
   createUpdateGroupMutation,
   createDeleteGroupMutation,
 } from "./queries";
-import { confirmStore } from "$lib/stores";
+import { confirmStore } from "#lib/stores";
 
 interface Props {
   orgId: string;
@@ -307,9 +307,7 @@ async function promptDeleteGroup(group: GroupDetailDto) {
                 class="h-7 shrink-0 cursor-pointer rounded-md px-2.5 text-xs"
                 onclick={() =>
                   goto(
-                    resolve(
-                      localizeHref(`/${orgId}/settings/groups/${group.id}`) as Pathname,
-                    ),
+                    localizeHref(`/${orgId}/settings/groups/${group.id}`),
                   )}
               >
                 <Pencil size={12} class="me-1.5" />

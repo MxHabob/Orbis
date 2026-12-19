@@ -1,12 +1,12 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import AcademicPolicyManager from "$lib/features/settings/academic-policy-manager.svelte";
-import AssessmentSchemesManager from "$lib/features/settings/assessment-schemes-manager.svelte";
+import * as m from "#lib/paraglide/messages";
+import AcademicPolicyManager from "#lib/features/settings/academic-policy-manager.svelte";
+import AssessmentSchemesManager from "#lib/features/settings/assessment-schemes-manager.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { createOnboardingDefaultsQuery } from "../onboarding-queries";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 
 let { orgId }: { orgId: string } = $props();
 

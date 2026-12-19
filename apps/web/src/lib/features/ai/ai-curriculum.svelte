@@ -5,17 +5,17 @@
   subjects, and uploaded textbooks/lesson plans for AI agent retrieval.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l, formatDate } from "$lib/core/i18n";
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
-import type { FolderDto } from "$lib/api/types";
+import * as m from "#lib/paraglide/messages";
+import { l, formatDate } from "#lib/core/i18n";
+import { api, extractErrorMessage, queryKeys } from "#lib/api";
+import type { FolderDto } from "#lib/api/types";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import {
   createacademicCalendarsQuery,
   createPeriodsQuery,
   createSubjectsQuery,
   createSectionsQuery,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -40,8 +40,8 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { LoadingIndicator, toast } from "@orbis/ui";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { confirmStore } from "$lib/stores";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import { confirmStore } from "#lib/stores";
 import {
   BookOpen,
   Document,

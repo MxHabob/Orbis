@@ -4,14 +4,14 @@
   and opening/closing revisions for academic results.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   type AcademicResultSnapshotDto,
-} from "$lib/api";
-import { formatDate, formatNumber } from "$lib/core/i18n";
-import { confirmStore } from "$lib/stores";
+} from "#lib/api";
+import { formatDate, formatNumber } from "#lib/core/i18n";
+import { confirmStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";

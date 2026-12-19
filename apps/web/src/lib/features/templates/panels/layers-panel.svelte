@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * LayersPanel — Tree view of document elements with drag-and-drop reordering and grouping.
  * Shows the hierarchy of the active page in top-to-bottom visual z-order.

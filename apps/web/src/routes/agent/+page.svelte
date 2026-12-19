@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import AskOrbisSidebar from "$lib/features/ai/views/sidebar.svelte";
-import { authStore } from "$lib/stores";
+import AskOrbisSidebar from "#lib/features/ai/views/sidebar.svelte";
+import { authStore } from "#lib/stores";
 
 let ready = $state(false);
 

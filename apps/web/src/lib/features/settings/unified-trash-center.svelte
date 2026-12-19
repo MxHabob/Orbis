@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { HoldButton } from "@orbis/ui/hold-button";
 import { toast } from "@orbis/ui";
@@ -15,25 +15,25 @@ import {
 } from "@orbis/svelte-grid";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
-} from "$lib/shared/components/searchable-multi-filter.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+} from "#lib/shared/components/searchable-multi-filter.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import {
   useTrashDocuments,
   useRestoreDocument,
   usePurgeDocument,
-} from "$lib/features/documents/queries";
+} from "#lib/features/documents/queries";
 import {
   createTrashStudentsQuery,
   createRestoreStudentMutation,
-} from "$lib/features/students/queries";
+} from "#lib/features/students/queries";
 import {
   createTrashEmployeesQuery,
   createRestoreEmployeeMutation,
-} from "$lib/features/employees/queries";
+} from "#lib/features/employees/queries";
 import {
   createTrashSectionsQuery,
   createRestoreSectionMutation,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 
 type TrashEntityType = "document" | "student" | "employee" | "section";
 

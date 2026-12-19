@@ -4,10 +4,10 @@
   Styled in the clean, headerless, elegant FinanceOverview aesthetic.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createLedgerReport } from "./report-data.svelte";
-import { extractErrorMessage } from "$lib/api";
-import { formatCurrency } from "$lib/core/i18n/format";
+import { extractErrorMessage } from "#lib/api";
+import { formatCurrency } from "#lib/core/i18n/format";
 import { formatReportAmount } from "./report-view";
 import { balancesMatch } from "./ledger-report";
 import {
@@ -18,10 +18,10 @@ import {
   CardFooter,
 } from "@orbis/ui/card";
 import { MetricProgress } from "@orbis/ui";
-import { FinanceSkeleton } from "$lib/shared/components/skeletons";
-import ErrorState from "$lib/shared/components/error-state.svelte";
+import { FinanceSkeleton } from "#lib/shared/components/skeletons";
+import ErrorState from "#lib/shared/components/error-state.svelte";
 import { ArrowRight, Clock, CheckCircle, InfoCircle } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 let { orgId }: { orgId: string } = $props();
 

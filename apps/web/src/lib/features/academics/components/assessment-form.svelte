@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api } from "#lib/api";
 import { createAssessmentInputSchema } from "@orbis/schemas";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -14,9 +14,9 @@ import {
 } from "@orbis/ui/select";
 import { AdjustmentsHorizontal } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   sectionId,

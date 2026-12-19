@@ -16,14 +16,14 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import { l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import type { OrgUnitDto } from "$lib/api";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import SectionSelect from "$lib/features/academics/components/section-select.svelte";
-import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
-import TeacherSelect from "$lib/features/academics/components/teacher-select.svelte";
-import { getOrgUnitLocationPath } from "$lib/features/academics/room-location";
+import { l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import type { OrgUnitDto } from "#lib/api";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
+import SubjectSelect from "#lib/features/academics/components/subject-select.svelte";
+import TeacherSelect from "#lib/features/academics/components/teacher-select.svelte";
+import { getOrgUnitLocationPath } from "#lib/features/academics/room-location";
 
 type ViewMode = "class" | "teacher" | "room" | "subject" | "matrix";
 

@@ -1,5 +1,6 @@
-﻿import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+﻿import type ExcelJS from "exceljs";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   getBulkEntryColumnHeader,
   getBulkEntryProfileName,
@@ -45,15 +46,15 @@ const referenceLabels = {
 
 export async function buildTemplateWorkbook(
   options: GenerateTemplateOptions,
-): Promise<import("xlsx-js-style").WorkBook> {
-  const XLSX = await import("xlsx-js-style");
-  const { excelStyles, setCellStyle } = await import(
-    "$lib/shared/utils/excel-styles"
-  );
+): Promise<ExcelJS.Workbook> {
+  const [{ default: ExcelJS }, { excelStyles, setCellStyle }] =
+    await Promise.all([
+      import("exceljs"),
+      import("#lib/shared/utils/excel-styles"),
+    ]);
   const { profile, refData, orgName, academicCalendar } = options;
   const arabic = getLocale() === "ar";
-  const workbook = XLSX.utils.book_new();
-  workbook.Workbook = { Views: [{ RTL: arabic }] };
+  const workbook = new ExcelJS.Workbook();
   const columns = getActiveImportColumns(profile, refData.registrationFields);
   const headers = columns.map((column) =>
     getBulkEntryColumnHeader(
@@ -64,37 +65,38 @@ export async function buildTemplateWorkbook(
     ),
   );
 
-  const dataSheet = XLSX.utils.aoa_to_sheet([
-    headers,
-    ...Array.from({ length: 100 }, () =>
-      columns.map((column) =>
-        column.type === "decimal" ||
-        column.type === "number" ||
-        column.type === "integer"
-          ? ""
-          : { t: "s", v: "", z: "@" },
-      ),
-    ),
-  ]);
-  dataSheet["!cols"] = headers.map((header) => ({
-    wch: Math.min(36, Math.max(18, header.length + 6)),
+  const dataSheet = workbook.addWorksheet(m.bulk_entry_workbook_data_sheet(), {
+    views: [{ rightToLeft: arabic }],
+  });
+  dataSheet.addRow(headers);
+  for (let r = 0; r < 100; r++) {
+    const row = dataSheet.addRow(columns.map(() => ""));
+    columns.forEach((column, idx) => {
+      if (
+        column.type !== "decimal" &&
+        column.type !== "number" &&
+        column.type !== "integer"
+      ) {
+        row.getCell(idx + 1).numFmt = "@";
+      }
+    });
+  }
+  dataSheet.columns = headers.map((header) => ({
+    width: Math.min(36, Math.max(18, header.length + 6)),
   }));
-  dataSheet["!rows"] = [{ hpt: 27 }];
-  dataSheet["!autofilter"] = { ref: dataSheet["!ref"]! };
+  dataSheet.getRow(1).height = 27;
+  dataSheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: 101, column: headers.length },
+  };
   columns.forEach((column, index) => {
     setCellStyle(dataSheet, 0, index, excelStyles.tableHeader(arabic));
     const note =
       (arabic ? column.descriptionAr : column.descriptionEn) || column.format;
-    if (note)
-      dataSheet[XLSX.utils.encode_cell({ r: 0, c: index })].c = [
-        { a: "Orbis", t: note },
-      ];
+    if (note) {
+      dataSheet.getCell(1, index + 1).note = note;
+    }
   });
-  XLSX.utils.book_append_sheet(
-    workbook,
-    dataSheet,
-    m.bulk_entry_workbook_data_sheet(),
-  );
 
   const code = m.bulk_entry_workbook_reference_code();
   const name = m.bulk_entry_workbook_reference_name();
@@ -168,21 +170,26 @@ export async function buildTemplateWorkbook(
     addSection(headers[index]!, [code, name], [...pairs]);
   });
   if (referenceRows.length) {
-    const referenceSheet = XLSX.utils.aoa_to_sheet(referenceRows);
-    referenceSheet["!cols"] = [
-      { wch: 32 },
-      { wch: 36 },
-      { wch: 38 },
-      { wch: 22 },
-    ];
-    XLSX.utils.book_append_sheet(
-      workbook,
-      referenceSheet,
+    const referenceSheet = workbook.addWorksheet(
       `_${m.bulk_entry_workbook_reference_sheet()}`,
+      { views: [{ rightToLeft: arabic }] },
     );
+    for (const row of referenceRows) {
+      referenceSheet.addRow(row);
+    }
+    referenceSheet.columns = [
+      { width: 32 },
+      { width: 36 },
+      { width: 38 },
+      { width: 22 },
+    ];
   }
 
-  const guide = XLSX.utils.aoa_to_sheet([
+  const guide = workbook.addWorksheet(
+    `_${m.bulk_entry_workbook_instructions_sheet()}`,
+    { views: [{ rightToLeft: arabic }] },
+  );
+  const guideRows = [
     [m.bulk_entry_workbook_instructions_title()],
     [
       m.bulk_entry_workbook_template_type(),
@@ -218,26 +225,20 @@ export async function buildTemplateWorkbook(
         column.format ||
         "",
     ]),
-  ]);
-  guide["!cols"] = [{ wch: 44 }, { wch: 36 }, { wch: 72 }];
+  ];
+  for (const row of guideRows) {
+    guide.addRow(row);
+  }
+  guide.columns = [{ width: 44 }, { width: 36 }, { width: 72 }];
   setCellStyle(guide, 0, 0, excelStyles.titleBanner(arabic));
-  guide["!rows"] = [{ hpt: 28 }];
-  XLSX.utils.book_append_sheet(
-    workbook,
-    guide,
-    `_${m.bulk_entry_workbook_instructions_sheet()}`,
-  );
+  guide.getRow(1).height = 28;
   return workbook;
 }
 
 export async function downloadExcelTemplate(options: GenerateTemplateOptions) {
-  const XLSX = await import("xlsx-js-style");
   const { downloadSpreadsheet } = await import("./workbook-download");
   const workbook = await buildTemplateWorkbook(options);
-  const bytes = XLSX.write(workbook, {
-    bookType: "xlsx",
-    type: "array",
-  }) as ArrayBuffer;
+  const bytes = await workbook.xlsx.writeBuffer();
   return downloadSpreadsheet(
     bytes,
     `Orbis-${options.profile.id}-template.xlsx`,

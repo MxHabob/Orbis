@@ -4,10 +4,10 @@
   Fetches authoritative organization roles from the backend rather than using hardcoded lists.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import { api, type RoleDto } from "$lib/api";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import { api, type RoleDto } from "#lib/api";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import { createQuery } from "@tanstack/svelte-query";
 
 interface Props {

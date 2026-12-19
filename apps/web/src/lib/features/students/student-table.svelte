@@ -5,9 +5,9 @@ Renders the list of students using OrbisGrid with exact backend contract alignme
 <script lang="ts">
 import { Button } from "@orbis/ui/button";
 import type { Snippet } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import type { StudentDetailDto, EnrollmentDto, ClassDto } from "$lib/api";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import type { StudentDetailDto, EnrollmentDto, ClassDto } from "#lib/api";
+import { getLocale } from "#lib/paraglide/runtime";
 import { OrbisGrid } from "@orbis/svelte-grid";
 import { FilterTrigger } from "@orbis/ui/filter-builder";
 import { createStudentTableState } from "./student-table.svelte.ts";

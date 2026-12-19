@@ -4,7 +4,7 @@ Reviews server-evaluated cohort progression (academic, attendance, financial, an
 and submits one atomic promotion request with optional target-period fee assessment.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
@@ -12,7 +12,7 @@ import {
   type StudentProgressionItemDto,
   type PromoteCohortInput,
   type progressionJobDto,
-} from "$lib/api";
+} from "#lib/api";
 import { toast, FormField, LoadingIndicator } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
@@ -44,11 +44,11 @@ import {
   Users,
 } from "@orbis/icons";
 import { z } from "zod";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { createPeriodsQuery, createSectionsQuery } from "./queries";
 import SectionSelect from "./components/section-select.svelte";
 import PeriodSelect from "./components/period-select.svelte";
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 
 let { orgId }: { orgId: string } = $props();
 

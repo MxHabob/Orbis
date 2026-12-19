@@ -1,7 +1,7 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type CreateTimeSlotRequest } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage, type CreateTimeSlotRequest } from "#lib/api";
 import { createTimeSlotInputSchema } from "@orbis/schemas";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -21,10 +21,10 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import { authStore, uiStore } from "$lib/stores";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import { authStore, uiStore } from "#lib/stores";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   open = $bindable(false),

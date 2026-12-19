@@ -5,11 +5,11 @@
   matching the exact architecture and styling of Orbis Sheets (e.g. PeriodForm, FeeTemplateForm).
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api } from "#lib/api";
 import { FormField } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -23,13 +23,13 @@ import {
 } from "@orbis/ui/accordion";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "@orbis/ui";
-import type { RoleDto } from "$lib/api/types";
+import type { RoleDto } from "#lib/api/types";
 import {
   IAM_DOMAINS,
   type IamResourceDef,
   countRolePermissions,
   translateIamMessage,
-} from "$lib/core/iam";
+} from "#lib/core/iam";
 
 let {
   open = $bindable(false),

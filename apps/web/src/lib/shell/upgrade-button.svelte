@@ -1,9 +1,9 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@orbis/ui";
 import { Mulverse } from "@orbis/icons";
-import { uiStore, licenseStore } from "$lib/stores";
+import { uiStore, licenseStore } from "#lib/stores";
 
 const dotColor = $derived.by(() => {
   if (licenseStore.isExpired || licenseStore.isRevoked) return "bg-destructive";

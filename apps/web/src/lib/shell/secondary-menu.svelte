@@ -6,7 +6,7 @@ Student Detail, and User Detail.
 -->
 <script lang="ts">
 import { page } from "$app/state";
-import { deLocalizeUrl, localizeHref } from "$lib/paraglide/runtime";
+import { deLocalizeUrl, localizeHref } from "#lib/paraglide/runtime";
 import { isStandaloneWindow } from "./window-mode";
 
 type MenuItem = {
@@ -25,7 +25,7 @@ let {
 
 function isActive(itemPath: string): boolean {
   const unlocalizedPathname = decodeURIComponent(
-    deLocalizeUrl(page.url).pathname,
+    deLocalizeUrl(page.url.href).pathname,
   ).replace(/\/$/, "");
   const cleanBasePath = basePath.replace(/\/$/, "");
   const fullPath = itemPath ? `${cleanBasePath}/${itemPath}` : cleanBasePath;

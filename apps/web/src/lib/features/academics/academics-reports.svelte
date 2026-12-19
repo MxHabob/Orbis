@@ -11,10 +11,10 @@ import { Input } from "@orbis/ui/input";
 import { Badge } from "@orbis/ui/badge";
 import { Card } from "@orbis/ui/card";
 import { Refresh, Search } from "@orbis/icons";
-import { localizeHref } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import { extractErrorMessage, type ReportDefinitionDto } from "$lib/api";
+import { localizeHref } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import { extractErrorMessage, type ReportDefinitionDto } from "#lib/api";
 import { createAcademicReportDefinitionsQuery } from "./queries";
 
 let { orgId }: { orgId: string } = $props();

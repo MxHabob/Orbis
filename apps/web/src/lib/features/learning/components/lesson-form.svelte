@@ -1,14 +1,14 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import { z } from "zod";
-import * as m from "$lib/paraglide/messages";
-import type { LmsModuleDto } from "$lib/api/domains/learning";
+import * as m from "#lib/paraglide/messages";
+import type { LmsModuleDto } from "#lib/api/domains/learning";
 import {
   createLearningMutations,
   localizedTitle,
-} from "$lib/features/learning/queries";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+} from "#lib/features/learning/queries";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { FormField, toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Button } from "@orbis/ui/button";

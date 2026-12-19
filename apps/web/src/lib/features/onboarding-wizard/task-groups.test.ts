@@ -4,7 +4,7 @@ import type {
   CategoryProgressDto,
   OnboardingTaskCategory,
   SetupTaskDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 
 const category = (id: OnboardingTaskCategory): CategoryProgressDto => ({
   category: id,
