@@ -162,9 +162,26 @@ pub async fn execute() -> Result<()> {
     let (runtime_res, db_checks, lic_check, http_check) =
         tokio::join!(runtime_fut, db_fut, lic_fut, http_fut);
 
+    let tls_info = crate::core::tls::tls_status();
+    let tls_check = if tls_info.enabled {
+        let label = tls_info
+            .domain
+            .as_deref()
+            .map(|d| format!("Let's Encrypt Active ({d})"))
+            .unwrap_or_else(|| "Active".to_string());
+        ("HTTPS / TLS", label, true)
+    } else {
+        (
+            "HTTPS / TLS",
+            "Disabled (run `orbis tls init` after license activation)".to_string(),
+            false,
+        )
+    };
+
     let mut checks = runtime_res.unwrap_or_default();
     checks.extend(db_checks);
     checks.push(lic_check);
+    checks.push(tls_check);
     checks.push(http_check);
 
     let all_good = checks.iter().all(|(_, _, ok)| *ok);

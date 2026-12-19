@@ -51,7 +51,7 @@ pub enum Commands {
         #[command(subcommand)]
         action: Option<commands::start::LiveCommand>,
     },
-    /// Manage offline Local HTTPS (TLS) certificates and SHA-256 fingerprint
+    /// Provision and manage trusted Let's Encrypt HTTPS (TLS) certificates
     Tls {
         #[command(subcommand)]
         action: Option<commands::tls::TlsCommand>,
@@ -168,7 +168,7 @@ fn build_menu(
         push("Restore Database", MenuChoice::Restore);
         push("Manage Web UI (Docker)", MenuChoice::Web);
         push("Manage LiveKit SFU (Docker)", MenuChoice::Live);
-        push("Local HTTPS / TLS Certificates", MenuChoice::Tls);
+        push("Trusted HTTPS / TLS (Let's Encrypt)", MenuChoice::Tls);
         push("Launch Desktop App", MenuChoice::LaunchDesktop);
         if status.has_admin {
             push("Reset Admin Password", MenuChoice::ResetPassword);

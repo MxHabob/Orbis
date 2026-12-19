@@ -586,7 +586,17 @@ pub fn print_api_guide(state: &CliState) {
     let api_scheme = if tls.is_some() { "https" } else { "http" };
     let local_url = format!("{api_scheme}://127.0.0.1:{}", state.api_port);
     let lan_ip = crate::core::config::detect_lan_ip();
-    let lan_url = if state.bind_host == "0.0.0.0" {
+    let domain_url = if tls.is_some() {
+        state
+            .tls_domain
+            .as_ref()
+            .map(|domain| format!("https://{domain}:{}", state.api_port))
+    } else {
+        None
+    };
+    let lan_url = if let Some(ref url) = domain_url {
+        url.clone()
+    } else if state.bind_host == "0.0.0.0" {
         lan_ip
             .as_ref()
             .map(|ip| format!("{api_scheme}://{ip}:{}", state.api_port))
