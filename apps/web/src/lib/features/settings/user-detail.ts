@@ -1,7 +1,7 @@
-import * as m from "$lib/paraglide/messages";
-import { confirmStore } from "$lib/stores/confirm.svelte";
+import * as m from "#lib/paraglide/messages";
+import { confirmStore } from "#lib/stores/confirm.svelte";
 import type { QueryClient } from "@tanstack/svelte-query";
-import { queryKeys, type UserDto } from "$lib/api";
+import { queryKeys, type UserDto } from "#lib/api";
 
 export function isUserActive(
   user: Partial<UserDto> | null | undefined,

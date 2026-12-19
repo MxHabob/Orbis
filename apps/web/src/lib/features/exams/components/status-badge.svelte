@@ -4,7 +4,7 @@ Colored status badge for exam session status.
 Usage: <ExamStatusBadge status="active" />
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 let { status, size = "sm" }: { status: string; size?: "xs" | "sm" } = $props();
 

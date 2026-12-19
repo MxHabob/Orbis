@@ -1,13 +1,13 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { api, extractErrorMessage, type RoleDto } from "$lib/api";
-import { formatDate, l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import { api, extractErrorMessage, type RoleDto } from "#lib/api";
+import { formatDate, l } from "#lib/core/i18n";
 import { createQuery } from "@tanstack/svelte-query";
-import { getLocale } from "$lib/paraglide/runtime";
-import { authStore, effectiveContext, workflowInbox } from "$lib/stores";
+import { getLocale } from "#lib/paraglide/runtime";
+import { authStore, effectiveContext, workflowInbox } from "#lib/stores";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import {
   createApproveOverrideMutation,
@@ -15,11 +15,11 @@ import {
   createOverrideBulkActionsQuery,
   createOverrideRequestsQuery,
   createRejectOverrideMutation,
-} from "$lib/features/workflow/queries";
+} from "#lib/features/workflow/queries";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
-import CredentialDeliveryModal from "$lib/shared/components/credential-delivery-modal.svelte";
+import CredentialDeliveryModal from "#lib/shared/components/credential-delivery-modal.svelte";
 import {
   Select,
   SelectContent,
@@ -42,8 +42,8 @@ import {
 import type {
   AccountProvisioningResultDto,
   OverrideRequestDto,
-} from "$lib/api/types";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
+} from "#lib/api/types";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
 import ApprovalPoliciesSheet from "./components/approval-policies-sheet.svelte";
 import OverrideRequestCard from "./components/override-request-card.svelte";
 

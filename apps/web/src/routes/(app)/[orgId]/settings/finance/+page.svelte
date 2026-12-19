@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import FinanceSettingsManager from "$lib/features/settings/finance-settings-manager.svelte";
+import * as m from "#lib/paraglide/messages";
+import FinanceSettingsManager from "#lib/features/settings/finance-settings-manager.svelte";
 </script>
 
 <svelte:head>

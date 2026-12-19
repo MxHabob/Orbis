@@ -16,7 +16,7 @@ import {
   type ApproveOverrideInput,
   type RejectOverrideInput,
   type OverrideRequestListParams,
-} from "$lib/api";
+} from "#lib/api";
 
 /** Query for listing pending approvals by role or general overrides */
 export function createPendingApprovalsQuery(

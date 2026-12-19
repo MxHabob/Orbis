@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Select,
   SelectTrigger,
@@ -7,8 +7,8 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
-import LocaleSettings from "$lib/shared/components/locale-settings.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
+import LocaleSettings from "#lib/shared/components/locale-settings.svelte";
 
 interface Props {
   selectedTheme: "light" | "dark" | "system";

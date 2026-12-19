@@ -4,8 +4,8 @@
   Student identity, contact information, and profile options.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import PhoneInput from "$lib/shared/components/phone-input.svelte";
+import * as m from "#lib/paraglide/messages";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
 import { Label } from "@orbis/ui/label";
 import { Input } from "@orbis/ui/input";
 import { Checkbox } from "@orbis/ui/checkbox";
@@ -14,12 +14,12 @@ import { FormField } from "@orbis/ui";
 
 import type { StudentFormState } from "../form-state.svelte";
 import DateOfBirthField from "../components/date-of-birth-field.svelte";
-import BloodTypeSelect from "$lib/shared/components/blood-type-select.svelte";
-import NationalitySelect from "$lib/shared/components/nationality-select.svelte";
-import AvatarUpload from "$lib/shared/components/avatar-upload.svelte";
+import BloodTypeSelect from "#lib/shared/components/blood-type-select.svelte";
+import NationalitySelect from "#lib/shared/components/nationality-select.svelte";
+import AvatarUpload from "#lib/shared/components/avatar-upload.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import { orgContext } from "#lib/stores/org-context.svelte";
 
 let { state }: { state: StudentFormState } = $props();
 </script>

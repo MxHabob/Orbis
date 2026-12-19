@@ -4,7 +4,7 @@
   Follows the canonical FormController + @orbis/schemas + TanStack Query/Mutation pattern.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { untrack } from "svelte";
 import { personFormInputSchema, type PersonFormInput } from "@orbis/schemas";
 import { FormField, toast } from "@orbis/ui";
@@ -18,23 +18,23 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@orbis/ui/accordion";
-import BloodTypeSelect from "$lib/shared/components/blood-type-select.svelte";
-import GenderSelect from "$lib/shared/components/gender-select.svelte";
-import MaritalStatusSelect from "$lib/shared/components/marital-status-select.svelte";
-import NationalitySelect from "$lib/shared/components/nationality-select.svelte";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import { splitPersonName } from "$lib/shared/utils/person-name";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import BloodTypeSelect from "#lib/shared/components/blood-type-select.svelte";
+import GenderSelect from "#lib/shared/components/gender-select.svelte";
+import MaritalStatusSelect from "#lib/shared/components/marital-status-select.svelte";
+import NationalitySelect from "#lib/shared/components/nationality-select.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import { splitPersonName } from "#lib/shared/utils/person-name";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import {
   createPersonQuery,
   createUpdatePersonMutation,
-} from "$lib/features/students/queries";
-import { getLocale } from "$lib/paraglide/runtime";
+} from "#lib/features/students/queries";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   extractErrorMessage,
   type PersonDto,
   type UpdatePersonInput,
-} from "$lib/api";
+} from "#lib/api";
 
 let {
   personId,

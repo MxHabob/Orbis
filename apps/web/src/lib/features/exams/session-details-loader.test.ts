@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { EnrollmentDto } from "$lib/api";
+import type { EnrollmentDto } from "#lib/api";
 import {
   collectPages,
   selectEffectiveEnrollments,

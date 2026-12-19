@@ -1,9 +1,6 @@
 const { withAndroidManifest } = require("expo/config-plugins");
 
-module.exports = function withAndroidCleartextTraffic(
-  config,
-  { enabled = process.env.ORBIS_DEV_ALLOW_LOCAL_HTTP === "true" } = {},
-) {
+module.exports = function withAndroidCleartextTraffic(config) {
   return withAndroidManifest(config, (modConfig) => {
     const application = modConfig.modResults.manifest.application?.[0];
     if (!application) {
@@ -12,7 +9,7 @@ module.exports = function withAndroidCleartextTraffic(
       );
     }
 
-    application.$["android:usesCleartextTraffic"] = enabled ? "true" : "false";
+    application.$["android:usesCleartextTraffic"] = "false";
     return modConfig;
   });
 };

@@ -1,9 +1,9 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import { toast } from "@orbis/ui";
-import { api, extractErrorMessage, type TimeSlotDto } from "$lib/api";
-import { getWeekdayOptions } from "$lib/core/i18n";
-import { academicContext } from "$lib/stores";
+import { api, extractErrorMessage, type TimeSlotDto } from "#lib/api";
+import { getWeekdayOptions } from "#lib/core/i18n";
+import { academicContext } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
@@ -15,7 +15,7 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { FloppyDisk, Plus, Trash, XMark } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   buildGeneratedSlots,
   getBreakLabel,

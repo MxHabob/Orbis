@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import ErrorState from "$lib/shared/components/error-state.svelte";
+import ErrorState from "#lib/shared/components/error-state.svelte";
 </script>
 
 <div class="h-full w-full flex flex-col items-center justify-center p-4">

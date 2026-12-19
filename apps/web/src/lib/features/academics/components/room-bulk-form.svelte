@@ -1,10 +1,10 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage } from "$lib/api";
-import { createRoomsQuery } from "$lib/features/academics/queries";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
-import { getOrgUnitLocationPath } from "$lib/features/academics/room-location";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage } from "#lib/api";
+import { createRoomsQuery } from "#lib/features/academics/queries";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
+import { getOrgUnitLocationPath } from "#lib/features/academics/room-location";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";

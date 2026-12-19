@@ -1,6 +1,6 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Dialog,
   DialogContent,
@@ -15,7 +15,7 @@ import { OtpInput } from "@orbis/ui/otp-input";
 import { Label } from "@orbis/ui/label";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { toast } from "@orbis/ui";
-import type { LoginResponse } from "$lib/api";
+import type { LoginResponse } from "#lib/api";
 import { Check, UserBadgeCheck } from "@orbis/icons";
 import { createMfaChallengeMutation } from "../queries";
 

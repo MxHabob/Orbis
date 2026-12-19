@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@orbis/ui/tabs";
 import RoomForm from "./room-form.svelte";
 import RoomBulkForm from "./room-bulk-form.svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 type CreateMode = "single" | "bulk";
 

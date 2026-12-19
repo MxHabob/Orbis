@@ -2,27 +2,27 @@ import {
   api,
   extractErrorMessage,
   type RecordGradeItemRequest,
-} from "$lib/api";
+} from "#lib/api";
 import {
   gradePeriodOverride,
   isGradePeriodOverrideable,
-} from "$lib/api/period-override";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { l } from "$lib/core/i18n";
-import { buildExportFilename } from "$lib/shared/utils/export";
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
+} from "#lib/api/period-override";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { l } from "#lib/core/i18n";
+import { buildExportFilename } from "#lib/shared/utils/export";
+import { periodOverrides } from "#lib/shared/utils/period-override.svelte";
 import {
   academicContext,
   authStore,
   effectiveContext,
   tabsStore,
-} from "$lib/stores";
-import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
-import { preferencesService } from "$lib/core/preferences/preferences.svelte";
-import { confirmStore } from "$lib/stores/confirm.svelte";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
+} from "#lib/stores";
+import { usePersistedPreference } from "#lib/core/preferences/persisted-state.svelte";
+import { preferencesService } from "#lib/core/preferences/preferences.svelte";
+import { confirmStore } from "#lib/stores/confirm.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import { useUnsavedGuard } from "#lib/stores/unsaved-guard.svelte";
 import type {
   GridRow,
   GridRowsChangeEvent,
@@ -31,7 +31,7 @@ import type {
 } from "@orbis/svelte-grid";
 import { toast } from "@orbis/ui";
 import { onDestroy, tick, untrack } from "svelte";
-import type * as XLSX from "xlsx";
+import type ExcelJS from "exceljs";
 import {
   buildGradeGridColumns,
   isGradeEntryOpen,
@@ -785,7 +785,7 @@ export function createExamControlState(
     }
   }
 
-  async function stageClassWorkbook(workbook: XLSX.WorkBook) {
+  async function stageClassWorkbook(workbook: ExcelJS.Workbook) {
     const activeSectionId = sectionId;
     const selectedPeriodId = periodId;
     if (!activeSectionId || !selectedPeriodId) return;
@@ -857,11 +857,12 @@ export function createExamControlState(
     if (!file || !canEdit || busy) return;
     isImporting = true;
     try {
-      const [XLSX, { isGradeWorkbook }] = await Promise.all([
-        import("xlsx"),
+      const [{ default: ExcelJS }, { isGradeWorkbook }] = await Promise.all([
+        import("exceljs"),
         import("./grade-workbook"),
       ]);
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: "array" });
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(await file.arrayBuffer());
       if (isGradeWorkbook(workbook)) {
         await stageClassWorkbook(workbook);
         return;

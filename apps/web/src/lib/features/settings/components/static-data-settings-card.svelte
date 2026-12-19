@@ -1,7 +1,7 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import {
@@ -16,7 +16,7 @@ import {
   loadModelCatalog,
   modelCatalog,
   refreshModelCatalog,
-} from "$lib/features/ai/model-catalog.svelte";
+} from "#lib/features/ai/model-catalog.svelte";
 
 let isRefreshing = $state(false);
 let errorMessage = $state("");

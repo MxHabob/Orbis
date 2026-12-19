@@ -4,8 +4,8 @@ Horizontal SecondaryMenu tab layout for Academic Promotion.
 Wraps wizard and history sub-routes.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
+import * as m from "#lib/paraglide/messages";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
 import { ChartBar, ClockRotateRight } from "@orbis/icons";
 import type { Snippet } from "svelte";
 

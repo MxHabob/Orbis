@@ -1,10 +1,10 @@
 <script lang="ts">
-import type { TimeSlotDto } from "$lib/api";
-import { getWeekdayOptions } from "$lib/core/i18n";
+import type { TimeSlotDto } from "#lib/api";
+import { getWeekdayOptions } from "#lib/core/i18n";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { ClockRotateRight, Heart, Pencil, Trash } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { groupSlotsByPeriod, parseTimeToMinutes } from "./time-slot-helpers";
 
 interface Props {

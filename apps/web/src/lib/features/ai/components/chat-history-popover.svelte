@@ -6,11 +6,11 @@ Displays a popover of local agent conversation sessions with search and manageme
 import { Button } from "@orbis/ui/button";
 import { Popover, PopoverTrigger, PopoverContent } from "@orbis/ui/popover";
 import { ClockRotateRight, Plus, Trash } from "@orbis/icons";
-import SearchField from "$lib/shared/components/search-field.svelte";
-import { formatDate } from "$lib/core/i18n";
+import SearchField from "#lib/shared/components/search-field.svelte";
+import { formatDate } from "#lib/core/i18n";
 import { Badge } from "@orbis/ui/badge";
-import type { AiChatSession } from "$lib/features/ai/session-store";
-import * as m from "$lib/paraglide/messages";
+import type { AiChatSession } from "#lib/features/ai/session-store";
+import * as m from "#lib/paraglide/messages";
 
 let {
   sessions = [],

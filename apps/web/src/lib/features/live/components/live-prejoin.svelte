@@ -2,11 +2,11 @@
 <script lang="ts">
 import { onDestroy, onMount } from "svelte";
 import { createLocalVideoTrack, type LocalVideoTrack } from "livekit-client";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   loadWebLivePreferences,
   saveWebLivePreferences,
-} from "$lib/features/live/preferences";
+} from "#lib/features/live/preferences";
 import { Camera, Mic } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Popover, PopoverTrigger, PopoverContent } from "@orbis/ui/popover";
@@ -13,7 +13,7 @@ import {
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Bolt, Refresh, Settings, Sparkles } from "@orbis/icons";
 
-import { formatDate } from "$lib/core/i18n";
+import { formatDate } from "#lib/core/i18n";
 import {
   createAutopilotConfigQuery,
   createAutopilotTasksQuery,
@@ -23,10 +23,10 @@ import {
   useExecuteAutopilotTask,
   useRetryAutopilotTask,
   useRunAutopilotTick,
-} from "$lib/features/ai/queries";
+} from "#lib/features/ai/queries";
 import { toast } from "@orbis/ui";
-import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
-import { extractErrorMessage } from "$lib/api";
+import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
+import { extractErrorMessage } from "#lib/api";
 import AutopilotSuggestions from "./autopilot-suggestions.svelte";
 
 let { orgId = "" }: { orgId?: string } = $props();

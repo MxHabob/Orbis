@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import type { ReportDefinitionDto } from "$lib/api/types";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import type { ReportDefinitionDto } from "#lib/api/types";
 import { Card, CardContent } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
 import { DocumentPage, Play } from "@orbis/icons";

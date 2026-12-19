@@ -1,5 +1,5 @@
-import * as m from "$lib/paraglide/messages";
-import type { ReportDefinitionDto } from "$lib/api/types";
+import * as m from "#lib/paraglide/messages";
+import type { ReportDefinitionDto } from "#lib/api/types";
 import {
   AdjustmentsHorizontal,
   Banknotes,

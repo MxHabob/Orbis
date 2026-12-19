@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import LoginRules from "$lib/features/settings/login-rules.svelte";
+import LoginRules from "#lib/features/settings/login-rules.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 </script>

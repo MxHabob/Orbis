@@ -1,13 +1,13 @@
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * ReportViewer — A C# .NET style native printing component.
  * Connects to api.generateReport, polls status, and fetches PDF bytes.
  * Provides a WYSIWYG preview and triggers the OS native print dialog.
  */
-import { api, extractErrorMessage } from "$lib/api";
+import { api, extractErrorMessage } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import {
   Dialog,

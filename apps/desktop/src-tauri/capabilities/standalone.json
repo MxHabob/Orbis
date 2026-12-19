@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "standalone-window",
+  "description": "Minimal least-privilege capabilities for standalone Orbis windows",
+  "windows": ["orbis-agent", "orbis-page-*"],
+  "permissions": [
+    "core:default",
+    "core:webview:default",
+    "core:window:default",
+    "core:window:allow-close",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-hide",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-focus",
+    "core:app:default",
+    "core:event:default",
+    "core:event:allow-listen",
+    "core:event:allow-emit",
+    "core:path:default"
+  ],
+  "platforms": ["linux", "macOS", "windows"]
+}

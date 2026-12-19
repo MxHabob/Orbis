@@ -4,9 +4,9 @@ Lists all rooms and venues with OrbisGrid, CRUD via RoomCreateSheet.
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type RoomDto } from "$lib/api";
-import { createRoomsQuery } from "$lib/features/academics/queries";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage, type RoomDto } from "#lib/api";
+import { createRoomsQuery } from "#lib/features/academics/queries";
 import { createDeleteRoomMutation, createOrgUnitsQuery } from "./queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -18,10 +18,10 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { formatDate, l } from "$lib/core/i18n";
-import { getLocale } from "$lib/paraglide/runtime";
+import { formatDate, l } from "#lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Plus, Search, Refresh } from "@orbis/icons";
-import RoomCreateSheet from "$lib/features/academics/components/room-create-sheet.svelte";
+import RoomCreateSheet from "#lib/features/academics/components/room-create-sheet.svelte";
 import {
   OrbisGrid,
   selectionColumn,
@@ -30,9 +30,9 @@ import {
   type ActionItem,
 } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { roomFilterFields } from "$lib/core/filter-configs";
-import { confirmStore } from "$lib/stores";
-import { getOrgUnitLocationPath } from "$lib/features/academics/room-location";
+import { roomFilterFields } from "#lib/core/filter-configs";
+import { confirmStore } from "#lib/stores";
+import { getOrgUnitLocationPath } from "#lib/features/academics/room-location";
 
 let { orgId }: { orgId: string } = $props();
 

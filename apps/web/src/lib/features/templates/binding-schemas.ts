@@ -2,9 +2,9 @@ import type { VariableType } from "@docforge/core";
 import type {
   DocForgeDataSourceSchema,
   DocForgeFieldDef,
-} from "$lib/api/entity-profile.types";
-import type { TemplateDto } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/api/entity-profile.types";
+import type { TemplateDto } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
 
 export function templateBindingSchemas() {
   const organization = {

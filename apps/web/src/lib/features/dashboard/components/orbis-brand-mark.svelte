@@ -6,8 +6,8 @@
 -->
 <script lang="ts">
 import { Logo } from "@orbis/icons";
-import { AboutDialog } from "$lib/features/system";
-import { orgContext } from "$lib/stores";
+import { AboutDialog } from "#lib/features/system";
+import { orgContext } from "#lib/stores";
 
 let {
   size = 52,

@@ -6,9 +6,9 @@ Refined billing & license management view following Orbis design tokens:
 3. Financial shortcuts, installation ID, and seat deactivation.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { resolve } from "$app/paths";
-import { licenseStore, uiStore } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { licenseStore, uiStore } from "#lib/stores";
 import { HoldButton } from "@orbis/ui/hold-button";
 import { Button, LoadingIndicator, toast } from "@orbis/ui";
 import {
@@ -20,10 +20,10 @@ import {
 } from "@orbis/ui/card";
 import { Bolt, ArrowPath, Check, Trash } from "@orbis/icons";
 import { MULVERSE_URLS } from "@orbis/utils";
-import { formatLicensePlan } from "$lib/utils/license";
-import { formatDate } from "$lib/core/i18n";
+import { formatLicensePlan } from "#lib/utils/license";
+import { formatDate } from "#lib/core/i18n";
 import LicensePlanCard from "./components/license-plan-card.svelte";
-import CopyableInput from "$lib/shared/components/copyable-input.svelte";
+import CopyableInput from "#lib/shared/components/copyable-input.svelte";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -400,7 +400,7 @@ const hasFeatures = $derived(
       <CardContent class="flex flex-col gap-5 px-5 pb-5 pt-1">
         <div class="flex flex-wrap items-center gap-2">
           <a
-            href={`${resolve(`/${orgId}/finance/journal-entries`)}?search=mulverse&period=year_to_date`}
+            href={localizeHref(`/${orgId}/finance/journal-entries?search=mulverse&period=year_to_date`)}
             class="inline-flex h-8 items-center rounded-md border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted"
           >
             {m.license_billing_view_payments()}

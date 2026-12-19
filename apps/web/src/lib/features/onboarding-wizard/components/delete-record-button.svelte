@@ -1,8 +1,8 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
-import { confirmStore } from "$lib/stores/confirm.svelte";
+import { confirmStore } from "#lib/stores/confirm.svelte";
 import { Trash } from "@orbis/icons";
 
 let {

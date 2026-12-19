@@ -1,4 +1,4 @@
-import { api, type UserDto, type GuardianDto } from "$lib/api";
+import { api, type UserDto, type GuardianDto } from "#lib/api";
 
 export interface GuardianLink {
   id?: string;

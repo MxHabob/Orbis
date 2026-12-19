@@ -1,20 +1,20 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type RoleDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage, type RoleDto } from "#lib/api";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
-import { l } from "$lib/core/i18n";
-import { countRolePermissions } from "$lib/core/iam";
+import { l } from "#lib/core/i18n";
+import { countRolePermissions } from "#lib/core/iam";
 import {
   createMutation,
   createQuery,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { createUserQuery } from "$lib/features/settings/queries";
+import { createUserQuery } from "#lib/features/settings/queries";
 import { invalidateUserQueries } from "./user-detail";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 
 let { orgId, userId }: { orgId: string; userId: string } = $props();
 

@@ -1,5 +1,5 @@
-import type { FolderDto, ProvisionUserRequest } from "$lib/api";
-import { api } from "$lib/api";
+import type { FolderDto, ProvisionUserRequest } from "#lib/api";
+import { api } from "#lib/api";
 
 export function getOrCreateStudentArchiveFolder(
   studentId: string,

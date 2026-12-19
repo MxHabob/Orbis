@@ -1,7 +1,10 @@
-import { headers } from "next/headers";
 import flags from "./country-flags";
 import { currencies } from "./currencies";
 import timezones from "./timezones.json";
+
+export interface HeaderReader {
+  get: (name: string) => string | null;
+}
 
 /**
  * Parse the primary locale from an Accept-Language header value.
@@ -18,9 +21,7 @@ export function parseLocale(acceptLanguage: string | null): string {
  * Extract all location values from a resolved headers object (Cloudflare headers).
  * Use this when you already have the headers and want to avoid multiple async calls.
  */
-export function getLocationHeaders(headersList: {
-  get: (name: string) => string | null;
-}): {
+export function getLocationHeaders(headersList: HeaderReader): {
   country: string;
   timezone: string;
   locale: string;
@@ -32,35 +33,30 @@ export function getLocationHeaders(headersList: {
   };
 }
 
-export async function getCountryCode() {
-  const headersList = await headers();
-
-  return headersList.get("cf-ipcountry") || "SE";
+export function getCountryCode(headersList?: HeaderReader) {
+  return headersList?.get("cf-ipcountry") || "SE";
 }
 
-export async function getTimezone() {
-  const headersList = await headers();
-
-  return headersList.get("cf-timezone") || "Europe/Berlin";
+export function getTimezone(headersList?: HeaderReader) {
+  return headersList?.get("cf-timezone") || "Europe/Berlin";
 }
 
-export async function getLocale() {
-  const headersList = await headers();
-
-  return parseLocale(headersList.get("accept-language"));
+export function getLocale(headersList?: HeaderReader) {
+  return parseLocale(headersList?.get("accept-language") ?? null);
 }
 
 export function getTimezones() {
   return timezones;
 }
-export async function getCurrency() {
-  const countryCode = await getCountryCode();
+
+export function getCurrency(headersList?: HeaderReader) {
+  const countryCode = getCountryCode(headersList);
 
   return currencies[countryCode as keyof typeof currencies];
 }
 
-export async function getDateFormat() {
-  const country = await getCountryCode();
+export function getDateFormat(headersList?: HeaderReader) {
+  const country = getCountryCode(headersList);
 
   // US uses MM/dd/yyyy
   if (country === "US") {
@@ -80,8 +76,8 @@ export async function getDateFormat() {
   return "yyyy-MM-dd";
 }
 
-export async function getCountry() {
-  const country = await getCountryCode();
+export function getCountry(headersList?: HeaderReader) {
+  const country = getCountryCode(headersList);
 
   // Type guard to ensure country is a key of flags
   if (country && Object.hasOwn(flags, country)) {

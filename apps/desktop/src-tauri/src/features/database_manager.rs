@@ -532,10 +532,11 @@ pub async fn execute_backup(
         let _ = std::fs::remove_file(&backup_path);
     }
 
-    let escaped_path = backup_path
-        .to_string_lossy()
-        .replace('\\', "/")
-        .replace('\'', "''");
+    let raw_path = backup_path.to_string_lossy();
+    if raw_path.chars().any(|c| c.is_control() || c == '\0') {
+        return Err("Invalid backup destination path".to_string());
+    }
+    let escaped_path = raw_path.replace('\\', "/").replace('\'', "''");
     let vacuum_query = format!("VACUUM INTO '{}'", escaped_path);
 
     info!("Executing SQLite backup: {}", vacuum_query);

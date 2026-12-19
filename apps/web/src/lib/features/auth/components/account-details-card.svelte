@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import PhoneInput from "$lib/shared/components/phone-input.svelte";
+import * as m from "#lib/paraglide/messages";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
@@ -10,9 +10,9 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import CopyableInput from "$lib/shared/components/copyable-input.svelte";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import CopyableInput from "#lib/shared/components/copyable-input.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 interface Props {
   fullName: string;

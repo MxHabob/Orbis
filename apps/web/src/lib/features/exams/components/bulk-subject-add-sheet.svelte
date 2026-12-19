@@ -6,8 +6,8 @@ import {
   createClassesQuery,
   createSubjectsQuery,
   SectionSelect,
-} from "$lib/features/academics";
-import { createExamSubjectsQuery } from "$lib/features/exams/queries";
+} from "#lib/features/academics";
+import { createExamSubjectsQuery } from "#lib/features/exams/queries";
 import {
   OrbisGrid,
   selectionColumn,
@@ -18,10 +18,10 @@ import {
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
-import { api, extractErrorMessage, queryKeys } from "$lib/api";
-import { academicContext } from "$lib/stores";
-import { getLocale } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
+import { api, extractErrorMessage, queryKeys } from "#lib/api";
+import { academicContext } from "#lib/stores";
+import { getLocale } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
 import {
   validateBulkExamSchedules,
   type BulkExamScheduleRow,

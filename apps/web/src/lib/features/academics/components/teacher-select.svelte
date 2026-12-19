@@ -4,7 +4,7 @@
   Supports self-fetching via TanStack Query or pre-loaded/filtered `items`, plus optional clear/unassign actions.
 -->
 <script module lang="ts">
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 
 /** Format a localized display name for any teacher/employee DTO shape. */
 export function getTeacherDisplayName(teacher: any): string {
@@ -42,10 +42,10 @@ export function getTeacherSubtitle(teacher: any): string | undefined {
 
 <script lang="ts">
 import { page } from "$app/state";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import * as m from "$lib/paraglide/messages";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import { authStore } from "$lib/stores";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
+import * as m from "#lib/paraglide/messages";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import { authStore } from "#lib/stores";
 
 interface Props {
   value?: string | null;

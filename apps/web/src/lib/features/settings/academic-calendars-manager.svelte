@@ -3,16 +3,16 @@
 Clean, responsive Academic Years directory powered by TanStack Query.
 -->
 <script lang="ts">
-import { extractErrorMessage } from "$lib/api";
-import { formatDate, l } from "$lib/core/i18n";
-import { isPeriodActive, isPeriodLocked } from "$lib/api/period-override";
-import * as m from "$lib/paraglide/messages";
-import { confirmStore } from "$lib/stores";
+import { extractErrorMessage } from "#lib/api";
+import { formatDate, l } from "#lib/core/i18n";
+import { isPeriodActive, isPeriodLocked } from "#lib/api/period-override";
+import * as m from "#lib/paraglide/messages";
+import { confirmStore } from "#lib/stores";
 import {
   createacademicCalendarsQuery,
   createAcademicYearLifecycleMutations,
   createPeriodsQuery,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 import type { AcademicCalendarDto, AcademicPeriodDto } from "@orbis/sdk";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
@@ -42,7 +42,7 @@ import {
 } from "@orbis/icons";
 import SearchableMultiFilter, {
   type SearchableMultiFilterGroup,
-} from "$lib/shared/components/searchable-multi-filter.svelte";
+} from "#lib/shared/components/searchable-multi-filter.svelte";
 import YearCreateSheet from "./year-create-sheet.svelte";
 
 let { orgId }: { orgId: string } = $props();

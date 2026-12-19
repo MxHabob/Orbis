@@ -1,10 +1,10 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
-import { localizeHref } from "$lib/paraglide/runtime";
-import { formatNumber, formatPercent } from "$lib/core/i18n";
-import type { DashboardCountsDto } from "$lib/api/types";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { formatNumber, formatPercent } from "#lib/core/i18n";
+import type { DashboardCountsDto } from "#lib/api/types";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
 
 let { stats, orgId }: { stats: DashboardCountsDto | null; orgId: string } =
   $props();

@@ -3,16 +3,16 @@
 Dedicated page for viewing a specific branch with inner tabs (overview, classes, rooms, sub-units, staff, stats).
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
 import { untrack } from "svelte";
-import { api, type OrgUnitDto, extractErrorMessage } from "$lib/api";
-import { tabsStore } from "$lib/stores";
+import { api, type OrgUnitDto, extractErrorMessage } from "#lib/api";
+import { tabsStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
 
-import BranchDetailsView from "$lib/features/settings/components/branch-details-view.svelte";
-import BranchSheet from "$lib/features/settings/components/branch-sheet.svelte";
+import BranchDetailsView from "#lib/features/settings/components/branch-details-view.svelte";
+import BranchSheet from "#lib/features/settings/components/branch-sheet.svelte";
 
 let orgId = $derived((page.params.orgId as string) || "");
 let branchId = $derived((page.params.branchId as string) || "");

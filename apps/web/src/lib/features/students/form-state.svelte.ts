@@ -1,5 +1,5 @@
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
-import * as m from "$lib/paraglide/messages";
+import { periodOverrides } from "#lib/shared/utils/period-override.svelte";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import type { QueryClient } from "@tanstack/svelte-query";
 import {
@@ -10,30 +10,30 @@ import {
   type ClassDto,
   type TemplateDto,
   type OrganizationSettingsDto,
-} from "$lib/api";
+} from "#lib/api";
 import { toast } from "@orbis/ui";
 
-import { formatDate, formatCurrency } from "$lib/core/i18n";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { formatDate, formatCurrency } from "#lib/core/i18n";
+import { localizeHref } from "#lib/paraglide/runtime";
 import type { DuplicateCheckRequest } from "@orbis/sdk";
 import {
   createShowInFolderToastAction,
   downloadBlob,
-} from "$lib/shared/utils/download";
+} from "#lib/shared/utils/download";
 
 import { PersonalInfoState } from "./state/personal-info.svelte";
 import { GuardianState } from "./state/guardian-info.svelte";
-import { splitPersonName } from "$lib/shared/utils/person-name";
+import { splitPersonName } from "#lib/shared/utils/person-name";
 import {
   getOrCreateStudentArchiveFolder,
   provisionStudentLoginAccount,
 } from "./registration-effects";
 import { FinancialInfoState } from "./state/financial-info.svelte";
 import { DocumentInfoState } from "./state/document-info.svelte";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import { authStore } from "$lib/stores/auth.svelte";
-import { uiStore } from "$lib/stores/ui.svelte";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import { authStore } from "#lib/stores/auth.svelte";
+import { uiStore } from "#lib/stores/ui.svelte";
 import { parseRegistrationFieldPolicies } from "./registration-fields";
 
 interface AdmissionPolicyState {

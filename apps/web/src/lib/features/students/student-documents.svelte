@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import {
@@ -9,25 +9,25 @@ import {
   Search,
   XMark,
 } from "@orbis/icons";
-import { confirmStore } from "$lib/stores";
+import { confirmStore } from "#lib/stores";
 import { toast } from "@orbis/ui";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type DocumentDto,
-} from "$lib/api";
+} from "#lib/api";
 import { useQueryClient } from "@tanstack/svelte-query";
 import {
   getDocumentSource,
   resolveDocumentUrl,
   useDocumentsByEntity,
   useTrashDocument,
-} from "$lib/features/documents/queries";
-import ArchiveDocumentCard from "$lib/features/documents/archive-document-card.svelte";
-import ArchivePreviewSheet from "$lib/features/documents/archive-preview-sheet.svelte";
-import ArchiveLoading from "$lib/features/documents/archive-loading.svelte";
-import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
+} from "#lib/features/documents/queries";
+import ArchiveDocumentCard from "#lib/features/documents/archive-document-card.svelte";
+import ArchivePreviewSheet from "#lib/features/documents/archive-preview-sheet.svelte";
+import ArchiveLoading from "#lib/features/documents/archive-loading.svelte";
+import StudentSectionState from "#lib/features/students/components/student-section-state.svelte";
 
 let { studentId }: { orgId: string; studentId: string } = $props();
 

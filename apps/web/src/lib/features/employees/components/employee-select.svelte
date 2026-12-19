@@ -4,12 +4,12 @@ Self-fetching Searchable Employee Selector powered by TanStack Query & Employee 
 Includes a sticky search bar, subtitle with job title/employee number, and support for Orbis Design System.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import { l } from "$lib/core/i18n";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import { authStore } from "$lib/stores";
+import { l } from "#lib/core/i18n";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import { authStore } from "#lib/stores";
 
 interface Props {
   value?: string | null;

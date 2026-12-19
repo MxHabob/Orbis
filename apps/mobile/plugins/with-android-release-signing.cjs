@@ -10,7 +10,17 @@ const signingEnvironment = [
 module.exports = function withAndroidReleaseSigning(config) {
   return withAppBuildGradle(config, (modConfig) => {
     const configuredValues = signingEnvironment.map((key) => process.env[key]);
-    if (configuredValues.every((value) => !value)) return modConfig;
+    if (configuredValues.every((value) => !value)) {
+      if (
+        process.env.CI === "true" ||
+        process.env.ORBIS_REQUIRE_RELEASE_SIGNING === "true"
+      ) {
+        throw new Error(
+          "Android release signing cannot fall back to debug.keystore in CI/release mode. Set ORBIS_ANDROID_KEYSTORE_PATH, ORBIS_ANDROID_KEYSTORE_PASSWORD, ORBIS_ANDROID_KEY_ALIAS, and ORBIS_ANDROID_KEY_PASSWORD.",
+        );
+      }
+      return modConfig;
+    }
     if (configuredValues.some((value) => !value)) {
       throw new Error(
         "Android release signing requires ORBIS_ANDROID_KEYSTORE_PATH, ORBIS_ANDROID_KEYSTORE_PASSWORD, ORBIS_ANDROID_KEY_ALIAS, and ORBIS_ANDROID_KEY_PASSWORD.",

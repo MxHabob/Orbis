@@ -1,6 +1,6 @@
 <script lang="ts">
-import AccessibilitySettings from "$lib/features/settings/accessibility-settings.svelte";
-import * as m from "$lib/paraglide/messages";
+import AccessibilitySettings from "#lib/features/settings/accessibility-settings.svelte";
+import * as m from "#lib/paraglide/messages";
 </script>
 
 <svelte:head>

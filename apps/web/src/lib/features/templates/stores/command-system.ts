@@ -1,5 +1,5 @@
 import { FloppyDisk } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 // ═══════════════════════════════════════════════════════════════
 // Template Designer — Command System
 // Undoable command pattern for all editor operations.

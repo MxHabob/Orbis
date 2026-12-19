@@ -3,8 +3,8 @@
   Guardians linked to a student, with contact details and management sheet.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { confirmStore } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { confirmStore } from "#lib/stores";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import {
   Card,
@@ -18,17 +18,17 @@ import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Badge } from "@orbis/ui/badge";
 import { Pencil, Plus, Trash, User, Users } from "@orbis/icons";
-import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
+import PersonDetailsSheet from "#lib/shared/components/person-details-sheet.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import StudentSectionState from "#lib/features/students/components/student-section-state.svelte";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type GuardianDto,
   type UserDto,
-} from "$lib/api";
-import GuardianLinkSheet from "$lib/features/students/components/guardian-link-sheet.svelte";
+} from "#lib/api";
+import GuardianLinkSheet from "#lib/features/students/components/guardian-link-sheet.svelte";
 
 let { orgId, studentId }: { orgId: string; studentId: string } = $props();
 const queryClient = useQueryClient();

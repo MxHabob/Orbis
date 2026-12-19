@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui";
 import {
   Card,
@@ -9,15 +9,15 @@ import {
   CardContent,
   CardFooter,
 } from "@orbis/ui/card";
-import type { PaymentDto } from "$lib/api";
-import { createStudentFeesQuery } from "$lib/features/finance/queries";
-import { formatDateKey } from "$lib/core/i18n/format";
+import type { PaymentDto } from "#lib/api";
+import { createStudentFeesQuery } from "#lib/features/finance/queries";
+import { formatDateKey } from "#lib/core/i18n/format";
 import DragIndicator from "../components/drag-indicator.svelte";
 
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { formatCurrency, formatDate } from "$lib/core/i18n";
+import type { ResolvedPathname } from "$app/types";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { formatCurrency, formatDate } from "#lib/core/i18n";
 import { ArrowRight } from "@orbis/icons";
 
 let {
@@ -413,7 +413,7 @@ function getNiceMaximum(value: number): number {
     <!-- Footer Links -->
     <CardFooter class="border-t border-border/40 py-2.5 px-4 flex items-center justify-between w-full select-none text-xs font-bold">
       <div class="flex items-center gap-4">
-        <a href={resolve(localizeHref(`/${orgId}/finance/statement`) as Pathname)} class="text-primary hover:underline flex items-center gap-1 group/statement">
+        <a href={localizeHref(`/${orgId}/finance/statement`)} class="text-primary hover:underline flex items-center gap-1 group/statement">
           <span>{m.finance_overview_btn_statement()}</span>
           <ArrowRight size={10} class="transition-transform group-hover/statement:translate-x-0.5 rtl:rotate-180" />
         </a>

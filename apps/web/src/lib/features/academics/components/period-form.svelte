@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { untrack } from "svelte";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
@@ -13,7 +13,7 @@ import {
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
 import { createPeriodInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
 import { ChevronRight } from "@orbis/icons";
 import {
@@ -25,10 +25,10 @@ import {
 import {
   createacademicCalendarsQuery,
   createPeriodsQuery,
-} from "$lib/features/academics/queries";
-import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
+} from "#lib/features/academics/queries";
+import AssessmentSchemeSelect from "#lib/features/academics/components/assessment-scheme-select.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   orgId,

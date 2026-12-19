@@ -10,7 +10,7 @@
  *   - Dimension label
  */
 import type { EditorStore } from "../stores/editor-store.svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { mmToPx, pxToMm } from "@docforge/core/canvas";
 import { findNode, getPageDimensions, getPages } from "@docforge/core";
 import type { SnapLine, BoundingBox, PageSetup } from "@docforge/core";

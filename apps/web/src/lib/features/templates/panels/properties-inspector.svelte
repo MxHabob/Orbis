@@ -3,8 +3,8 @@ import PanelResizeHandle from "../layout/panel-resize-handle.svelte";
 import {
   getDocumentSource,
   useUploadFile,
-} from "$lib/features/documents/queries";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/features/documents/queries";
+import * as m from "#lib/paraglide/messages";
 import {
   AdjustmentsHorizontal,
   ArrowUpTray,

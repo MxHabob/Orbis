@@ -1,5 +1,5 @@
 import { Pencil } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * Orbis IAM Permissions System (Single Source of Truth)
  *

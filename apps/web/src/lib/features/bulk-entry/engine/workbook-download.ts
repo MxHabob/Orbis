@@ -1,12 +1,12 @@
 ﻿import { isTauri } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   downloadBlob,
   revealDownloadedPath,
   type RevealDownloadedLocation,
-} from "$lib/shared/utils/download";
+} from "#lib/shared/utils/download";
 
 /** Undefined means the native save dialog was cancelled. */
 export async function downloadSpreadsheet(

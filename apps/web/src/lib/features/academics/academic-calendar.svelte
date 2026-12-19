@@ -5,15 +5,15 @@ Displays year progress, chronological timeline (Gantt) with today marker,
 and structured term/sub-period breakdown.
 -->
 <script lang="ts">
-import { extractErrorMessage } from "$lib/api";
-import { isPeriodActive, isPeriodLocked } from "$lib/api/period-override";
-import { formatDate, l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
+import { extractErrorMessage } from "#lib/api";
+import { isPeriodActive, isPeriodLocked } from "#lib/api/period-override";
+import { formatDate, l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
 import {
   createacademicCalendarsQuery,
   createAcademicYearLifecycleMutations,
   createPeriodsQuery,
-} from "$lib/features/academics/queries";
+} from "#lib/features/academics/queries";
 import type { AcademicCalendarDto, AcademicPeriodDto } from "@orbis/sdk";
 import { LoadingIndicator } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";
@@ -26,10 +26,10 @@ import {
   Plus,
   Refresh,
 } from "@orbis/icons";
-import { authStore } from "$lib/stores";
-import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
-import YearCreateSheet from "$lib/features/settings/year-create-sheet.svelte";
-import PeriodCreateSheet from "$lib/features/academics/components/period-create-sheet.svelte";
+import { authStore } from "#lib/stores";
+import { usePersistedPreference } from "#lib/core/preferences/persisted-state.svelte";
+import YearCreateSheet from "#lib/features/settings/year-create-sheet.svelte";
+import PeriodCreateSheet from "#lib/features/academics/components/period-create-sheet.svelte";
 
 let { orgId }: { orgId: string } = $props();
 

@@ -10,20 +10,20 @@
 <script lang="ts">
 import { createPaymentsQuery, refreshPaymentData } from "./queries";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
-import { api, extractErrorMessage, queryClient, queryKeys } from "$lib/api";
-import { formatDateKey } from "$lib/core/i18n/format";
-import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
+import { api, extractErrorMessage, queryClient, queryKeys } from "#lib/api";
+import { formatDateKey } from "#lib/core/i18n/format";
+import { formatCurrency, formatDate, isAr } from "#lib/core/i18n";
 import type {
   StudentFeeDto,
   FeeTemplateDto,
   AcademicPeriodDto,
   EnrollmentDto,
   StudentDetailDto,
-} from "$lib/api/types";
-import { orgContext } from "$lib/stores/org-context.svelte";
+} from "#lib/api/types";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -49,20 +49,20 @@ import {
   type OrbisColumnDef,
   type SortSpec,
 } from "@orbis/svelte-grid";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
 import {
   buildInstallmentDates,
   hasOrderedInstallmentDates,
 } from "./installment-schedule";
 import { financeRecordColumn } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
-import { operationStore } from "$lib/stores/operation-store.svelte";
+import { operationStore } from "#lib/stores/operation-store.svelte";
 import BulkFeeDialog from "./components/bulk-fee-dialog.svelte";
-import { effectiveContext } from "$lib/stores";
-import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
-import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
-import type { DateRangeFilterValue } from "$lib/shared/components/date-range";
+import { effectiveContext } from "#lib/stores";
+import FinanceInlineFormCard from "#lib/features/finance/components/finance-inline-form-card.svelte";
+import DateRangeFilter from "#lib/shared/components/date-range-filter.svelte";
+import type { DateRangeFilterValue } from "#lib/shared/components/date-range";
 
 let { orgId }: { orgId: string } = $props();
 
@@ -671,7 +671,7 @@ async function exportCsv() {
         row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
       )
       .join("\n");
-    const { saveExportedFile } = await import("$lib/shared/utils/download");
+    const { saveExportedFile } = await import("#lib/shared/utils/download");
     await saveExportedFile({
       data: "\ufeff" + csv,
       filename: `student-fees-${orgId}.csv`,

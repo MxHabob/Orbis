@@ -1,25 +1,25 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type ActiveSessionDto,
-} from "$lib/api";
-import { authStore, confirmStore } from "$lib/stores";
+} from "#lib/api";
+import { authStore, confirmStore } from "#lib/stores";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
 import { Computer, Trash, ShieldCheck } from "@orbis/icons";
-import { formatDate, l } from "$lib/core/i18n";
+import { formatDate, l } from "#lib/core/i18n";
 import {
   createMutation,
   createQuery,
   useQueryClient,
 } from "@tanstack/svelte-query";
 import { confirmUserAction } from "./user-detail";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
 
 let { orgId, userId }: { orgId: string; userId: string } = $props();
 

@@ -1,16 +1,16 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
 import { isTauri } from "@tauri-apps/api/core";
-import { confirmStore } from "$lib/stores/confirm.svelte";
-import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
+import { confirmStore } from "#lib/stores/confirm.svelte";
+import { useUnsavedGuard } from "#lib/stores/unsaved-guard.svelte";
 import {
   getActiveImportColumns,
   isImportColumnRequired,
 } from "../engine/template-columns";
-import * as m from "$lib/paraglide/messages";
-import { createShowInFolderToastAction } from "$lib/shared/utils/download";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import * as m from "#lib/paraglide/messages";
+import { createShowInFolderToastAction } from "#lib/shared/utils/download";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import {
   ArrowDownTray,
   ArrowUpTray,
@@ -50,7 +50,7 @@ import type {
 } from "../types";
 import ImpactPreviewModal from "./impact-preview-modal.svelte";
 import ImportResultSummary from "./import-result-summary.svelte";
-import { operationStore } from "$lib/stores";
+import { operationStore } from "#lib/stores";
 
 let {
   initialProfileId = "students",
@@ -337,7 +337,7 @@ function handlePickFile() {
 
 function importFile(file: File | undefined) {
   if (!file || !ready) return;
-  if (!/\.(xlsx|xls|csv)$/i.test(file.name)) {
+  if (!/\.(xlsx|csv)$/i.test(file.name)) {
     toast.error(m.bulk_entry_unsupported_file());
     return;
   }
@@ -587,7 +587,7 @@ function handleReset() {
         </nav>
       {/if}
     </header>
-    <input type="file" hidden accept=".xlsx,.xls,.csv" bind:this={browserFileInput}
+    <input type="file" hidden accept=".xlsx,.csv" bind:this={browserFileInput}
       onchange={(event) => {
         const input = event.currentTarget;
         const file = input.files?.[0];

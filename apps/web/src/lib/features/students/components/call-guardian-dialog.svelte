@@ -13,12 +13,12 @@ import {
   type GuardianDto,
   type IntegrationDto,
   type UserDto,
-} from "$lib/api";
-import { l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+} from "#lib/api";
+import { l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { Avatar, AvatarFallback, AvatarImage } from "@orbis/ui/avatar";
-import { authStore } from "$lib/stores";
+import { authStore } from "#lib/stores";
 import {
   ArrowsRightLeft,
   Bell,

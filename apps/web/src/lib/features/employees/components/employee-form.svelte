@@ -6,8 +6,8 @@
 -->
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import PhoneInput from "$lib/shared/components/phone-input.svelte";
+import * as m from "#lib/paraglide/messages";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
 import { Input } from "@orbis/ui/input";
 import { Textarea } from "@orbis/ui/textarea";
 import { Button } from "@orbis/ui/button";
@@ -27,9 +27,9 @@ import {
 import { FormField, toast } from "@orbis/ui";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Banknotes, BuildingOffice, User } from "@orbis/icons";
-import { extractErrorMessage } from "$lib/api";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { extractErrorMessage } from "#lib/api";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import type {
   EmployeeDetailDto,
   RegisterEmployeeRequest,
@@ -39,18 +39,18 @@ import {
   createRegisterEmployeeMutation,
   createUpdateEmployeeMutation,
 } from "../queries";
-import BloodTypeSelect from "$lib/shared/components/blood-type-select.svelte";
-import GenderSelect from "$lib/shared/components/gender-select.svelte";
-import MaritalStatusSelect from "$lib/shared/components/marital-status-select.svelte";
-import NationalitySelect from "$lib/shared/components/nationality-select.svelte";
-import { formatNumber } from "$lib/core/i18n";
+import BloodTypeSelect from "#lib/shared/components/blood-type-select.svelte";
+import GenderSelect from "#lib/shared/components/gender-select.svelte";
+import MaritalStatusSelect from "#lib/shared/components/marital-status-select.svelte";
+import NationalitySelect from "#lib/shared/components/nationality-select.svelte";
+import { formatNumber } from "#lib/core/i18n";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import { splitPersonName } from "$lib/shared/utils/person-name";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
-import { authStore } from "$lib/stores/auth.svelte";
-import { uiStore } from "$lib/stores/ui.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import { splitPersonName } from "#lib/shared/utils/person-name";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import PersonDetailsSheet from "#lib/shared/components/person-details-sheet.svelte";
+import { authStore } from "#lib/stores/auth.svelte";
+import { uiStore } from "#lib/stores/ui.svelte";
 import { z } from "zod";
 
 interface Props {

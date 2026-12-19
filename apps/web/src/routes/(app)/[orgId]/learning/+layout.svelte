@@ -4,15 +4,15 @@ Wraps all ORBIS LEARNING routes inside a resizable double-sidebar layout
 using <MainViewport>, <SidebarNav>, Entitlements gate, and <PermissionGate>.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { AcademicCap, BookOpen, ChartBar, ClipboardCheck } from "@orbis/icons";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SidebarNav from "$lib/shell/sidebar-nav.svelte";
-import PermissionGate from "$lib/shell/permission-gate.svelte";
-import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
-import { effectiveContext, entitlementsStore } from "$lib/stores";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import SidebarNav from "#lib/shell/sidebar-nav.svelte";
+import PermissionGate from "#lib/shell/permission-gate.svelte";
+import { MODULE_PERMISSIONS } from "#lib/core/iam/route-permissions";
+import { effectiveContext, entitlementsStore } from "#lib/stores";
 import type { Snippet } from "svelte";
 import type { LayoutData } from "./$types";
 

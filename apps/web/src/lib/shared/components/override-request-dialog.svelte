@@ -12,11 +12,11 @@ import {
 } from "@orbis/ui/dialog";
 import { Label } from "@orbis/ui/label";
 import { Textarea } from "@orbis/ui/textarea";
-import { api, extractErrorMessage, queryClient, queryKeys } from "$lib/api";
-import { l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
-import { academicContext } from "$lib/stores";
+import { api, extractErrorMessage, queryClient, queryKeys } from "#lib/api";
+import { l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { periodOverrides } from "#lib/shared/utils/period-override.svelte";
+import { academicContext } from "#lib/stores";
 
 let { orgId }: { orgId: string } = $props();
 const request = $derived(

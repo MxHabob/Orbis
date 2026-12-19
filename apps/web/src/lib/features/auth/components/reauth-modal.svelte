@@ -12,11 +12,11 @@ import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Lock, Eye, EyeSlash } from "@orbis/icons";
-import { api, extractErrorMessage } from "$lib/api";
-import { authStore, sessionManager } from "$lib/stores";
-import * as m from "$lib/paraglide/messages";
+import { api, extractErrorMessage } from "#lib/api";
+import { authStore, sessionManager } from "#lib/stores";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 let identifierInput = $state("");
 let password = $state("");

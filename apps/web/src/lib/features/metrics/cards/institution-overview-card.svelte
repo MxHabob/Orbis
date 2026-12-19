@@ -1,16 +1,16 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui";
 import { Card, CardContent } from "@orbis/ui/card";
 import { createQuery } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 import {
   createDashboardAccessQuery,
   dashboardBranch,
-} from "$lib/features/dashboard/queries";
-import { formatCurrency, formatNumber } from "$lib/core/i18n";
-import { authStore, effectiveContext } from "$lib/stores";
-import { orgContext } from "$lib/stores/org-context.svelte";
+} from "#lib/features/dashboard/queries";
+import { formatCurrency, formatNumber } from "#lib/core/i18n";
+import { authStore, effectiveContext } from "#lib/stores";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import DragIndicator from "../components/drag-indicator.svelte";
 
 let {

@@ -3,7 +3,7 @@
 Full-width workspace layout for AI Center with a header sub-navigation bar using <SecondaryMenu>.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   AdjustmentsHorizontal,
   BookOpen,
@@ -14,7 +14,7 @@ import {
   TaskList,
   UserBadgeCheck,
 } from "@orbis/icons";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
 import type { Snippet } from "svelte";
 let { data, children }: { data: { orgId: string }; children: Snippet } =
   $props();

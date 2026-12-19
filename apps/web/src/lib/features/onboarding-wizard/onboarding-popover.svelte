@@ -6,10 +6,10 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
-import { localizeHref } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
-import { effectiveContext, systemStore, authStore } from "$lib/stores";
+import type { ResolvedPathname } from "$app/types";
+import { localizeHref } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { effectiveContext, systemStore, authStore } from "#lib/stores";
 import { Popover, PopoverTrigger, PopoverContent } from "@orbis/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
@@ -84,16 +84,14 @@ function handleNavigate(step: OnboardingStep) {
   if (!step.isAccessible) return;
   isOpen = false;
   if (orgId) {
-    goto(
-      resolve(localizeHref(`/${orgId}/onboarding/${step.route}`) as Pathname),
-    );
+    goto(localizeHref(`/${orgId}/onboarding/${step.route}`));
   }
 }
 
 function handleOpenHub() {
   isOpen = false;
   if (orgId) {
-    goto(resolve(localizeHref(`/${orgId}/onboarding`) as Pathname));
+    goto(localizeHref(`/${orgId}/onboarding`));
   }
 }
 </script>

@@ -1,5 +1,5 @@
-import { api } from "$lib/api/client";
-import { saveExportedFile } from "$lib/shared/utils/download";
+import { api } from "#lib/api/client";
+import { saveExportedFile } from "#lib/shared/utils/download";
 import { serializeDocument, type TemplateDocument } from "@docforge/core";
 
 export function getSafeTemplateFileName(

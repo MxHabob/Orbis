@@ -5,7 +5,7 @@
   and cannot be retrieved once dismissed.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Dialog,
   DialogContent,
@@ -26,7 +26,7 @@ import {
   ShieldCheck,
   User,
 } from "@orbis/icons";
-import type { AccountProvisioningResultDto } from "$lib/api/types";
+import type { AccountProvisioningResultDto } from "#lib/api/types";
 
 interface Props {
   open: boolean;

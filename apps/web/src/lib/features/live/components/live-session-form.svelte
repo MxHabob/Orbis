@@ -1,11 +1,11 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import { z } from "zod";
-import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api";
-import type { LiveProvider, LiveSessionDto } from "$lib/api/domains/live";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import * as m from "#lib/paraglide/messages";
+import { api } from "#lib/api";
+import type { LiveProvider, LiveSessionDto } from "#lib/api/domains/live";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { FormField, toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Button } from "@orbis/ui/button";

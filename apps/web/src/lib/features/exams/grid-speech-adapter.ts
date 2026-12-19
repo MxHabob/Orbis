@@ -1,6 +1,6 @@
 import type { ActiveCellEvent, CellEditEvent } from "@orbis/svelte-grid";
-import { a11yAnnouncer } from "$lib/core/a11y/announcer.svelte";
-import { speechEngine } from "$lib/core/a11y/speech-engine.svelte";
+import { a11yAnnouncer } from "#lib/core/a11y/announcer.svelte";
+import { speechEngine } from "#lib/core/a11y/speech-engine.svelte";
 
 /**
  * Decoupled adapter bridging semantic events from OrbisGrid (used in ExamControl,

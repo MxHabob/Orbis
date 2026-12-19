@@ -1,11 +1,11 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import type { OrbisApp } from "@orbis/app-store";
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import AppConnectForm from "./app-connect-form.svelte";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
-import { confirmStore } from "$lib/stores/confirm.svelte";
+import { confirmStore } from "#lib/stores/confirm.svelte";
 
 let {
   open = $bindable(false),

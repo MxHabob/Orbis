@@ -33,6 +33,9 @@ struct RegisterLanDnsBody<'a> {
     port: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     custom_domain: Option<&'a str>,
+    device_public_key: String,
+    timestamp: i64,
+    device_signature: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,6 +57,9 @@ struct AcmeChallengeBody<'a> {
     fqdn: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     txt_value: Option<&'a str>,
+    device_public_key: String,
+    timestamp: i64,
+    device_signature: String,
 }
 
 pub fn certs_dir() -> PathBuf {
@@ -144,6 +150,15 @@ async fn mulverse_register_lan_dns(
         "{}/api/v1/public/orbis/lan-dns/register",
         mulverse_url.trim_end_matches('/')
     );
+    let (device_public_key, timestamp, device_signature) =
+        orbis_infra::adapters::trial_device_identity::sign_lan_dns_pop(
+            &CliState::state_dir(),
+            "register",
+            license_id,
+            installation_id,
+            lan_ip,
+        )
+        .map_err(|e| anyhow!("Failed to sign LAN DNS request: {e}"))?;
     let resp = http
         .post(&url)
         .json(&RegisterLanDnsBody {
@@ -152,6 +167,9 @@ async fn mulverse_register_lan_dns(
             lan_ip,
             port,
             custom_domain,
+            device_public_key,
+            timestamp,
+            device_signature,
         })
         .send()
         .await
@@ -182,6 +200,15 @@ async fn mulverse_upsert_acme_txt(
         "{}/api/v1/public/orbis/lan-dns/acme-challenge",
         mulverse_url.trim_end_matches('/')
     );
+    let (device_public_key, timestamp, device_signature) =
+        orbis_infra::adapters::trial_device_identity::sign_lan_dns_pop(
+            &CliState::state_dir(),
+            "upsert-acme",
+            license_id,
+            installation_id,
+            fqdn,
+        )
+        .map_err(|e| anyhow!("Failed to sign ACME challenge request: {e}"))?;
     let resp = http
         .post(&url)
         .json(&AcmeChallengeBody {
@@ -189,6 +216,9 @@ async fn mulverse_upsert_acme_txt(
             installation_id,
             fqdn,
             txt_value: Some(txt_value),
+            device_public_key,
+            timestamp,
+            device_signature,
         })
         .send()
         .await
@@ -215,6 +245,17 @@ async fn mulverse_delete_acme_txt(
         "{}/api/v1/public/orbis/lan-dns/acme-challenge",
         mulverse_url.trim_end_matches('/')
     );
+    let Ok((device_public_key, timestamp, device_signature)) =
+        orbis_infra::adapters::trial_device_identity::sign_lan_dns_pop(
+            &CliState::state_dir(),
+            "delete-acme",
+            license_id,
+            installation_id,
+            fqdn,
+        )
+    else {
+        return;
+    };
     let _ = http
         .delete(&url)
         .json(&AcmeChallengeBody {
@@ -222,6 +263,9 @@ async fn mulverse_delete_acme_txt(
             installation_id,
             fqdn,
             txt_value: None,
+            device_public_key,
+            timestamp,
+            device_signature,
         })
         .send()
         .await;

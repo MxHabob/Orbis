@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * PrintConfigPanel — Print settings panel for Multi-Up configuration.
  * Controls sheet size, orientation, gaps, cut lines, fill order, and margins.

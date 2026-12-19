@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
+import * as m from "#lib/paraglide/messages";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
 import {
   BuildingLibrary,
   ChartBar,

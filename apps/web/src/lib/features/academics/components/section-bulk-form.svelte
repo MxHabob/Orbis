@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, extractErrorMessage, type CreateSectionRequest } from "$lib/api";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+import * as m from "#lib/paraglide/messages";
+import { api, extractErrorMessage, type CreateSectionRequest } from "#lib/api";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";

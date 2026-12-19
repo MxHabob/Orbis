@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import { getStudyModeOptions } from "$lib/features/students/study-mode";
+import * as m from "#lib/paraglide/messages";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import { getStudyModeOptions } from "#lib/features/students/study-mode";
 
 interface Props {
   value?: string | null;

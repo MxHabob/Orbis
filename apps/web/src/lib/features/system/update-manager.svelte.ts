@@ -1,9 +1,9 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { api } from "$lib/api/client";
-import { isDesktopApp } from "$lib/api/runtime";
-import type { UpdateCheckResult } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
-import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
+import { api } from "#lib/api/client";
+import { isDesktopApp } from "#lib/api/runtime";
+import type { UpdateCheckResult } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
+import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
 
 type UpdateProgress = {
   downloaded_bytes: number;

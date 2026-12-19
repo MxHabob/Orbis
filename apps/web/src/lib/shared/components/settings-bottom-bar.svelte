@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button, type ButtonVariant } from "@orbis/ui/button";
 
 interface Props {

@@ -2,10 +2,10 @@
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import SectionSelect from "$lib/features/academics/components/section-select.svelte";
-import StudentSelect from "$lib/features/students/components/student-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
+import StudentSelect from "#lib/features/students/components/student-select.svelte";
 import {
   Sheet,
   SheetContent,
@@ -13,14 +13,14 @@ import {
   SheetTitle,
   SheetFooter,
 } from "@orbis/ui/sheet";
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
 import type {
   AcademicPeriodDto,
   ClassDto,
   ReportDefinitionDto,
   StudentDetailDto,
-} from "$lib/api";
+} from "#lib/api";
 
 interface Props {
   open: boolean;

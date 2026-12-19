@@ -1,5 +1,5 @@
 <script lang="ts">
-import PromotionWizard from "$lib/features/academics/promotion-wizard.svelte";
+import PromotionWizard from "#lib/features/academics/promotion-wizard.svelte";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

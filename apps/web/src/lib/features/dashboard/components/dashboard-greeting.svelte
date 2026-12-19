@@ -8,10 +8,10 @@
 import { onMount, onDestroy } from "svelte";
 import { quadOut } from "svelte/easing";
 import { fly } from "svelte/transition";
-import * as m from "$lib/paraglide/messages";
-import { authStore, orgContext } from "$lib/stores";
-import { formatNumber, l } from "$lib/core/i18n";
-import type { DashboardCountsDto } from "$lib/api/types";
+import * as m from "#lib/paraglide/messages";
+import { authStore, orgContext } from "#lib/stores";
+import { formatNumber, l } from "#lib/core/i18n";
+import type { DashboardCountsDto } from "#lib/api/types";
 import {
   Avatar,
   AvatarController,

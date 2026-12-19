@@ -5,7 +5,7 @@ import {
   type TemplateDocument,
   type TemplateNode,
 } from "@docforge/core";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import type { EditorStore } from "./stores/editor-store.svelte";
 
 const NODE_TYPES = new Set([

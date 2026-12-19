@@ -6,6 +6,7 @@
  * with graceful fallback to localStorage / in-memory on Web and unsupported platforms.
  */
 
+import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
@@ -71,7 +72,7 @@ export async function setSecureItem(key: string, value: string): Promise<void> {
     const supported = await isSecureStoreSupported();
     if (supported) {
       await SecureStore.setItemAsync(key, value, {
-        keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+        keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
       });
       return;
     }
@@ -211,7 +212,11 @@ export const authStorage = {
   getOrCreateDeviceId: async (): Promise<string> => {
     const existing = await getSecureItem(STORAGE_KEYS.DEVICE_ID);
     if (existing) return existing;
-    const generated = `mob-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const randomBytes = await Crypto.getRandomBytesAsync(12);
+    const hexSuffix = Array.from(randomBytes, (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+    const generated = `mob-${hexSuffix}`;
     await setSecureItem(STORAGE_KEYS.DEVICE_ID, generated);
     return generated;
   },

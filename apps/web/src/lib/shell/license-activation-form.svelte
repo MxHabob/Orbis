@@ -3,18 +3,18 @@
 Unified system activation & trial form shared across ActivationDialog and Bootstrap StepReview.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button, LoadingIndicator, toast } from "@orbis/ui";
 import { HoldButton } from "@orbis/ui/hold-button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
-import { licenseStore } from "$lib/stores";
+import { licenseStore } from "#lib/stores";
 import { Check } from "@orbis/icons";
 import { MULVERSE_URLS } from "@orbis/utils";
 import {
   formatLicensePlan,
   normalizeLicenseProductKey,
-} from "$lib/utils/license";
+} from "#lib/utils/license";
 
 let {
   showPlanSummary = false,

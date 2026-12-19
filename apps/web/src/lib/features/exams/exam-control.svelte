@@ -1,17 +1,17 @@
 ﻿<script lang="ts">
 import { useQueryClient } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
-import { l } from "$lib/core/i18n";
-import { openPrintDialog } from "$lib/stores/print.svelte";
-import { academicContext } from "$lib/stores";
+import { api, queryKeys } from "#lib/api";
+import { l } from "#lib/core/i18n";
+import { openPrintDialog } from "#lib/stores/print.svelte";
+import { academicContext } from "#lib/stores";
 import { ControlGrid } from "../academics";
 import { createSectionsQuery } from "../academics/queries";
 import BulkGradeWorkbooks from "./components/bulk-grade-workbooks.svelte";
 import {
   type PrintScopeOption,
   type UnifiedPrintConfig,
-} from "$lib/shared/components/print-dialog.svelte";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/shared/components/print-dialog.svelte";
+import * as m from "#lib/paraglide/messages";
 import { createExamControlState } from "./exam-control.svelte.ts";
 
 let {

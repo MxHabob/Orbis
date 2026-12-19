@@ -1,11 +1,11 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { untrack } from "svelte";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { createAccountsQuery } from "../queries";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -15,17 +15,17 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
+import AccountSearchInput from "#lib/features/finance/components/account-search-input.svelte";
 import { toast } from "@orbis/ui";
 import {
   cashAccountInputSchema,
   entityAccountInputSchema,
   generalLedgerAccountInputSchema,
 } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import {
   ArrowPath,
   BookOpen,

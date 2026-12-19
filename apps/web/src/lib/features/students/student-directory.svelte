@@ -3,30 +3,30 @@
   Main workspace for students directory. Integrates filters, table, and batch actions.
 -->
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
-import * as m from "$lib/paraglide/messages";
-import MainViewport from "$lib/shell/main-viewport.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
+import * as m from "#lib/paraglide/messages";
+import MainViewport from "#lib/shell/main-viewport.svelte";
 import { Button } from "@orbis/ui/button";
 import { ArrowUpTray, DocumentChartBar, Plus, XMark } from "@orbis/icons";
-import StudentsTableSkeleton from "$lib/shared/skeletons/students-table-skeleton.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import SidebarNav from "$lib/shell/sidebar-nav.svelte";
-import StudentTable from "$lib/features/students/student-table.svelte";
-import StudentTransferDialog from "$lib/features/students/student-transfer-dialog.svelte";
+import StudentsTableSkeleton from "#lib/shared/skeletons/students-table-skeleton.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import SidebarNav from "#lib/shell/sidebar-nav.svelte";
+import StudentTable from "#lib/features/students/student-table.svelte";
+import StudentTransferDialog from "#lib/features/students/student-transfer-dialog.svelte";
 import { toast } from "@orbis/ui";
-import { confirmStore, tabsStore } from "$lib/stores";
+import { confirmStore, tabsStore } from "#lib/stores";
 import { getStudyModeOptions } from "./study-mode";
-import { getRouteTitle } from "$lib/shell/route-titles";
-import { extractErrorMessage } from "$lib/api";
+import { getRouteTitle } from "#lib/shell/route-titles";
+import { extractErrorMessage } from "#lib/api";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatNumber, l } from "$lib/core/i18n";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { formatNumber, l } from "#lib/core/i18n";
 import {
   createDeleteStudentsMutation,
   createStudentDirectoryQuery,
-} from "$lib/features/students";
+} from "#lib/features/students";
 
 let { orgId }: { orgId: string } = $props();
 let studyModeFilter = $state<string>("all");

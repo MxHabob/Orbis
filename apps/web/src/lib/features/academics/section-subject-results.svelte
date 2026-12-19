@@ -3,10 +3,10 @@ import { LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { Refresh } from "@orbis/icons";
-import { extractErrorMessage, type GradeDto } from "$lib/api";
-import { academicContext } from "$lib/stores";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import { extractErrorMessage, type GradeDto } from "#lib/api";
+import { academicContext } from "#lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   createClassStudentsQuery,
   createSectionSubjectGradesQuery,

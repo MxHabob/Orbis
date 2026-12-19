@@ -1,23 +1,23 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import { api, type BulkRegisterStudentCommandItem } from "$lib/api";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
+import { api, type BulkRegisterStudentCommandItem } from "#lib/api";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
 import {
   parseRegistrationFieldPolicies,
   normalizeRegistrationFieldKey,
-} from "$lib/features/students/registration-fields";
-import { splitPersonName } from "$lib/shared/utils/person-name";
-import { getOrgDefaultNationality } from "$lib/shared/utils/nationality";
+} from "#lib/features/students/registration-fields";
+import { splitPersonName } from "#lib/shared/utils/person-name";
+import { getOrgDefaultNationality } from "#lib/shared/utils/nationality";
 import {
   createBulkValidationContext,
   findDuplicateIndex,
   type BulkValidationContext,
 } from "../engine/duplicate-index";
 import { normalizeIsoDate } from "../engine/date-utils";
-import { provisionStudentLoginAccount } from "$lib/features/students/registration-effects";
-import * as m from "$lib/paraglide/messages";
-import { operationStore } from "$lib/stores";
-import { periodOverrides } from "$lib/shared/utils/period-override.svelte";
+import { provisionStudentLoginAccount } from "#lib/features/students/registration-effects";
+import * as m from "#lib/paraglide/messages";
+import { operationStore } from "#lib/stores";
+import { periodOverrides } from "#lib/shared/utils/period-override.svelte";
 import type {
   BulkImportProfile,
   BulkReferenceData,

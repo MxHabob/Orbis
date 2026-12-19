@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { LmsModuleDto } from "$lib/api/domains/learning";
+import type { LmsModuleDto } from "#lib/api/domains/learning";
 import { Sheet, SheetContent } from "@orbis/ui/sheet";
 import LessonForm from "./lesson-form.svelte";
 

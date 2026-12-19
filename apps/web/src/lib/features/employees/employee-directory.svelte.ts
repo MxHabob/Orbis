@@ -1,13 +1,13 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatDate, formatNumber, l } from "$lib/core/i18n";
-import { api, extractErrorMessage } from "$lib/api";
-import type { EmployeeDetailDto } from "$lib/api/types";
-import { buildExportFilename, exportToExcel } from "$lib/shared/utils/export";
-import { confirmStore } from "$lib/stores";
-import { openPrintDialog } from "$lib/stores/print.svelte";
+import * as m from "#lib/paraglide/messages";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { formatDate, formatNumber, l } from "#lib/core/i18n";
+import { api, extractErrorMessage } from "#lib/api";
+import type { EmployeeDetailDto } from "#lib/api/types";
+import { buildExportFilename, exportToExcel } from "#lib/shared/utils/export";
+import { confirmStore } from "#lib/stores";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import { toast } from "@orbis/ui";
 import type {
   ActionItem,
@@ -132,8 +132,7 @@ export function createEmployeeDirectoryState(getOrgId: () => string) {
     searchQuery = "";
     if (statusFilter !== "all" || typeFilter !== "all") {
       void goto(localizeHref(`/${getOrgId()}/employees`), {
-        keepFocus: true,
-        noScroll: true,
+        reset: false,
       });
     }
   }

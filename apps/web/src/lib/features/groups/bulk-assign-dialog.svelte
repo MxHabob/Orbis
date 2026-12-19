@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Dialog,
   DialogContent,
@@ -24,11 +24,11 @@ import {
   Users,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { l, formatNumber } from "$lib/core/i18n";
-import { extractErrorMessage } from "$lib/api";
-import { createEmployeesQuery } from "$lib/features/employees/queries";
+import { l, formatNumber } from "#lib/core/i18n";
+import { extractErrorMessage } from "#lib/api";
+import { createEmployeesQuery } from "#lib/features/employees/queries";
 import { createBulkAssignGroupMutation } from "./queries";
-import UserAvatar from "$lib/shared/components/user-avatar.svelte";
+import UserAvatar from "#lib/shared/components/user-avatar.svelte";
 
 interface Props {
   open: boolean;

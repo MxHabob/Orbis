@@ -1,7 +1,7 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
-import * as m from "$lib/paraglide/messages";
+import type { ResolvedPathname } from "$app/types";
+import * as m from "#lib/paraglide/messages";
 import {
   Card,
   CardHeader,
@@ -11,9 +11,9 @@ import {
 } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
 import { CreditCard } from "@orbis/icons";
-import { formatCurrency, formatDate } from "$lib/core/i18n";
-import { localizeHref } from "$lib/paraglide/runtime";
-import type { PaymentDto } from "$lib/api";
+import { formatCurrency, formatDate } from "#lib/core/i18n";
+import { localizeHref } from "#lib/paraglide/runtime";
+import type { PaymentDto } from "#lib/api";
 
 type RecentPayment = PaymentDto & {
   studentName: string;
@@ -54,12 +54,12 @@ function getPaymentMethodLabel(method: string): string {
 
     <CardAction>
       <div class="flex items-center gap-1.5">
-        <a href={resolve(localizeHref(`/${orgId}/finance/payments`) as Pathname)}>
+        <a href={localizeHref(`/${orgId}/finance/payments`)}>
           <Button variant="outline" size="xs" class="h-6 text-[9px] font-bold cursor-pointer">
             {m.finance_overview_btn_new_payment()}
           </Button>
         </a>
-        <a href={resolve(localizeHref(`/${orgId}/finance/payments`) as Pathname)}>
+        <a href={localizeHref(`/${orgId}/finance/payments`)}>
           <Button variant="outline" size="xs" class="h-6 text-[9px] font-bold cursor-pointer">
             {m.common_overview_view_all()}
           </Button>

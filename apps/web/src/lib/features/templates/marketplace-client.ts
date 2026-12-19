@@ -1,4 +1,4 @@
-import type { CreateTemplateRequest } from "$lib/api/types";
+import type { CreateTemplateRequest } from "#lib/api/types";
 import { deserializeDocument, serializeDocument } from "@docforge/core";
 
 export interface ReadyTemplate {

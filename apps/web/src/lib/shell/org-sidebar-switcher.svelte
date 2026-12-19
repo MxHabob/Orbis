@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,16 +19,16 @@ import {
 } from "@orbis/ui";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { api } from "$lib/api/client";
-import { l } from "$lib/core/i18n/locale";
-import { authStore, effectiveContext } from "$lib/stores";
+import type { ResolvedPathname } from "$app/types";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { api } from "#lib/api/client";
+import { l } from "#lib/core/i18n/locale";
+import { authStore, effectiveContext } from "#lib/stores";
 import { onMount } from "svelte";
 import {
   createDashboardAccessQuery,
   dashboardBranch,
-} from "$lib/features/dashboard/queries";
+} from "#lib/features/dashboard/queries";
 
 let {
   orgId,
@@ -100,7 +100,7 @@ onMount(() => {
 });
 
 function handleNavigate(path: string) {
-  return goto(resolve(localizeHref(path) as Pathname));
+  return goto(localizeHref(path));
 }
 
 function handleBranchSelect(id: string) {

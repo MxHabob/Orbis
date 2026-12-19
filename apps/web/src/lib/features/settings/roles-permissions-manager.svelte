@@ -5,21 +5,21 @@ and inspect role assignments according to the Orbis IAM Domain model.
 Powered by OrbisGrid and Design System Card primitives.
 -->
 <script lang="ts">
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createDeleteRoleMutation, createRolesQuery } from "./queries";
-import { confirmStore } from "$lib/stores";
+import { confirmStore } from "#lib/stores";
 import { Plus, Refresh, Search, UserBadgeCheck } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 import { useQueryClient } from "@tanstack/svelte-query";
-import type { RoleDto } from "$lib/api/types";
+import type { RoleDto } from "#lib/api/types";
 import RoleCreationSheet from "./components/role-creation-sheet.svelte";
-import { countRolePermissions } from "$lib/core/iam";
+import { countRolePermissions } from "#lib/core/iam";
 import {
   OrbisGrid,
   type OrbisColumnDef,

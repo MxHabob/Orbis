@@ -26,7 +26,9 @@ const AI_KEY_STORAGE_KEY = "orbis_ai_history_encryption_key";
 const isExpoGo =
   Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 const MAX_THREADS = 30;
-let dbPromise: Promise<SQLite.SQLiteDatabase> | undefined;
+let dbPromise: Promise<SQLite.SQLiteDatabase | null> | undefined;
+const memoryThreadsFallback = new Map<string, AiChatThread[]>();
+const memoryActiveThreadFallback = new Map<string, string>();
 
 const listeners = new Set<() => void>();
 const pendingThreads = new Set<string>();
@@ -59,28 +61,35 @@ export function isAnyAiPending(scopeKey?: string): boolean {
   return false;
 }
 
-async function getDb(): Promise<SQLite.SQLiteDatabase> {
+async function getDb(): Promise<SQLite.SQLiteDatabase | null> {
   if (!dbPromise) {
     dbPromise = (async () => {
+      if (isExpoGo || !(await SecureStore.isAvailableAsync())) {
+        return null;
+      }
       const db = await SQLite.openDatabaseAsync(DB_NAME);
-      if (!isExpoGo && (await SecureStore.isAvailableAsync())) {
-        let encryptionKey = await SecureStore.getItemAsync(AI_KEY_STORAGE_KEY);
-        if (!encryptionKey) {
-          const bytes = await Crypto.getRandomBytesAsync(32);
-          encryptionKey = Array.from(bytes, (byte) =>
-            byte.toString(16).padStart(2, "0"),
-          ).join("");
-          await SecureStore.setItemAsync(AI_KEY_STORAGE_KEY, encryptionKey, {
-            keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
-          });
+      let encryptionKey = await SecureStore.getItemAsync(AI_KEY_STORAGE_KEY);
+      if (!encryptionKey || !/^[\da-f]{64}$/i.test(encryptionKey)) {
+        const bytes = await Crypto.getRandomBytesAsync(32);
+        encryptionKey = Array.from(bytes, (byte) =>
+          byte.toString(16).padStart(2, "0"),
+        ).join("");
+        await SecureStore.setItemAsync(AI_KEY_STORAGE_KEY, encryptionKey, {
+          keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+        });
+      }
+      try {
+        await db.execAsync(`PRAGMA key = "x'${encryptionKey}'";`);
+        const cipherRow = await db.getFirstAsync<{ cipher_version?: string }>(
+          "PRAGMA cipher_version;",
+        );
+        if (!cipherRow?.cipher_version) {
+          await db.closeAsync();
+          return null;
         }
-        if (/^[\da-f]{64}$/i.test(encryptionKey)) {
-          try {
-            await db.execAsync(`PRAGMA key = "x'${encryptionKey}'";`);
-          } catch {
-            // SQLCipher unavailable in current runtime; continue cleanly
-          }
-        }
+      } catch {
+        await db.closeAsync().catch(() => {});
+        return null;
       }
       await db.execAsync(
         "CREATE TABLE IF NOT EXISTS ai_threads (scope_key TEXT PRIMARY KEY, payload TEXT NOT NULL);",
@@ -108,6 +117,9 @@ export async function loadAiThreads(scopeKey: string): Promise<AiChatThread[]> {
       return raw ? (JSON.parse(raw) as AiChatThread[]) : [];
     }
     const db = await getDb();
+    if (!db) {
+      return memoryThreadsFallback.get(scopeKey) ?? [];
+    }
     const row = await db.getFirstAsync<{ payload: string }>(
       "SELECT payload FROM ai_threads WHERE scope_key = ?;",
       [scopeKey],
@@ -135,6 +147,10 @@ export async function saveAiThreads(
       return;
     }
     const db = await getDb();
+    if (!db) {
+      memoryThreadsFallback.set(scopeKey, trimmed);
+      return;
+    }
     await db.runAsync(
       "INSERT INTO ai_threads (scope_key, payload) VALUES (?, ?) ON CONFLICT(scope_key) DO UPDATE SET payload = excluded.payload;",
       [scopeKey, payload],
@@ -156,6 +172,9 @@ export async function loadActiveAiThreadId(
         : null;
     }
     const db = await getDb();
+    if (!db) {
+      return memoryActiveThreadFallback.get(scopeKey) ?? null;
+    }
     const row = await db.getFirstAsync<{ payload: string }>(
       "SELECT payload FROM ai_threads WHERE scope_key = ?;",
       [key],
@@ -181,6 +200,11 @@ export async function saveActiveAiThreadId(
       return;
     }
     const db = await getDb();
+    if (!db) {
+      if (threadId) memoryActiveThreadFallback.set(scopeKey, threadId);
+      else memoryActiveThreadFallback.delete(scopeKey);
+      return;
+    }
     if (threadId) {
       await db.runAsync(
         "INSERT INTO ai_threads (scope_key, payload) VALUES (?, ?) ON CONFLICT(scope_key) DO UPDATE SET payload = excluded.payload;",

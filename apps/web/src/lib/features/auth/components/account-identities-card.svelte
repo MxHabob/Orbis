@@ -1,23 +1,23 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 import {
   api,
   type PublicIdentityProviderDto,
   type UserIdentityDto,
-} from "$lib/api";
-import { authStore } from "$lib/stores";
+} from "#lib/api";
+import { authStore } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Label } from "@orbis/ui/label";
 import { toast } from "@orbis/ui";
 import { ArrowForward, LinkSlash } from "@orbis/icons";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 
 interface Props {
   identities?: UserIdentityDto[];

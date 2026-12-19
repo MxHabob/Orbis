@@ -1,5 +1,5 @@
-import { normalizeRegistrationFieldKey } from "$lib/features/students/registration-fields";
-import * as m from "$lib/paraglide/messages";
+import { normalizeRegistrationFieldKey } from "#lib/features/students/registration-fields";
+import * as m from "#lib/paraglide/messages";
 import type { BulkImportProfile, BulkProfileId } from "./types";
 
 const profileNames: Record<BulkProfileId, () => string> = {

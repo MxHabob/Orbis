@@ -5,11 +5,11 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
 import { MULVERSE_URLS } from "@orbis/utils";
-import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api/client";
-import { isDesktopApp } from "$lib/api";
-import type { AppInfo } from "$lib/api/types";
-import { authStore, orgContext } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { api } from "#lib/api/client";
+import { isDesktopApp } from "#lib/api";
+import type { AppInfo } from "#lib/api/types";
+import { authStore, orgContext } from "#lib/stores";
 import {
   Dialog,
   DialogContent,

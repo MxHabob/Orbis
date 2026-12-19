@@ -1,15 +1,15 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api } from "$lib/api/client";
-import type { ReleaseChangelogItem } from "$lib/api/types";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { api } from "#lib/api/client";
+import type { ReleaseChangelogItem } from "#lib/api/types";
+import { formatDate } from "#lib/core/i18n";
 import { Popover, PopoverContent, PopoverTrigger } from "@orbis/ui/popover";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { LoadingIndicator } from "@orbis/ui";
 import { ArrowPath, Calendar, Megaphone } from "@orbis/icons";
-import ReleaseMarkdown from "$lib/features/system/release-markdown.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
+import ReleaseMarkdown from "#lib/features/system/release-markdown.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
 
 let isOpen = $state(false);
 let latestRelease = $state<ReleaseChangelogItem | null>(null);

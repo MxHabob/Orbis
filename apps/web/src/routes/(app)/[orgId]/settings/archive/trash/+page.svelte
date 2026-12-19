@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
-import UnifiedTrashCenter from "$lib/features/settings/unified-trash-center.svelte";
+import UnifiedTrashCenter from "#lib/features/settings/unified-trash-center.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 </script>

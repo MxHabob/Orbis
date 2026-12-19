@@ -4,10 +4,10 @@
   Uses shared SearchableSelect directly with pre-loaded items to avoid per-row query overhead.
 -->
 <script lang="ts">
-import type { SectionSubjectDto } from "$lib/api";
-import { l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import type { SectionSubjectDto } from "#lib/api";
+import { l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import { EllipsisVertical, Eye, EyeSlash, Pencil, Trash } from "@orbis/icons";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";

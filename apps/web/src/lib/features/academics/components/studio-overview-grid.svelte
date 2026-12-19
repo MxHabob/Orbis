@@ -3,8 +3,8 @@
   Practical, responsive weekly planner view for reviewing both saved timetables and solver drafts.
 -->
 <script lang="ts">
-import type { SectionSubjectDto, TimeSlotDto } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+import type { SectionSubjectDto, TimeSlotDto } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import {
   BookOpen,
   Calendar,

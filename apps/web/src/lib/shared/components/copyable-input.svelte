@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onDestroy } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Clipboard, ClipboardCheck } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";

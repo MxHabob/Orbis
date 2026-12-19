@@ -1,6 +1,6 @@
 <script lang="ts">
-import { api } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+import { api } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import {
   Check,
   CheckCircle,

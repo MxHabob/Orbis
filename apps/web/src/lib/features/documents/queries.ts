@@ -21,7 +21,7 @@ import {
   type CreateDocumentRequirementRequest,
   type UpdateDocumentRequirementRequest,
   type StudentDocumentFulfillmentDto,
-} from "$lib/api";
+} from "#lib/api";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { appDataDir, join } from "@tauri-apps/api/path";
 

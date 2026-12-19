@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AccountDto } from "$lib/api";
+import type { AccountDto } from "#lib/api";
 import {
   buildAccountTree,
   canParentAccount,

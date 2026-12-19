@@ -1,8 +1,8 @@
 <script lang="ts">
 import { Calendar, InfoCircle, Plus, Users } from "@orbis/icons";
-import * as m from "$lib/paraglide/messages";
-import { getWeekdayOptions, l } from "$lib/core/i18n";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getWeekdayOptions, l } from "#lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
 import { enrichTimeSlots, type EnrichedTimeSlot } from "@orbis/ui";
 
 interface Props {

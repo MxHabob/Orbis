@@ -3,7 +3,7 @@ import {
   saveExportedFile,
   type RevealDownloadedLocation,
 } from "./download";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 
 /**
  * Data export utilities for tables and reports.
@@ -65,10 +65,8 @@ export async function exportToExcel<T>(
   } = options;
   const arabic = getLocale() === "ar";
 
-  const [XLSX, { excelStyles, setCellStyle }] = await Promise.all([
-    import("xlsx-js-style"),
-    import("./excel-styles"),
-  ]);
+  const [{ default: ExcelJS }, { excelStyles, setCellStyle }] =
+    await Promise.all([import("exceljs"), import("./excel-styles")]);
 
   const effectiveColumns: ExportColumn<T>[] = includeRowNumber
     ? [
@@ -103,16 +101,27 @@ export async function exportToExcel<T>(
     aoa.push(rowValues);
   }
 
-  const wb = XLSX.utils.book_new();
-  wb.Workbook = { Views: [{ RTL: arabic }] };
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const safeSheet =
+    sheetName
+      .replace(/[\\/?*\[\]:']/g, " ")
+      .trim()
+      .slice(0, 31) || "Data";
 
-  if (title && headers.length > 1) {
-    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } }];
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(safeSheet, {
+    views: [{ rightToLeft: arabic }],
+  });
+
+  for (const row of aoa) {
+    ws.addRow(row);
   }
 
-  ws["!cols"] = effectiveColumns.map((col, c) => {
-    if (col.width) return { wch: col.width };
+  if (title && headers.length > 1) {
+    ws.mergeCells(1, 1, 1, headers.length);
+  }
+
+  ws.columns = effectiveColumns.map((col, c) => {
+    if (col.width) return { width: col.width };
     let maxLen = col.header.length;
     const sampleLimit = Math.min(data.length, 200);
     for (let r = 0; r < sampleLimit; r++) {
@@ -122,27 +131,23 @@ export async function exportToExcel<T>(
         if (len > maxLen) maxLen = len;
       }
     }
-    return { wch: Math.min(42, Math.max(12, maxLen + 5)) };
+    return { width: Math.min(42, Math.max(12, maxLen + 5)) };
   });
 
-  const headerRef = XLSX.utils.encode_range({
-    s: { r: headerRowIndex, c: 0 },
-    e: { r: headerRowIndex + data.length, c: headers.length - 1 },
-  });
-  ws["!autofilter"] = { ref: headerRef };
-  ws["!rows"] = [
-    ...(title ? [{ hpt: 28 }] : []),
-    { hpt: 26 },
-    ...new Array(data.length).fill({ hpt: 20 }),
-  ];
+  ws.autoFilter = {
+    from: { row: headerRowIndex + 1, column: 1 },
+    to: { row: headerRowIndex + 1 + data.length, column: headers.length },
+  };
 
   if (title) {
+    ws.getRow(1).height = 28;
     const bannerStyle = excelStyles.titleBanner(arabic);
     for (let c = 0; c < headers.length; c++) {
       setCellStyle(ws, 0, c, bannerStyle);
     }
   }
 
+  ws.getRow(headerRowIndex + 1).height = 26;
   const headerStyle = excelStyles.tableHeader(arabic);
   for (let c = 0; c < headers.length; c++) {
     setCellStyle(ws, headerRowIndex, c, headerStyle);
@@ -156,6 +161,7 @@ export async function exportToExcel<T>(
 
   for (let r = 0; r < data.length; r++) {
     const excelRow = headerRowIndex + 1 + r;
+    ws.getRow(excelRow + 1).height = 20;
     const isEven = r % 2 === 0;
     for (let c = 0; c < effectiveColumns.length; c++) {
       const align = effectiveColumns[c]!.align;
@@ -171,16 +177,8 @@ export async function exportToExcel<T>(
     }
   }
 
-  const safeSheet =
-    sheetName
-      .replace(/[\\/?*\[\]:']/g, " ")
-      .trim()
-      .slice(0, 31) || "Data";
-  XLSX.utils.book_append_sheet(wb, ws, safeSheet);
-
-  const bytes = new Uint8Array(
-    XLSX.write(wb, { bookType: "xlsx", type: "array" }),
-  );
+  const buffer = await wb.xlsx.writeBuffer();
+  const bytes = new Uint8Array(buffer);
   return saveExportedFile({
     data: bytes,
     filename: `${filename}_${dateStamp}.xlsx`,

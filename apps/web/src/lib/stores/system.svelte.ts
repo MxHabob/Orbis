@@ -1,7 +1,7 @@
 // ── System & Readiness Store ──────────────────────────────────────────
 // Svelte 5 Runes-based system and organization readiness state.
 
-import { api } from "$lib/api/client";
+import { api } from "#lib/api/client";
 import type {
   ConnectionConfig,
   ConnectionMode,
@@ -15,8 +15,8 @@ import type {
   BootstrapRequest,
   BootstrapResult,
   BootstrapStatusResponse,
-} from "$lib/api/types";
-import { extractErrorMessage } from "$lib/api";
+} from "#lib/api/types";
+import { extractErrorMessage } from "#lib/api";
 
 class SystemStore {
   // Connection state
@@ -29,7 +29,7 @@ class SystemStore {
 
   // Organization readiness & onboarding
   orgReadiness = $state<OrganizationReadiness | null>(null);
-  onboardingState = $state<import("$lib/api/types").OnboardingStateDto | null>(
+  onboardingState = $state<import("#lib/api/types").OnboardingStateDto | null>(
     null,
   );
   entitlement = $state<EntitlementResult | null>(null);
@@ -155,7 +155,7 @@ class SystemStore {
 
   async loadOnboardingState(
     orgId?: string,
-  ): Promise<import("$lib/api/types").OnboardingStateDto | null> {
+  ): Promise<import("#lib/api/types").OnboardingStateDto | null> {
     this.onboardingState = null;
     try {
       this.onboardingState = await api.onboardingGetState(orgId);
@@ -167,9 +167,9 @@ class SystemStore {
   }
 
   async provisionBlueprintDefaults(
-    req: import("$lib/api/types").ProvisionDefaultsReqDto,
+    req: import("#lib/api/types").ProvisionDefaultsReqDto,
     orgId?: string,
-  ): Promise<import("$lib/api/types").ProvisionDefaultsResultDto> {
+  ): Promise<import("#lib/api/types").ProvisionDefaultsResultDto> {
     this.isLoading = true;
     try {
       const res = await api.onboardingProvisionDefaults(req, orgId);

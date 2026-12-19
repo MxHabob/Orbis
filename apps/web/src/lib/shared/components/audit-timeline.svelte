@@ -7,11 +7,11 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@orbis/ui/accordion";
-import { api } from "$lib/api/client";
-import type { AuditLogDto, UserDto } from "$lib/api/types";
-import { formatDate, l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import { orgContext } from "$lib/stores";
+import { api } from "#lib/api/client";
+import type { AuditLogDto, UserDto } from "#lib/api/types";
+import { formatDate, l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { orgContext } from "#lib/stores";
 
 let {
   entityType,

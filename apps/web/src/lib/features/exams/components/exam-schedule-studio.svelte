@@ -1,8 +1,8 @@
 <script lang="ts">
 import { useQueryClient } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatDate } from "#lib/core/i18n";
 import { TimetableGrid, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import {
@@ -28,11 +28,11 @@ import {
   type ExamSessionDto,
   type SectionSubjectDto,
   type SubjectDto,
-} from "$lib/api";
-import SectionSelect from "$lib/features/academics/components/section-select.svelte";
+} from "#lib/api";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
 import SplitActionMenu, {
   type SplitActionItem,
-} from "$lib/shared/components/split-action-menu.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
 
 let {
   orgId,

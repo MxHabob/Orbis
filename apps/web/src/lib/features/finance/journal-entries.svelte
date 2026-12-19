@@ -8,21 +8,21 @@
   - Real backend double-entry posting and reversals
 -->
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
-import { api, extractErrorMessage, queryClient, queryKeys } from "$lib/api";
-import { formatDateKey } from "$lib/core/i18n/format";
+import { api, extractErrorMessage, queryClient, queryKeys } from "#lib/api";
+import { formatDateKey } from "#lib/core/i18n/format";
 import {
   formatCurrency,
   formatDate,
   formatDecimal,
   l,
   isAr,
-} from "$lib/core/i18n";
+} from "#lib/core/i18n";
 import type {
   JournalEntryDto,
   AccountDto,
@@ -30,7 +30,7 @@ import type {
   CostCenterDto,
   OrgUnitDto,
   CreateJournalEntryRequest,
-} from "$lib/api/types";
+} from "#lib/api/types";
 import { accountAcceptsCurrency } from "./treasury-policy";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -44,29 +44,29 @@ import {
   type SelectionSnapshot,
   selectionColumn,
 } from "@orbis/svelte-grid";
-import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
+import AccountSearchInput from "#lib/features/finance/components/account-search-input.svelte";
 import { tick } from "svelte";
 import { financeRecordColumn } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
 import FinanceReversalDialog from "./components/finance-reversal-dialog.svelte";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { effectiveContext } from "$lib/stores";
-import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { effectiveContext } from "#lib/stores";
+import FinanceInlineFormCard from "#lib/features/finance/components/finance-inline-form-card.svelte";
 import { page } from "$app/state";
-import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
+import DateRangeFilter from "#lib/shared/components/date-range-filter.svelte";
 import {
   createDefaultDateRange,
   getDateRangeForPreset,
-} from "$lib/shared/components/date-range";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+} from "#lib/shared/components/date-range";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { accountQueryOptions } from "./queries";
 
 let { orgId }: { orgId: string } = $props();
@@ -747,7 +747,7 @@ async function exportCsv() {
       row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
     )
     .join("\n");
-  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  const { saveExportedFile } = await import("#lib/shared/utils/download");
   await saveExportedFile({
     data: "\ufeff" + csv,
     filename: `journal-entries-${orgId}.csv`,

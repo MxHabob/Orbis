@@ -3,9 +3,9 @@
  *
  * Preloads data for the destination page on user interaction.
  */
-import { queryClient } from "$lib/api";
-import { api, queryKeys } from "$lib/api";
-import { getDateRangeForPreset } from "$lib/shared/components/date-range";
+import { queryClient } from "#lib/api";
+import { api, queryKeys } from "#lib/api";
+import { getDateRangeForPreset } from "#lib/shared/components/date-range";
 
 export function prefetchRouteData(route: string, orgId: string) {
   if (!orgId) return;

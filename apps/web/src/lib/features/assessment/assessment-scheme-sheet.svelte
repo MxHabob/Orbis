@@ -1,8 +1,8 @@
 <script lang="ts">
 import { createQuery } from "@tanstack/svelte-query";
-import { api, type AssessmentSchemeDto } from "$lib/api";
-import { l } from "$lib/core/i18n/locale";
-import * as m from "$lib/paraglide/messages";
+import { api, type AssessmentSchemeDto } from "#lib/api";
+import { l } from "#lib/core/i18n/locale";
+import * as m from "#lib/paraglide/messages";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";

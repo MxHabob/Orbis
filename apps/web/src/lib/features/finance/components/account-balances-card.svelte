@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Card,
   CardHeader,
@@ -8,8 +8,8 @@ import {
   CardFooter,
 } from "@orbis/ui/card";
 import { BuildingLibrary, Document } from "@orbis/icons";
-import { formatCurrency } from "$lib/core/i18n";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { formatCurrency } from "#lib/core/i18n";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 let {
   treasuries,

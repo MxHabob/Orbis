@@ -5,15 +5,15 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createQuery } from "@tanstack/svelte-query";
-import { api, type AuditLogDto, type UserDto } from "$lib/api";
+import { api, type AuditLogDto, type UserDto } from "#lib/api";
 import { createUsersQuery } from "./queries";
 import { Refresh } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
-import { l } from "$lib/core/i18n";
-import { formatDate as fmtDate } from "$lib/core/i18n";
-import { getLocale } from "$lib/paraglide/runtime";
+import { l } from "#lib/core/i18n";
+import { formatDate as fmtDate } from "#lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
 import AuditDetailsDialog from "./components/audit-details-dialog.svelte";
 import {
   OrbisGrid,
@@ -21,7 +21,7 @@ import {
   type GridActionEvent,
 } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { auditFilterFields } from "$lib/core/filter-configs";
+import { auditFilterFields } from "#lib/core/filter-configs";
 
 let { orgId }: { orgId: string } = $props();
 

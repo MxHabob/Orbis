@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui";
 import {
   Select,
@@ -10,13 +10,13 @@ import {
 import {
   createPaymentsQuery,
   createStudentFeesQuery,
-} from "$lib/features/finance/queries";
-import { createEnrollmentsQuery } from "$lib/features/students";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import { formatDateKey } from "$lib/core/i18n/format";
+} from "#lib/features/finance/queries";
+import { createEnrollmentsQuery } from "#lib/features/students";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import { formatDateKey } from "#lib/core/i18n/format";
 import DragIndicator from "../components/drag-indicator.svelte";
 
-import { formatCurrency, formatDate, formatNumber } from "$lib/core/i18n";
+import { formatCurrency, formatDate, formatNumber } from "#lib/core/i18n";
 
 let {
   orgId,

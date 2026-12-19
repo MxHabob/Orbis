@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import {
   Bolt,
@@ -29,10 +29,10 @@ import {
   CardAction,
 } from "@orbis/ui/card";
 import { toast } from "@orbis/ui";
-import { api, queryKeys, type OrganizationSettingsDto } from "$lib/api";
+import { api, queryKeys, type OrganizationSettingsDto } from "#lib/api";
 import { useQueryClient } from "@tanstack/svelte-query";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
 
 let { orgId }: { orgId: string } = $props();
 

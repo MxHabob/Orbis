@@ -1,12 +1,12 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
-import { isDesktopApp } from "$lib/api";
-import { invokeDesktopCommand } from "$lib/api/desktop-command-performance";
+import { isDesktopApp } from "#lib/api";
+import { invokeDesktopCommand } from "#lib/api/desktop-command-performance";
 import { Camera, CheckBox, Expand, Grid, Sparkles } from "@orbis/icons";
 import { goto } from "$app/navigation";
 import { Button } from "@orbis/ui/button";
-import AiEmptyState from "$lib/shared/components/ai-empty-state.svelte";
+import AiEmptyState from "#lib/shared/components/ai-empty-state.svelte";
 import WebRtcWhepPlayer from "./components/webrtc-whep-player.svelte";
 
 let { orgId }: { orgId: string } = $props();

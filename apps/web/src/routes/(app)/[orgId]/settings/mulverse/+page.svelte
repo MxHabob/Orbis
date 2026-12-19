@@ -1,10 +1,10 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createMutation, createQuery } from "@tanstack/svelte-query";
-import { api, queryClient, queryKeys } from "$lib/api";
-import type { MulverseDeploymentDto, MulverseEndpointDto } from "$lib/api";
+import { api, queryClient, queryKeys } from "#lib/api";
+import type { MulverseDeploymentDto, MulverseEndpointDto } from "#lib/api";
 import { toast } from "@orbis/ui";
-import { entitlementsStore } from "$lib/stores";
+import { entitlementsStore } from "#lib/stores";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
@@ -18,9 +18,9 @@ import {
 } from "@orbis/ui/select";
 import { ArchiveBox, Cloud, Database, Merge, Sparkles } from "@orbis/icons";
 import { resolve } from "$app/paths";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { invoke } from "@tauri-apps/api/core";
-import { isDesktopApp } from "$lib/api";
+import { isDesktopApp } from "#lib/api";
 
 type ApiArtifact = {
   name: string;

@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
+import { unwrapExcelCellValue } from "#lib/shared/utils/excel-styles";
 import type { BulkImportProfile, BulkRowState } from "../types";
 import { getBulkEntryColumnHeader } from "../localization";
 import {
@@ -31,6 +32,57 @@ export interface ParsedFileResult {
   headers: string[];
 }
 
+function parseCsvRows(text: string): string[][] {
+  const cleaned = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < cleaned.length; i++) {
+    const ch = cleaned[i]!;
+    if (inQuotes) {
+      if (ch === '"') {
+        if (cleaned[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(field);
+      field = "";
+    } else if (ch === "\r") {
+      if (cleaned[i + 1] === "\n") i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else if (ch === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
 export async function pickAndParseFile(
   profile: BulkImportProfile<any, any>,
 ): Promise<ParsedFileResult | null> {
@@ -40,7 +92,7 @@ export async function pickAndParseFile(
       filters: [
         {
           name: m.bulk_entry_file_filter_spreadsheets(),
-          extensions: ["xlsx", "xls", "csv"],
+          extensions: ["xlsx", "csv"],
         },
       ],
     });
@@ -75,53 +127,66 @@ export async function parseSpreadsheetBytes(
   fileName: string,
   profile: BulkImportProfile<any, any>,
 ): Promise<ParsedFileResult> {
-  const XLSX = await import("xlsx");
-  const workbook = XLSX.read(bytes, {
-    type: "array",
-    cellDates: true,
-    raw: true,
-  });
+  let rawData: unknown[][];
+  let rowOffset = 0;
 
-  const candidateSheets = workbook.SheetNames.filter(
-    (name, index) =>
-      !name.startsWith("_") &&
-      !name.toLowerCase().includes("instruction") &&
-      !workbook.Workbook?.Sheets?.[index]?.Hidden,
-  );
-  const sheetName = candidateSheets.find((name) => {
-    const sheet = workbook.Sheets[name];
-    const range = sheet?.["!ref"];
-    if (!range) return false;
-    const { s: start, e: end } = XLSX.utils.decode_range(range);
-    for (let column = start.c; column <= end.c; column++) {
-      const cell = sheet[XLSX.utils.encode_cell({ c: column, r: start.r })];
-      if (
-        findSpreadsheetColumn(
-          String(cell?.v ?? ""),
-          profile.columnMetadata,
-          (meta) =>
+  if (fileName.toLowerCase().endsWith(".csv")) {
+    const text = new TextDecoder("utf-8").decode(bytes);
+    rawData = parseCsvRows(text);
+  } else {
+    const { default: ExcelJS } = await import("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    const arrayBuffer = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer;
+    await workbook.xlsx.load(arrayBuffer);
+
+    const candidateSheets = workbook.worksheets.filter(
+      (ws) =>
+        !ws.name.startsWith("_") &&
+        !ws.name.toLowerCase().includes("instruction") &&
+        ws.state === "visible",
+    );
+
+    const worksheet = candidateSheets.find((ws) => {
+      const firstRow = ws.getRow(1);
+      for (let c = 1; c <= firstRow.cellCount; c++) {
+        const val = unwrapExcelCellValue(firstRow.getCell(c).value);
+        const text = String(val ?? "");
+        if (
+          findSpreadsheetColumn(text, profile.columnMetadata, (meta) =>
             getBulkEntryColumnHeader(profile.id, meta.id, meta.headerAr),
-        )
-      )
-        return true;
-      if (
-        (profile.id === "students" || profile.id === "employees") &&
-        legacyNameColumns[normalizeSpreadsheetHeader(String(cell?.v ?? ""))]
-      )
-        return true;
-    }
-    return false;
-  });
+          )
+        ) {
+          return true;
+        }
+        if (
+          (profile.id === "students" || profile.id === "employees") &&
+          legacyNameColumns[normalizeSpreadsheetHeader(text)]
+        ) {
+          return true;
+        }
+      }
+      return false;
+    });
 
-  if (!sheetName) throw new Error(m.bulk_entry_parser_unrecognized_columns());
-  const worksheet = workbook.Sheets[sheetName]!;
-  const rowOffset = XLSX.utils.decode_range(worksheet["!ref"]!).s.r;
-  const rawData: unknown[][] = XLSX.utils.sheet_to_json(worksheet, {
-    header: 1,
-    defval: "",
-    raw: false,
-    dateNF: "YYYY-MM-DD",
-  });
+    if (!worksheet) throw new Error(m.bulk_entry_parser_unrecognized_columns());
+
+    rawData = [];
+    const maxRow = worksheet.rowCount;
+    const maxCol = worksheet.columnCount;
+    for (let r = 1; r <= maxRow; r++) {
+      const row = worksheet.getRow(r);
+      const line: unknown[] = new Array(maxCol);
+      for (let c = 1; c <= maxCol; c++) {
+        const val = unwrapExcelCellValue(row.getCell(c).value);
+        line[c - 1] = val ?? "";
+      }
+      rawData.push(line);
+    }
+  }
+
   const rawHeaders = (rawData[0] ?? []).map((header) =>
     String(header ?? "").trim(),
   );
@@ -151,6 +216,9 @@ export async function parseSpreadsheetBytes(
   }
 
   const mappedColumns = Object.values(columnMap);
+  if (!mappedColumns.length) {
+    throw new Error(m.bulk_entry_parser_unrecognized_columns());
+  }
   if (new Set(mappedColumns).size !== mappedColumns.length) {
     throw new Error(m.bulk_entry_parser_duplicate_columns());
   }

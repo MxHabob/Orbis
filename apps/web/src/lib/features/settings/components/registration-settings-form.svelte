@@ -10,8 +10,8 @@
   - SettingsBottomBar with zero-latency dirty detection.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { onMount, untrack } from "svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -48,10 +48,10 @@ import {
   Funnel,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { l } from "$lib/core/i18n";
-import { api, type ClassDto, type DocumentRequirementDto } from "$lib/api";
-import { SectionSelect } from "$lib/features/academics";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import { l } from "#lib/core/i18n";
+import { api, type ClassDto, type DocumentRequirementDto } from "#lib/api";
+import { SectionSelect } from "#lib/features/academics";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import AddDocumentRequirementSheet from "./add-document-requirement-sheet.svelte";
 
 let { org, isSaving, onsave } = $props<{

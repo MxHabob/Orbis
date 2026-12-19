@@ -1,10 +1,10 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import type { AccountDto } from "$lib/api";
-import { l } from "$lib/core/i18n";
-import { formatCurrency, formatDateKey } from "$lib/core/i18n/format";
-import * as m from "$lib/paraglide/messages";
-import { exportToExcel } from "$lib/shared/utils/export";
-import { normalizeArabic, normalizeDigits } from "$lib/shared/utils/search";
+import type { AccountDto } from "#lib/api";
+import { l } from "#lib/core/i18n";
+import { formatCurrency, formatDateKey } from "#lib/core/i18n/format";
+import * as m from "#lib/paraglide/messages";
+import { exportToExcel } from "#lib/shared/utils/export";
+import { normalizeArabic, normalizeDigits } from "#lib/shared/utils/search";
 import { accountBalance, summarizeLedger } from "./ledger-report";
 
 type ReportRow = Record<string, unknown>;

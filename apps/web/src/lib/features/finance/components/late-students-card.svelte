@@ -1,7 +1,7 @@
 <script lang="ts">
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
-import * as m from "$lib/paraglide/messages";
+import type { ResolvedPathname } from "$app/types";
+import * as m from "#lib/paraglide/messages";
 import {
   Card,
   CardHeader,
@@ -11,8 +11,8 @@ import {
 } from "@orbis/ui/card";
 import { Button } from "@orbis/ui/button";
 import { Avatar, AvatarFallback } from "@orbis/ui/avatar";
-import { formatCurrency } from "$lib/core/i18n";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { formatCurrency } from "#lib/core/i18n";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 type LateStudent = {
   studentId: string;
@@ -46,12 +46,12 @@ let {
 
     <CardAction>
       <div class="flex items-center gap-1.5">
-        <a href={resolve(localizeHref(`/${orgId}/finance/fees`) as Pathname)}>
+        <a href={localizeHref(`/${orgId}/finance/fees`)}>
           <Button variant="outline" size="xs" class="h-6 text-[9px] font-bold cursor-pointer">
             {m.common_fee_button_assign()}
           </Button>
         </a>
-        <a href={resolve(localizeHref(`/${orgId}/finance/fees`) as Pathname)}>
+        <a href={localizeHref(`/${orgId}/finance/fees`)}>
           <Button variant="outline" size="xs" class="h-6 text-[9px] font-bold cursor-pointer">
             {m.common_overview_view_all()}
           </Button>

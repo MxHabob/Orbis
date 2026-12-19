@@ -1,9 +1,9 @@
 <script lang="ts">
 import { z } from "zod";
-import * as m from "$lib/paraglide/messages";
-import type { LmsQuestionDto } from "$lib/api/domains/learning";
-import { createLearningMutations } from "$lib/features/learning/queries";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import * as m from "#lib/paraglide/messages";
+import type { LmsQuestionDto } from "#lib/api/domains/learning";
+import { createLearningMutations } from "#lib/features/learning/queries";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { FormField, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { DialogHeader, DialogTitle } from "@orbis/ui/dialog";

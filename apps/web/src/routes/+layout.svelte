@@ -5,21 +5,21 @@ import {
   localizeHref,
   getLocale,
   getTextDirection,
-} from "$lib/paraglide/runtime";
-import { appearanceStore } from "$lib/stores/appearance.svelte";
-import { themeStore } from "$lib/stores/theme.svelte";
-import { isDesktopApp } from "$lib/api/runtime";
+} from "#lib/paraglide/runtime";
+import { appearanceStore } from "#lib/stores/appearance.svelte";
+import { themeStore } from "#lib/stores/theme.svelte";
+import { isDesktopApp } from "#lib/api/runtime";
 import { onMount } from "svelte";
 import { QueryClientProvider } from "@tanstack/svelte-query";
-import { queryClient } from "$lib/api/query-client";
+import { queryClient } from "#lib/api/query-client";
 import "./layout.css";
-import favicon from "$lib/assets/favicon.svg";
+import favicon from "#lib/assets/favicon.svg";
 import { Toaster, toastStore } from "@orbis/ui";
-import GlobalConfirmDialog from "$lib/shell/global-confirm-dialog.svelte";
-import { a11yAnnouncer } from "$lib/core/a11y/announcer.svelte";
-import { soundEngine } from "$lib/core/sound/sound-engine.svelte";
-import { localeState } from "$lib/core/i18n/locale-state.svelte";
-import { languagePackStore } from "$lib/core/i18n/packs.svelte";
+import GlobalConfirmDialog from "#lib/shell/global-confirm-dialog.svelte";
+import { a11yAnnouncer } from "#lib/core/a11y/announcer.svelte";
+import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
+import { localeState } from "#lib/core/i18n/locale-state.svelte";
+import { languagePackStore } from "#lib/core/i18n/packs.svelte";
 
 let { children } = $props();
 

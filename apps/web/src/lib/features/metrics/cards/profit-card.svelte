@@ -1,16 +1,16 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Skeleton } from "@orbis/ui";
 import { ArrowRight, ChartBar } from "@orbis/icons";
 import {
   createAccountsQuery,
   createFinanceOverviewQuery,
-} from "$lib/features/finance/queries";
-import { summarizeLedger } from "$lib/features/finance/components/reports/ledger-report";
-import { formatCurrency, formatNumber } from "$lib/core/i18n";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { effectiveContext } from "$lib/stores";
-import { orgContext } from "$lib/stores/org-context.svelte";
+} from "#lib/features/finance/queries";
+import { summarizeLedger } from "#lib/features/finance/components/reports/ledger-report";
+import { formatCurrency, formatNumber } from "#lib/core/i18n";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { effectiveContext } from "#lib/stores";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import DragIndicator from "../components/drag-indicator.svelte";
 
 let { orgId, isEditing = false }: { orgId: string; isEditing?: boolean } =

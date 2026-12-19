@@ -7,8 +7,8 @@ import {
   type LanguagePackManifest,
   type StoredLanguagePack,
 } from "@orbis/i18n";
-import { setLocale } from "$lib/paraglide/runtime";
-import { saveExportedFile } from "$lib/shared/utils/download";
+import { setLocale } from "#lib/paraglide/runtime";
+import { saveExportedFile } from "#lib/shared/utils/download";
 
 const ACTIVE_CODE_KEY = "orbis_i18n_active_pack_code";
 const ACTIVE_CACHE_KEY = "orbis_i18n_active_pack_cache";

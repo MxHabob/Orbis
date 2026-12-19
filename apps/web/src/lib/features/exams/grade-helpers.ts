@@ -1,5 +1,5 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 // ── Assessment Column Config ───────────────────────────────────────────
 // Describes a single gradable column derived from an AssessmentScheme component.
@@ -53,7 +53,7 @@ export interface GradeMatrixResponse {
   components?: AssessmentColumnConfig[];
 }
 
-import type { PolicyGradeBand } from "$lib/api/entity-profile.types";
+import type { PolicyGradeBand } from "#lib/api/entity-profile.types";
 
 export interface GradeScaleItem {
   id: string;

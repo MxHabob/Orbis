@@ -11,15 +11,15 @@ import {
   extractErrorMessage,
   type SectionSubjectDto,
   type SubjectDto,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Input } from "@orbis/ui/input";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Card, CardContent } from "@orbis/ui/card";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
-import { academicContext } from "$lib/stores";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { academicContext } from "#lib/stores";
 import { goto } from "$app/navigation";
 import {
   ArrowLeft,
@@ -32,9 +32,9 @@ import {
   Search,
   User,
 } from "@orbis/icons";
-import { getTeacherDisplayName } from "$lib/features/academics/components/teacher-select.svelte";
-import { createAllEmployeesQuery } from "$lib/features/employees/queries";
-import SectionSubjectSheet from "$lib/features/academics/components/section-subject-sheet.svelte";
+import { getTeacherDisplayName } from "#lib/features/academics/components/teacher-select.svelte";
+import { createAllEmployeesQuery } from "#lib/features/employees/queries";
+import SectionSubjectSheet from "#lib/features/academics/components/section-subject-sheet.svelte";
 
 interface EnrichedSectionSubject extends SectionSubjectDto {
   catalog?: SubjectDto;

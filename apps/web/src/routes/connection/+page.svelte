@@ -1,9 +1,9 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { ConnectionSetup } from "$lib/features/auth";
-import { isDesktopApp } from "$lib/api";
-import TitleBar from "$lib/shell/title-bar.svelte";
-import { localeState } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { ConnectionSetup } from "#lib/features/auth";
+import { isDesktopApp } from "#lib/api";
+import TitleBar from "#lib/shell/title-bar.svelte";
+import { localeState } from "#lib/core/i18n";
 import { onMount } from "svelte";
 
 let showTitleBar = $state(isDesktopApp);

@@ -1,8 +1,8 @@
 ﻿<script lang="ts">
 import type { Snippet } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import type { AcademicPeriodDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import type { AcademicPeriodDto } from "#lib/api";
 import { LoadingIndicator } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import {
@@ -11,7 +11,7 @@ import {
   type GridRowsChangeEvent,
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import SectionSelect from "./section-select.svelte";
 import PeriodSelect from "./period-select.svelte";
 import type { SheetRow, SheetSubject } from "../../exams/section-grade-sheet";

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 let {
   number = $bindable(),

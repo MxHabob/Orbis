@@ -1,12 +1,12 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   type FinanceSettingsDto,
   type OrganizationSettingsDto,
-} from "$lib/api";
+} from "#lib/api";
 import { toast } from "@orbis/ui";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
 import { Input } from "@orbis/ui/input";
@@ -18,8 +18,8 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
 
 type LateFeeType = "none" | "percentage" | "fixed";
 

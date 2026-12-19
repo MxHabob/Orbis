@@ -63,9 +63,6 @@ jobs:
             exit 1
           fi
           BUILD_COMMIT_SHA="$TAG_COMMIT_SHA"
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            BUILD_COMMIT_SHA="$GITHUB_SHA"
-          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$BUILD_COMMIT_SHA" >> "$GITHUB_OUTPUT"

@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { AccountProfile } from "$lib/features/auth";
+import * as m from "#lib/paraglide/messages";
+import { AccountProfile } from "#lib/features/auth";
 </script>
 
 <svelte:head>

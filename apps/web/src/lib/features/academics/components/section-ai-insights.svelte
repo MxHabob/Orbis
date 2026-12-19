@@ -5,11 +5,11 @@
   surfacing prioritized actionable operations and direct Ask Orbis AI integration.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { l } from "$lib/core/i18n";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { l } from "#lib/core/i18n";
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,7 +26,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@orbis/ui/card";
-import type { AttendanceDto, SectionDto, SectionSubjectDto } from "$lib/api";
+import type { AttendanceDto, SectionDto, SectionSubjectDto } from "#lib/api";
 
 let {
   orgId,
@@ -142,15 +142,14 @@ function handleAskOrbisSection() {
   const name = classData
     ? l(classData.name_ar, classData.name) || classData.code || sectionId
     : sectionId;
-  const newUrl = new URL(page.url);
+  const newUrl = new URL(page.url.href);
   newUrl.searchParams.set(
     "ask_orbis",
     m.academics_class_evaluation_ai_ask_orbis_query({ name }),
   );
   goto(newUrl.pathname + newUrl.search, {
     replaceState: true,
-    keepFocus: true,
-    noScroll: true,
+    reset: false,
   });
 }
 </script>

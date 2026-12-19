@@ -9,10 +9,10 @@ import {
   type CostCenterDto,
   type CurrencyDto,
   type OrgUnitDto,
-} from "$lib/api";
-import { formatCurrency, isAr, l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import { orgContext } from "$lib/stores/org-context.svelte";
+} from "#lib/api";
+import { formatCurrency, isAr, l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { orgContext } from "#lib/stores/org-context.svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -21,10 +21,10 @@ import { LockClosed, Plus, Refresh, XMark } from "@orbis/icons";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import AccountSearchInput from "./components/account-search-input.svelte";
 import FinanceInlineFormCard from "./components/finance-inline-form-card.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import BranchSelect from "./components/branch-select.svelte";
 import CostCenterSelect from "./components/cost-center-select.svelte";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
 
 let { orgId }: { orgId: string } = $props();
 

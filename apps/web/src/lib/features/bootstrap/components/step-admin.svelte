@@ -3,16 +3,16 @@
   Step 4: Create the initial primary administrator account.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import type { OnboardingFormModel } from "../types";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Button } from "@orbis/ui/button";
-import UserAvatar from "$lib/shared/components/user-avatar.svelte";
+import UserAvatar from "#lib/shared/components/user-avatar.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Card, CardContent } from "@orbis/ui/card";
 import { Eye, EyeSlash } from "@orbis/icons";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   form = $bindable<OnboardingFormModel>(),

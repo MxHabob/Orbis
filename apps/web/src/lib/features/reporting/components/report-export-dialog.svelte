@@ -10,16 +10,16 @@ import {
 } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui/button";
 import { ArrowPath, DocumentChartBar, Download } from "@orbis/icons";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import { toast } from "@orbis/ui";
 import {
   createShowInFolderToastAction,
   downloadBlob,
-} from "$lib/shared/utils/download";
-import { buildExportFilename } from "$lib/shared/utils/export";
+} from "#lib/shared/utils/download";
+import { buildExportFilename } from "#lib/shared/utils/export";
 
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 
 interface Props {
   open: boolean;

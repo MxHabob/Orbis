@@ -1,9 +1,9 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { useQueryClient } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatDate } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { formatDate } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Card, CardContent } from "@orbis/ui/card";
@@ -27,14 +27,14 @@ import {
   queryKeys,
   extractErrorMessage,
   type ExamSessionDto,
-} from "$lib/api";
-import { authStore, academicContext } from "$lib/stores";
-import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
-import { createPeriodsQuery } from "$lib/features/academics";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import SessionCreateSheet from "$lib/features/exams/components/session-create-sheet.svelte";
-import { createExamSessionsQuery } from "$lib/features/exams/queries";
+} from "#lib/api";
+import { authStore, academicContext } from "#lib/stores";
+import { usePersistedPreference } from "#lib/core/preferences/persisted-state.svelte";
+import { createPeriodsQuery } from "#lib/features/academics";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import SessionCreateSheet from "#lib/features/exams/components/session-create-sheet.svelte";
+import { createExamSessionsQuery } from "#lib/features/exams/queries";
 
 let { orgId }: { orgId: string } = $props();
 

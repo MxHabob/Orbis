@@ -1,6 +1,6 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import { api, type RecordGradeItemRequest } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+import { api, type RecordGradeItemRequest } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 import {
   type BulkValidationContext,
   findDuplicateIndex,

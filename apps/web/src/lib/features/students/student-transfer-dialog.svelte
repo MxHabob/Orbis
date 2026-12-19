@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, type EnrollmentDto, type SectionDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, type EnrollmentDto, type SectionDto } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { toast } from "@orbis/ui";
 import {
@@ -17,11 +17,11 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import { extractErrorMessage } from "$lib/api";
-import { formatNumber, l } from "$lib/core/i18n";
-import { operationStore } from "$lib/stores";
-import { academicContext } from "$lib/stores";
-import { getLocale } from "$lib/paraglide/runtime";
+import { extractErrorMessage } from "#lib/api";
+import { formatNumber, l } from "#lib/core/i18n";
+import { operationStore } from "#lib/stores";
+import { academicContext } from "#lib/stores";
+import { getLocale } from "#lib/paraglide/runtime";
 
 let {
   open = $bindable(false),

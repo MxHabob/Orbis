@@ -1,10 +1,10 @@
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * Workflow Inbox Store — lightweight UI state for pending actions.
  */
-import { api } from "$lib/api/client";
-import { extractErrorMessage } from "$lib/api";
-import type { OverrideRequestDto } from "$lib/api/types";
+import { api } from "#lib/api/client";
+import { extractErrorMessage } from "#lib/api";
+import type { OverrideRequestDto } from "#lib/api/types";
 
 class WorkflowInboxStore {
   pendingApprovals = $state(0);

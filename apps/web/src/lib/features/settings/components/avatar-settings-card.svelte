@@ -1,8 +1,8 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
-import LogoUpload from "$lib/shared/components/logo-upload.svelte";
+import LogoUpload from "#lib/shared/components/logo-upload.svelte";
 import {
   Card,
   CardHeader,

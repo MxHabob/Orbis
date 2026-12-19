@@ -6,8 +6,8 @@ Follows the standard Orbis Settings Sheet design system and shared UI components
 -->
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { api, type OrgUnitDto, extractErrorMessage } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, type OrgUnitDto, extractErrorMessage } from "#lib/api";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -20,10 +20,10 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
-import { EmployeeSelect } from "$lib/features/employees";
+import { EmployeeSelect } from "#lib/features/employees";
 import { toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   orgId,

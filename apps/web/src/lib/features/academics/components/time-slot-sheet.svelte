@@ -1,8 +1,8 @@
 <script lang="ts">
 import { toast } from "@orbis/ui";
-import { api, extractErrorMessage, type TimeSlotDto } from "$lib/api";
-import { getWeekdayOptions } from "$lib/core/i18n";
-import { academicContext } from "$lib/stores";
+import { api, extractErrorMessage, type TimeSlotDto } from "#lib/api";
+import { getWeekdayOptions } from "#lib/core/i18n";
+import { academicContext } from "#lib/stores";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
@@ -22,9 +22,9 @@ import {
 } from "@orbis/ui/select";
 import { ClockRotateRight, FloppyDisk, Plus, XMark } from "@orbis/icons";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import { authStore, uiStore } from "$lib/stores";
-import * as m from "$lib/paraglide/messages";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import { authStore, uiStore } from "#lib/stores";
+import * as m from "#lib/paraglide/messages";
 import TimeSlotGenerator from "./time-slot-generator.svelte";
 import TimeSlotList from "./time-slot-list.svelte";
 import {

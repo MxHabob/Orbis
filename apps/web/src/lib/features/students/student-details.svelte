@@ -5,19 +5,19 @@
   to StudentAvatarInsights, and profile editing to StudentProfileForm.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { formatNumber, formatPercent } from "$lib/core/i18n";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { formatNumber, formatPercent } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent } from "@orbis/ui/card";
 import { Skeleton } from "@orbis/ui/skeleton";
-import AttendanceTrendsCard from "$lib/features/metrics/cards/attendance-trends-card.svelte";
-import GradeDistributionCard from "$lib/features/metrics/cards/grade-distribution-card.svelte";
-import StudentAvatarInsights from "$lib/features/students/components/student-avatar-insights.svelte";
-import StudentProfileForm from "$lib/features/students/components/student-profile-form.svelte";
-import AuditTimeline from "$lib/shared/components/audit-timeline.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import AttendanceTrendsCard from "#lib/features/metrics/cards/attendance-trends-card.svelte";
+import GradeDistributionCard from "#lib/features/metrics/cards/grade-distribution-card.svelte";
+import StudentAvatarInsights from "#lib/features/students/components/student-avatar-insights.svelte";
+import StudentProfileForm from "#lib/features/students/components/student-profile-form.svelte";
+import AuditTimeline from "#lib/shared/components/audit-timeline.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 import { createStudentDetailsState } from "./student-details-state.svelte";
 
 let { orgId, studentId }: { orgId: string; studentId: string } = $props();

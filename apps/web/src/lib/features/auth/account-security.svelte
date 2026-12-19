@@ -3,12 +3,12 @@
   Security settings: password change, MFA (TOTP), connected identities, and active sessions.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
-import { authStore } from "$lib/stores";
-import { extractErrorMessage } from "$lib/api";
+import { authStore } from "#lib/stores";
+import { extractErrorMessage } from "#lib/api";
 import { toast } from "@orbis/ui";
-import { formatDate } from "$lib/core/i18n";
+import { formatDate } from "#lib/core/i18n";
 import {
   createMyIdentitiesQuery,
   createRevokeOtherSessionsMutation,
@@ -22,7 +22,7 @@ import {
   AccountMfaCard,
   AccountPasswordCard,
   AccountSessionsCard,
-} from "$lib/features/auth";
+} from "#lib/features/auth";
 import { Computer } from "@orbis/icons";
 
 let isUpdating = $state(false);

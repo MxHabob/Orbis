@@ -1,5 +1,5 @@
 ﻿import { expect, test } from "bun:test";
-import * as XLSX from "xlsx";
+import ExcelJS from "exceljs";
 import type { BulkImportProfile, BulkReferenceData } from "../types";
 import { parseSpreadsheetBytes } from "./file-parser";
 import { buildTemplateWorkbook } from "./template-generator";
@@ -48,10 +48,8 @@ const referenceData: BulkReferenceData = {
   },
 };
 
-function bytes(workbook: XLSX.WorkBook) {
-  return new Uint8Array(
-    XLSX.write(workbook, { bookType: "xlsx", type: "array" }),
-  );
+async function bytes(workbook: ExcelJS.Workbook) {
+  return new Uint8Array(await workbook.xlsx.writeBuffer());
 }
 
 test("an empty template never stages its examples, and a filled template preserves identifier zeros", async () => {
@@ -59,15 +57,14 @@ test("an empty template never stages its examples, and a filled template preserv
     profile,
     refData: referenceData,
   });
-  const firstSheet = template.Sheets[template.SheetNames[0]!]!;
+  const firstSheet = template.worksheets[0]!;
   await expect(
-    parseSpreadsheetBytes(bytes(template), "template.xlsx", profile),
+    parseSpreadsheetBytes(await bytes(template), "template.xlsx", profile),
   ).rejects.toThrow();
-  XLSX.utils.sheet_add_aoa(firstSheet, [["Student", "001234"]], {
-    origin: "A4",
-  });
+  firstSheet.getCell("A4").value = "Student";
+  firstSheet.getCell("B4").value = "001234";
   const result = await parseSpreadsheetBytes(
-    bytes(template),
+    await bytes(template),
     "template.xlsx",
     profile,
   );
@@ -78,21 +75,19 @@ test("an empty template never stages its examples, and a filled template preserv
       row.data.national_id,
     ]),
   ).toEqual([[4, "Student", "001234"]]);
-});
+}, 15_000);
 
 test("wrong-profile and duplicate mapping headers are rejected", async () => {
-  const parse = (header: string[]) => {
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      workbook,
-      XLSX.utils.aoa_to_sheet([header, ["a", "b"]]),
-      "Data",
-    );
-    return parseSpreadsheetBytes(bytes(workbook), "input.xlsx", profile);
+  const parse = async (header: string[]) => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Data");
+    sheet.addRow(header);
+    sheet.addRow(["a", "b"]);
+    return parseSpreadsheetBytes(await bytes(workbook), "input.xlsx", profile);
   };
   await expect(parse(["price", "product"])).rejects.toThrow();
   await expect(parse(["national_id", "National ID"])).rejects.toThrow();
-});
+}, 15_000);
 
 test("CSV identifiers stay as text", async () => {
   const csv = new TextEncoder().encode(

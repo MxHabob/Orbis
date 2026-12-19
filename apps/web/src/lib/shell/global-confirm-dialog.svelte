@@ -1,7 +1,7 @@
 <script lang="ts">
-import { confirmStore } from "$lib/stores/confirm.svelte";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import { confirmStore } from "#lib/stores/confirm.svelte";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { HoldButton } from "@orbis/ui/hold-button";
 import {

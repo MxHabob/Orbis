@@ -1,14 +1,14 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type NotificationPreferenceResponseDto,
-} from "$lib/api";
-import { authStore, themeStore } from "$lib/stores";
-import { getLocale } from "$lib/paraglide/runtime";
-import { changeAppLocale } from "$lib/core/i18n";
+} from "#lib/api";
+import { authStore, themeStore } from "#lib/stores";
+import { getLocale } from "#lib/paraglide/runtime";
+import { changeAppLocale } from "#lib/core/i18n";
 import { Card } from "@orbis/ui/card";
 import { Switch } from "@orbis/ui/switch";
 import {
@@ -20,10 +20,10 @@ import {
 import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
-import LanguageSelect from "$lib/shared/components/language-select.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
+import LanguageSelect from "#lib/shared/components/language-select.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
 import { GlobeAlt } from "@orbis/icons";
 
 let { orgId, userId }: { orgId: string; userId: string } = $props();

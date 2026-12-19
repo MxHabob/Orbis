@@ -1,6 +1,6 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
@@ -14,35 +14,35 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
-import { effectiveContext } from "$lib/stores";
+import { effectiveContext } from "#lib/stores";
 import {
   createPeriodsQuery,
   createRoomsQuery,
   createSectionsQuery,
-} from "$lib/features/academics";
+} from "#lib/features/academics";
 import {
   createExamSessionsQuery,
   createExamSubjectsQuery,
-} from "$lib/features/exams/queries";
-import { createReportDefinitionsQuery } from "$lib/features/reporting/queries";
+} from "#lib/features/exams/queries";
+import { createReportDefinitionsQuery } from "#lib/features/reporting/queries";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type ExamSessionDto,
   type ReportDefinitionDto,
-} from "$lib/api";
-import { l } from "$lib/core/i18n";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { openPrintDialog } from "$lib/stores/print.svelte";
+} from "#lib/api";
+import { l } from "#lib/core/i18n";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import type {
   PrintScopeOption,
   UnifiedPrintConfig,
-} from "$lib/shared/components/print-dialog.svelte";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
+} from "#lib/shared/components/print-dialog.svelte";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
 import ExamScheduleSelect, {
   formatExamScheduleLabel,
-} from "$lib/features/exams/components/exam-schedule-select.svelte";
+} from "#lib/features/exams/components/exam-schedule-select.svelte";
 
 let {
   orgId,

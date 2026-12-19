@@ -1,23 +1,23 @@
 <script lang="ts">
 import { LoadingIndicator, toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type DefaultSubjectDto,
   type SectionDto,
-} from "$lib/api";
+} from "#lib/api";
 import {
   createClassesQuery,
   createSubjectsQuery,
-} from "$lib/features/academics/queries";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+} from "#lib/features/academics/queries";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
 import {
   createOnboardingDefaultsQuery,
   useOnboardingQueryClient,
 } from "../onboarding-queries";
-import { l } from "$lib/core/i18n";
+import { l } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import { Input } from "@orbis/ui/input";
@@ -34,8 +34,8 @@ import OnboardingPresetBar from "../components/onboarding-preset-bar.svelte";
 import DeleteRecordButton from "../components/delete-record-button.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
-import SectionCreateSheet from "$lib/features/academics/components/section-create-sheet.svelte";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import SectionCreateSheet from "#lib/features/academics/components/section-create-sheet.svelte";
 import { Pencil } from "@orbis/icons";
 
 let { orgId }: { orgId: string } = $props();

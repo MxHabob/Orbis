@@ -48,7 +48,7 @@ async function openEncryptedDatabase(): Promise<SQLite.SQLiteDatabase> {
       byte.toString(16).padStart(2, "0"),
     ).join("");
     await SecureStore.setItemAsync(ENCRYPTION_KEY_STORAGE_KEY, encryptionKey, {
-      keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK,
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
   }
 

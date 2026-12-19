@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,7 +10,7 @@ import {
   User,
   AcademicCap,
 } from "@orbis/icons";
-import type { FolderDto } from "$lib/api";
+import type { FolderDto } from "#lib/api";
 
 let {
   orgId,

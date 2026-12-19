@@ -12,7 +12,7 @@ import {
   queryKeys,
   type ReportDefinitionDto,
   type ReportJobStatusDto,
-} from "$lib/api";
+} from "#lib/api";
 
 /** Query for listing report definitions */
 export function createReportDefinitionsQuery(

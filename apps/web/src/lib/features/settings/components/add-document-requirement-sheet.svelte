@@ -5,7 +5,7 @@
   Dynamically maps requirements to real database grade levels and classes with zero hardcoding.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -34,10 +34,10 @@ import {
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
 
-import { api, type ClassDto, type DocumentRequirementDto } from "$lib/api";
-import { SectionSelect } from "$lib/features/academics";
+import { api, type ClassDto, type DocumentRequirementDto } from "#lib/api";
+import { SectionSelect } from "#lib/features/academics";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   open = $bindable(false),

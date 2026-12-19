@@ -4,37 +4,37 @@ Pattern A: DetailPageHeader + MainViewport (Avatar sidebar + SecondaryMenu + con
 Decomposed from the original 699-line monolith into a layout + 4 sub-pages.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
-import { confirmStore } from "$lib/stores";
-import { extractErrorMessage } from "$lib/api";
-import type { UserDto, AccountProvisioningResultDto } from "$lib/api";
+import { confirmStore } from "#lib/stores";
+import { extractErrorMessage } from "#lib/api";
+import type { UserDto, AccountProvisioningResultDto } from "#lib/api";
 import { Badge } from "@orbis/ui/badge";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { toast } from "@orbis/ui";
 import { Lock, Refresh, ShieldCheck, Trash, User } from "@orbis/icons";
-import DetailPageHeader from "$lib/shell/detail-page-header.svelte";
-import SecondaryMenu from "$lib/shell/secondary-menu.svelte";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import AvatarUpload from "$lib/shared/components/avatar-upload.svelte";
+import DetailPageHeader from "#lib/shell/detail-page-header.svelte";
+import SecondaryMenu from "#lib/shell/secondary-menu.svelte";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import AvatarUpload from "#lib/shared/components/avatar-upload.svelte";
 import SplitActionMenu, {
   type SplitActionItem,
-} from "$lib/shared/components/split-action-menu.svelte";
-import { userAvatarDrafts } from "$lib/features/settings/user-avatar-draft.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
+import { userAvatarDrafts } from "#lib/features/settings/user-avatar-draft.svelte";
 import type { Snippet } from "svelte";
 
-import { formatDate } from "$lib/core/i18n";
-import { localizeHref } from "$lib/paraglide/runtime";
-import CredentialDeliveryModal from "$lib/shared/components/credential-delivery-modal.svelte";
+import { formatDate } from "#lib/core/i18n";
+import { localizeHref } from "#lib/paraglide/runtime";
+import CredentialDeliveryModal from "#lib/shared/components/credential-delivery-modal.svelte";
 import {
   isUserActive,
   confirmUserAction,
-} from "$lib/features/settings/user-detail";
+} from "#lib/features/settings/user-detail";
 import {
   createUserActionMutation,
   createUserQuery,
-} from "$lib/features/settings/queries";
+} from "#lib/features/settings/queries";
 
 let { children }: { children: Snippet } = $props();
 

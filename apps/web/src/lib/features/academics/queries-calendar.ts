@@ -2,7 +2,7 @@
  * Academic Calendar & Policy queries.
  */
 import { createQuery } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 
 /** Periods for a given year. */
 export function createCalendarEventsQuery(

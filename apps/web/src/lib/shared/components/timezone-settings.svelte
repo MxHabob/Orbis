@@ -3,10 +3,10 @@
   A reusable timezone selection component using `@orbis/location`, `SearchableSelect`, and `SettingsRow`.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { getTimezones } from "@orbis/location/timezones";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 import { Label } from "@orbis/ui/label";
 
 let {

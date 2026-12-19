@@ -1,7 +1,7 @@
 <script lang="ts">
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import AiCurriculum from "$lib/features/ai/ai-curriculum.svelte";
+import * as m from "#lib/paraglide/messages";
+import AiCurriculum from "#lib/features/ai/ai-curriculum.svelte";
 
 const orgId = $derived(page.params.orgId || "");
 </script>

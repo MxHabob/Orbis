@@ -1,10 +1,10 @@
 <!-- Margins standardized per UI fix (2026-11-30) -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Input } from "@orbis/ui/input";
 import { FormField } from "@orbis/ui";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
 
 interface Props {
   primaryColor: string;

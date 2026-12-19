@@ -1,7 +1,7 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { toast } from "@orbis/ui";
-import { extractErrorMessage } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
+import { extractErrorMessage } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
 
 export type RevealDownloadedLocation = () => void | Promise<void>;
 

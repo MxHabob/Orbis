@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Folder,
   FolderOpen,
@@ -12,7 +12,7 @@ import {
   DocumentPage,
 } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
-import type { FolderDto } from "$lib/api";
+import type { FolderDto } from "#lib/api";
 
 let {
   folder,

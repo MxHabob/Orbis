@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { Badge } from "@orbis/ui/badge";
 import { MULVERSE_URLS } from "@orbis/utils";

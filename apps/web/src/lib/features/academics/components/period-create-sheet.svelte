@@ -6,7 +6,7 @@ Uses the shared @orbis/ui/sheet component.
 <script lang="ts">
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import PeriodForm from "./period-form.svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 let {
   open = $bindable(false),

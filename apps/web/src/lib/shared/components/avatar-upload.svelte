@@ -4,7 +4,7 @@ A circular avatar image uploader with hover edit states and customizable fallbac
 -->
 <script lang="ts">
 import { LoadingIndicator, toast } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Avatar, AvatarImage, AvatarFallback } from "@orbis/ui/avatar";
 import { cn } from "@orbis/ui/utils";
 import { AdjustmentsHorizontal, ArrowPath, User } from "@orbis/icons";
@@ -12,7 +12,7 @@ import {
   useUploadFile,
   resolveDocumentUrl,
   resolveEntityDocumentUrl,
-} from "$lib/features/documents/queries";
+} from "#lib/features/documents/queries";
 
 let {
   avatarUrl = $bindable(null),

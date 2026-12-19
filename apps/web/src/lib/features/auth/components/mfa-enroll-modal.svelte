@@ -1,6 +1,6 @@
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Dialog,
   DialogContent,
@@ -13,8 +13,8 @@ import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { toast } from "@orbis/ui";
-import { api, type MfaEnrollResponse } from "$lib/api";
-import { authStore } from "$lib/stores";
+import { api, type MfaEnrollResponse } from "#lib/api";
+import { authStore } from "#lib/stores";
 import {
   ArrowRight,
   Check,
@@ -109,7 +109,7 @@ async function downloadRecoveryCodes() {
     `${m.auth_ui_recovery_codes_title()}\n${m.auth_ui_recovery_codes_generated_on({ date: new Date().toISOString() })}\n\n${m.auth_ui_recovery_codes_keep_safe()}\n${m.auth_ui_recovery_codes_single_use()}\n\n` +
     recoveryCodes.map((c, i) => `${i + 1}. ${c}`).join("\n");
 
-  const { saveExportedFile } = await import("$lib/shared/utils/download");
+  const { saveExportedFile } = await import("#lib/shared/utils/download");
   await saveExportedFile({
     data: content,
     filename: `orbis-recovery-codes-${Date.now()}.txt`,

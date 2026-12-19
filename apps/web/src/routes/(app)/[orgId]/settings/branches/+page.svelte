@@ -5,19 +5,19 @@ Matches the FinanceOverview layout and design aesthetic with top KPI cards,
 toolbar controls, and an advanced OrbisGrid / cards directory.
 -->
 <script lang="ts">
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import { LoadingIndicator } from "@orbis/ui";
 import { page } from "$app/state";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   type OrgUnitDto,
   type EmployeeDetailDto,
   extractErrorMessage,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Badge } from "@orbis/ui/badge";
@@ -61,9 +61,9 @@ import {
   formatDate,
   formatNumber,
   formatPercent,
-} from "$lib/core/i18n";
-import { confirmStore } from "$lib/stores";
-import BranchSheet from "$lib/features/settings/components/branch-sheet.svelte";
+} from "#lib/core/i18n";
+import { confirmStore } from "#lib/stores";
+import BranchSheet from "#lib/features/settings/components/branch-sheet.svelte";
 
 let orgId = $derived((page.params.orgId as string) || "");
 

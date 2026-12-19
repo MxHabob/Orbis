@@ -5,8 +5,8 @@
 -->
 <script lang="ts">
 import type { OnboardingStep } from "../types";
-import * as m from "$lib/paraglide/messages";
-import SetupWizardHeader from "$lib/shared/components/setup-wizard-header.svelte";
+import * as m from "#lib/paraglide/messages";
+import SetupWizardHeader from "#lib/shared/components/setup-wizard-header.svelte";
 
 let {
   currentStep,

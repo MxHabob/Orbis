@@ -7,12 +7,12 @@ import {
   createMutation,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 import type {
   AiChatRequest,
   AiChatResponse,
   AiToolDefinition,
-} from "$lib/api/types";
+} from "#lib/api/types";
 
 // ── AI Chat & Tools ───────────────────────────────────────────
 

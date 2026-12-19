@@ -1,8 +1,8 @@
 import type { OrbisColumnDef } from "@orbis/svelte-grid";
-import { api, extractErrorMessage } from "$lib/api";
-import { listAllEmployees } from "$lib/features/employees/queries";
-import { getLocale } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
+import { api, extractErrorMessage } from "#lib/api";
+import { listAllEmployees } from "#lib/features/employees/queries";
+import { getLocale } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
 import type {
   BulkCellIssue,
   BulkImportProfile,

@@ -1,12 +1,12 @@
 <script lang="ts">
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
-import * as m from "$lib/paraglide/messages";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import {
   getDocumentSource,
   resolveDocumentUrl,
-} from "$lib/features/documents/queries";
+} from "#lib/features/documents/queries";
 import {
   DocumentPage,
   Download,
@@ -17,7 +17,7 @@ import {
   ArchiveBox,
   Sparkles,
 } from "@orbis/icons";
-import type { DocumentDto } from "$lib/api";
+import type { DocumentDto } from "#lib/api";
 
 let {
   document,

@@ -1,11 +1,11 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { onDestroy } from "svelte";
-import { api, extractErrorMessage } from "$lib/api";
-import { academicContext } from "$lib/stores";
-import { l } from "$lib/core/i18n";
-import type { ReportDefinitionDto } from "$lib/api/types";
+import { api, extractErrorMessage } from "#lib/api";
+import { academicContext } from "#lib/stores";
+import { l } from "#lib/core/i18n";
+import type { ReportDefinitionDto } from "#lib/api/types";
 import { Card } from "@orbis/ui/card";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@orbis/ui/tabs";
@@ -17,12 +17,12 @@ import {
 } from "@orbis/ui/select";
 import { toast } from "@orbis/ui";
 import { ChartBar, DocumentChartBar, DocumentPage } from "@orbis/icons";
-import SearchField from "$lib/shared/components/search-field.svelte";
-import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
+import SearchField from "#lib/shared/components/search-field.svelte";
+import PdfReportViewer from "#lib/shared/components/pdf-report-viewer.svelte";
 import ReportDefinitionCard from "./components/report-definition-card.svelte";
 import ReportParameterSheet from "./components/report-parameter-sheet.svelte";
 import ReportTemplateBindingDialog from "./components/report-template-binding-dialog.svelte";
-import MetricsView from "$lib/features/metrics/metrics-view.svelte";
+import MetricsView from "#lib/features/metrics/metrics-view.svelte";
 import {
   REPORT_CATEGORIES,
   getFormatFilterLabel,
@@ -35,9 +35,9 @@ import {
 import {
   createPeriodsQuery,
   createClassesQuery,
-} from "$lib/features/academics/queries";
-import { createStudentsQuery } from "$lib/features/students/queries";
-import { saveExportedFile } from "$lib/shared/utils/download";
+} from "#lib/features/academics/queries";
+import { createStudentsQuery } from "#lib/features/students/queries";
+import { saveExportedFile } from "#lib/shared/utils/download";
 
 let { orgId, reportId }: { orgId: string; reportId?: string } = $props();
 

@@ -10,7 +10,7 @@ import {
   type MfaEnrollRequest,
   type MfaVerifyEnrollmentRequest,
   type UpdateUserRequest,
-} from "$lib/api";
+} from "#lib/api";
 
 export function createSessionsQuery(enabled: () => boolean = () => true) {
   return createQuery(() => ({

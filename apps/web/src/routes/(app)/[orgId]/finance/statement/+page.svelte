@@ -1,7 +1,7 @@
 <script lang="ts">
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import AccountStatement from "$lib/features/finance/account-statement.svelte";
+import * as m from "#lib/paraglide/messages";
+import AccountStatement from "#lib/features/finance/account-statement.svelte";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

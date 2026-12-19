@@ -4,15 +4,15 @@ const tabDrafts = new Map<string, string>();
 
 <script lang="ts">
 import { goto } from "$app/navigation";
-import { api } from "$lib/api/client";
-import { queryKeys } from "$lib/api/query-keys";
+import { api } from "#lib/api/client";
+import { queryKeys } from "#lib/api/query-keys";
 import { useQueryClient } from "@tanstack/svelte-query";
-import type { TemplateDto, UpdateTemplateRequest } from "$lib/api/types";
-import { l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import ErrorState from "$lib/shared/components/error-state.svelte";
-import { TemplateEditorSkeleton } from "$lib/shared/components/skeletons";
+import type { TemplateDto, UpdateTemplateRequest } from "#lib/api/types";
+import { l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import ErrorState from "#lib/shared/components/error-state.svelte";
+import { TemplateEditorSkeleton } from "#lib/shared/components/skeletons";
 import {
   createDocument,
   deserializeDocument,
@@ -22,8 +22,8 @@ import {
 } from "@docforge/core";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
-import { tabsStore } from "$lib/stores";
-import { useUnsavedGuard } from "$lib/stores/unsaved-guard.svelte";
+import { tabsStore } from "#lib/stores";
+import { useUnsavedGuard } from "#lib/stores/unsaved-guard.svelte";
 import { onDestroy, onMount, untrack } from "svelte";
 import CanvasContextMenu from "./canvas/canvas-context-menu.svelte";
 import CanvasRoot from "./canvas/canvas-root.svelte";

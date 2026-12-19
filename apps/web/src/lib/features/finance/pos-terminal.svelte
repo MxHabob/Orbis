@@ -1,15 +1,15 @@
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
-import { formatDateKey } from "$lib/core/i18n/format";
-import { authStore } from "$lib/stores";
+import { formatDateKey } from "#lib/core/i18n/format";
+import { authStore } from "#lib/stores";
 import { createCashierAssignmentQuery } from "./queries";
 import { eligibleTreasuries, resolveTreasury } from "./treasury-policy";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import { onDestroy, onMount, tick } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
-import { formatCurrency, formatDate, l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
+import { formatCurrency, formatDate, l } from "#lib/core/i18n";
 import {
   createCashAccountsQuery,
   createStudentFeesQuery,
@@ -18,14 +18,14 @@ import {
   createProcessPaymentMutation,
   createAvailablePaymentMethodsQuery,
   manualPaymentMethods,
-} from "$lib/features/finance";
+} from "#lib/features/finance";
 import {
   api,
   extractErrorMessage,
   type StudentDto,
   type StudentFeeDto,
   type PaymentDto,
-} from "$lib/api";
+} from "#lib/api";
 import { paymentMethodLabel } from "./record-presentation";
 import {
   gatewayAttemptMessage,
@@ -34,7 +34,7 @@ import {
   persistentGatewayAttempt,
 } from "./payment-attempt-key";
 import PaymentMethodField from "./components/payment-method-field.svelte";
-import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
+import AccountSearchInput from "#lib/features/finance/components/account-search-input.svelte";
 import { Search, XMark } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";

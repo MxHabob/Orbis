@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 /**
  * MultiUpPreview — CSS-based WYSIWYG preview of Multi-Up sheet layout.
  * Renders a scaled representation of the physical sheet with template slots.
@@ -8,7 +8,7 @@ import * as m from "$lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { ChevronLeft, ChevronRight } from "@orbis/icons";
 
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 
 import type { MultiUpConfig, MultiUpLayout } from "@docforge/core";
 

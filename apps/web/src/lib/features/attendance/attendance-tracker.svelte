@@ -1,7 +1,7 @@
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import {
   api,
@@ -12,13 +12,13 @@ import {
   type StudentDetailDto,
   type SubjectDto,
   type TimeSlotDto,
-} from "$lib/api";
-import { academicContext } from "$lib/stores";
-import { clearDraft, loadDraft, saveDraft } from "$lib/api/draft-store";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import { formatDateKey } from "$lib/core/i18n/format";
-import { l } from "$lib/core/i18n";
-import { getLocale } from "$lib/paraglide/runtime";
+} from "#lib/api";
+import { academicContext } from "#lib/stores";
+import { clearDraft, loadDraft, saveDraft } from "#lib/api/draft-store";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import { formatDateKey } from "#lib/core/i18n/format";
+import { l } from "#lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Card, CardContent } from "@orbis/ui/card";
@@ -45,8 +45,8 @@ import {
   type GridActionEvent,
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
-import { exportToExcel } from "$lib/shared/utils/export";
-import { type UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
+import { exportToExcel } from "#lib/shared/utils/export";
+import { type UnifiedPrintConfig } from "#lib/shared/components/print-dialog.svelte";
 
 type AttendanceStatus = "present" | "absent" | "late" | "excused";
 

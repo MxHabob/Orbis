@@ -11,9 +11,9 @@
  * NOT from hard-coded locale strings.
  */
 
-import { api } from "$lib/api/client";
-import { extractErrorMessage } from "$lib/api";
-import type { OrgDto } from "$lib/api/types";
+import { api } from "#lib/api/client";
+import { extractErrorMessage } from "#lib/api";
+import type { OrgDto } from "#lib/api/types";
 
 export interface OrgConfig {
   id: string;

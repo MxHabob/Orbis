@@ -2,35 +2,35 @@
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { useQueryClient } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
 import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Skeleton } from "@orbis/ui/skeleton";
 import { Lock, Pencil, Plus, Sparkles } from "@orbis/icons";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { extractErrorMessage, queryKeys, type ExamScheduleDto } from "$lib/api";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import { extractErrorMessage, queryKeys, type ExamScheduleDto } from "#lib/api";
 import {
   createBulkScheduleExamsMutation,
   createDeleteScheduleMutation,
-} from "$lib/features/exams/queries";
-import { createExamSessionStudioState } from "$lib/features/exams/exam-session-studio.svelte";
+} from "#lib/features/exams/queries";
+import { createExamSessionStudioState } from "#lib/features/exams/exam-session-studio.svelte";
 import ControlStudioSidebar, {
   type ControlStudioTab,
-} from "$lib/features/exams/components/control-studio-sidebar.svelte";
-import ExamScheduleStudio from "$lib/features/exams/components/exam-schedule-studio.svelte";
-import ExamSeatingPanel from "$lib/features/exams/components/exam-seating-panel.svelte";
-import ExamCommitteesPanel from "$lib/features/exams/components/exam-committees-panel.svelte";
-import ExamProctorsPanel from "$lib/features/exams/components/exam-proctors-panel.svelte";
-import SecretGradeGrid from "$lib/features/exams/components/secret-grade-grid.svelte";
-import ControlAuditPanel from "$lib/features/exams/components/control-audit-panel.svelte";
-import ExamReports from "$lib/features/exams/exam-reports.svelte";
-import SessionCreateSheet from "$lib/features/exams/components/session-create-sheet.svelte";
-import BulkSubjectAddSheet from "$lib/features/exams/components/bulk-subject-add-sheet.svelte";
-import ExamProctorAssignSheet from "$lib/features/exams/components/exam-proctor-assign-sheet.svelte";
-import ExamSolverSheet from "$lib/features/exams/components/exam-solver-sheet.svelte";
+} from "#lib/features/exams/components/control-studio-sidebar.svelte";
+import ExamScheduleStudio from "#lib/features/exams/components/exam-schedule-studio.svelte";
+import ExamSeatingPanel from "#lib/features/exams/components/exam-seating-panel.svelte";
+import ExamCommitteesPanel from "#lib/features/exams/components/exam-committees-panel.svelte";
+import ExamProctorsPanel from "#lib/features/exams/components/exam-proctors-panel.svelte";
+import SecretGradeGrid from "#lib/features/exams/components/secret-grade-grid.svelte";
+import ControlAuditPanel from "#lib/features/exams/components/control-audit-panel.svelte";
+import ExamReports from "#lib/features/exams/exam-reports.svelte";
+import SessionCreateSheet from "#lib/features/exams/components/session-create-sheet.svelte";
+import BulkSubjectAddSheet from "#lib/features/exams/components/bulk-subject-add-sheet.svelte";
+import ExamProctorAssignSheet from "#lib/features/exams/components/exam-proctor-assign-sheet.svelte";
+import ExamSolverSheet from "#lib/features/exams/components/exam-solver-sheet.svelte";
 
 let { orgId, sessionId }: { orgId: string; sessionId: string } = $props();
 
@@ -80,7 +80,7 @@ let activeTab = $state<ControlStudioTab>(
 );
 function handleTabChange(nextTab: ControlStudioTab) {
   activeTab = nextTab;
-  const url = new URL(page.url);
+  const url = new URL(page.url.href);
   if (url.searchParams.get("tab") !== nextTab) {
     url.searchParams.set("tab", nextTab);
     history.replaceState(history.state, "", url.toString());

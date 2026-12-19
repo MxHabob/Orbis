@@ -8,8 +8,8 @@
   - Anchor-matched width and logical RTL/LTR alignment.
 -->
 <script lang="ts" generics="T = any">
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
 import { Check, ChevronDown, Plus, Search, XMark } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@orbis/ui/popover";

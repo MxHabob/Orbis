@@ -191,7 +191,19 @@ impl CliState {
         fs::create_dir_all(&dir)?;
         let path = Self::state_file();
         let json = serde_json::to_string_pretty(self)?;
-        fs::write(&path, json).with_context(|| format!("Failed to save {}", path.display()))?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        use std::io::Write;
+        let mut file = options
+            .open(&path)
+            .with_context(|| format!("Failed to open {}", path.display()))?;
+        file.write_all(json.as_bytes())
+            .with_context(|| format!("Failed to save {}", path.display()))?;
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import CanvasNode from "./canvas-node.svelte";
 /**
  * CanvasNode — Recursive node renderer for the SVG canvas.
@@ -20,7 +20,7 @@ import {
 import { mmToPx } from "@docforge/core/canvas";
 import type { EditorStore } from "../stores/editor-store.svelte";
 import { resolveTemplateColor } from "../template-brand";
-import { resolveDocumentUrl } from "$lib/features/documents/queries";
+import { resolveDocumentUrl } from "#lib/features/documents/queries";
 
 let {
   node,

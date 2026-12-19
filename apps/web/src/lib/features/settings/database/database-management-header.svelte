@@ -1,9 +1,9 @@
 <script lang="ts">
-import type { ConnectionMode } from "$lib/api/types";
-import * as m from "$lib/paraglide/messages";
+import type { ConnectionMode } from "#lib/api/types";
+import * as m from "#lib/paraglide/messages";
 import { ArrowPath, Computer, FolderOpen, GlobeAlt, Plus } from "@orbis/icons";
 import { Badge } from "@orbis/ui/badge";
-import SplitActionMenu from "$lib/shared/components/split-action-menu.svelte";
+import SplitActionMenu from "#lib/shared/components/split-action-menu.svelte";
 
 interface Props {
   connectionMode: ConnectionMode;

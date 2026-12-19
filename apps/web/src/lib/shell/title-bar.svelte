@@ -1,9 +1,9 @@
 <script lang="ts">
-import { isDesktopApp } from "$lib/api";
-import { api } from "$lib/api/client";
+import { isDesktopApp } from "#lib/api";
+import { api } from "#lib/api/client";
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { authStore, themeStore, uiStore } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { authStore, themeStore, uiStore } from "#lib/stores";
 import {
   AiCenter,
   ArrowsPointingOut,

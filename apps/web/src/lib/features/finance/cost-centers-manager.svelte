@@ -5,9 +5,9 @@ import {
   extractErrorMessage,
   type CostCenterDto,
   type OrgUnitDto,
-} from "$lib/api";
-import { isAr, l } from "$lib/core/i18n";
-import * as m from "$lib/paraglide/messages";
+} from "#lib/api";
+import { isAr, l } from "#lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
@@ -25,9 +25,9 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import FinanceInlineFormCard from "./components/finance-inline-form-card.svelte";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import BranchSelect from "./components/branch-select.svelte";
-import { confirmStore } from "$lib/stores";
+import { confirmStore } from "#lib/stores";
 
 let { orgId }: { orgId: string } = $props();
 

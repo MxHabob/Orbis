@@ -3,14 +3,14 @@ import { useQueryClient } from "@tanstack/svelte-query";
 import { Button } from "@orbis/ui/button";
 import { Label } from "@orbis/ui/label";
 import { toast } from "@orbis/ui";
-import { api, queryKeys, type AccountDto } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
-import { l } from "$lib/core/i18n";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import { api, queryKeys, type AccountDto } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 import {
   createOrgSettingsQuery,
   createUsersQuery,
-} from "$lib/features/settings/queries";
+} from "#lib/features/settings/queries";
 import { treasuryKind } from "../treasury-policy";
 
 let {

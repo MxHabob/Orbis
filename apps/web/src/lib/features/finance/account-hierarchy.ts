@@ -1,4 +1,4 @@
-import type { AccountDto } from "$lib/api";
+import type { AccountDto } from "#lib/api";
 
 export interface AccountNode extends AccountDto {
   children: AccountNode[];

@@ -4,8 +4,8 @@
 -->
 <script lang="ts">
 import * as Sheet from "@orbis/ui/sheet";
-import SectionSubjectForm from "$lib/features/academics/components/section-subject-form.svelte";
-import type { SectionSubjectDto } from "$lib/api";
+import SectionSubjectForm from "#lib/features/academics/components/section-subject-form.svelte";
+import type { SectionSubjectDto } from "#lib/api";
 
 let {
   open = $bindable(false),

@@ -1,4 +1,4 @@
-﻿import { normalizeRegistrationFieldKey } from "$lib/features/students/registration-fields";
+﻿import { normalizeRegistrationFieldKey } from "#lib/features/students/registration-fields";
 import type {
   BulkImportProfile,
   BulkProfileId,

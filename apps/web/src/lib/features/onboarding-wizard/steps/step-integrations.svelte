@@ -1,8 +1,8 @@
 <script lang="ts">
 import { LoadingIndicator, toast } from "@orbis/ui";
 import { createQuery } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { api, queryKeys } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, queryKeys } from "#lib/api";
 import {
   apps,
   categories,
@@ -11,11 +11,11 @@ import {
   type OrbisApp,
 } from "@orbis/app-store";
 import { Button } from "@orbis/ui/button";
-import AppCard from "$lib/features/ai/components/integrations/app-card.svelte";
-import CategoryFilter from "$lib/features/ai/components/integrations/category-filter.svelte";
-import SearchField from "$lib/shared/components/search-field.svelte";
-import AiEmptyState from "$lib/shared/components/ai-empty-state.svelte";
-import AppDetailSheet from "$lib/features/ai/components/integrations/app-detail-sheet.svelte";
+import AppCard from "#lib/features/ai/components/integrations/app-card.svelte";
+import CategoryFilter from "#lib/features/ai/components/integrations/category-filter.svelte";
+import SearchField from "#lib/shared/components/search-field.svelte";
+import AiEmptyState from "#lib/shared/components/ai-empty-state.svelte";
+import AppDetailSheet from "#lib/features/ai/components/integrations/app-detail-sheet.svelte";
 import { refreshOnboardingState } from "../refresh-onboarding-state";
 import { Check, Sparkles } from "@orbis/icons";
 

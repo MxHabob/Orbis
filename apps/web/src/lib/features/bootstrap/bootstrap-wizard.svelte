@@ -6,18 +6,18 @@
   1. Mulverse Intro -> 2. Blueprint -> 3. Organization -> 4. Administrator -> 5. MFA (Skippable) -> 6. Launch Review.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { onMount, untrack } from "svelte";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
+import type { ResolvedPathname } from "$app/types";
 import { createMutation } from "@tanstack/svelte-query";
-import { api } from "$lib/api/client";
-import type { BootstrapRequest, BootstrapResult } from "$lib/api/types";
-import { authStore, licenseStore } from "$lib/stores";
+import { api } from "#lib/api/client";
+import type { BootstrapRequest, BootstrapResult } from "#lib/api/types";
+import { authStore, licenseStore } from "#lib/stores";
 import { Button, LoadingIndicator, toast } from "@orbis/ui";
-import { extractErrorMessage } from "$lib/api";
-import { localizeHref, getLocale } from "$lib/paraglide/runtime";
+import { extractErrorMessage } from "#lib/api";
+import { localizeHref, getLocale } from "#lib/paraglide/runtime";
 import {
   type OnboardingStep,
   type OnboardingFormModel,
@@ -31,9 +31,9 @@ import StepRegion from "./components/step-region.svelte";
 import StepAdmin from "./components/step-admin.svelte";
 import StepMfa from "./components/step-mfa.svelte";
 import StepReview from "./components/step-review.svelte";
-import MfaEnrollModal from "$lib/features/auth/components/mfa-enroll-modal.svelte";
+import MfaEnrollModal from "#lib/features/auth/components/mfa-enroll-modal.svelte";
 import OnboardingHeader from "./components/onboarding-header.svelte";
-import SetupWorkspace from "$lib/shared/components/setup-workspace.svelte";
+import SetupWorkspace from "#lib/shared/components/setup-workspace.svelte";
 import { applySetupRegion, detectSetupRegion } from "./setup-regions";
 import { buildBootstrapRequest } from "./bootstrap-request";
 import {
@@ -43,7 +43,7 @@ import {
   validateBootstrapForm,
   validateBootstrapStep,
 } from "./bootstrap-validation";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 
 let currentStep = $state<OnboardingStep>("intro");
 const form = untrack(
@@ -84,7 +84,7 @@ const canGoBack = $derived(currentStepIndex > 0);
 const isSkippable = $derived(currentStep === "mfa");
 const isLastStep = $derived(currentStep === "review");
 function navigateToWorkspace(organizationId: string) {
-  return goto(resolve(localizeHref(`/${organizationId}`) as Pathname), {
+  return goto(localizeHref(`/${organizationId}`), {
     replaceState: true,
   });
 }
@@ -161,7 +161,7 @@ async function initializeBootstrap() {
       if (authStore.isAuthenticated && organizationId) {
         await navigateToWorkspace(organizationId);
       } else {
-        await goto(resolve(localizeHref("/login") as Pathname), {
+        await goto(localizeHref("/login"), {
           replaceState: true,
         });
       }
@@ -381,7 +381,7 @@ async function handleLaunchBootstrap() {
 
 function enterWorkspace() {
   if (postBootstrapError && !authStore.isAuthenticated) {
-    goto(resolve(localizeHref("/login") as Pathname), {
+    goto(localizeHref("/login"), {
       replaceState: true,
     });
     return;
@@ -391,11 +391,11 @@ function enterWorkspace() {
     const destination = bootstrapResult?.setup_required
       ? `/${orgId}/onboarding`
       : `/${orgId}`;
-    goto(resolve(localizeHref(destination) as Pathname), {
+    goto(localizeHref(destination), {
       replaceState: true,
     });
   } else {
-    goto(resolve(localizeHref("/login") as Pathname), {
+    goto(localizeHref("/login"), {
       replaceState: true,
     });
   }

@@ -5,22 +5,22 @@ Matches the design, layout, and UX of the Rooms manager page.
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { extractErrorMessage, queryKeys, type SubjectDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { extractErrorMessage, queryKeys, type SubjectDto } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
-import { formatDate, l } from "$lib/core/i18n";
-import { getLocale } from "$lib/paraglide/runtime";
+import { formatDate, l } from "#lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Plus, Search, Refresh } from "@orbis/icons";
-import SubjectCreateSheet from "$lib/features/academics/components/subject-create-sheet.svelte";
+import SubjectCreateSheet from "#lib/features/academics/components/subject-create-sheet.svelte";
 import {
   OrbisGrid,
   type OrbisColumnDef,
   type GridActionEvent,
 } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { subjectFilterFields } from "$lib/core/filter-configs";
-import { createSubjectsQuery } from "$lib/features/academics";
+import { subjectFilterFields } from "#lib/core/filter-configs";
+import { createSubjectsQuery } from "#lib/features/academics";
 import { useQueryClient } from "@tanstack/svelte-query";
 
 let { orgId }: { orgId: string } = $props();

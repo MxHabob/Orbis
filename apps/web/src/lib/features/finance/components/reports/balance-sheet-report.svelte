@@ -5,9 +5,9 @@
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { createLedgerReport } from "./report-data.svelte";
-import { extractErrorMessage } from "$lib/api";
+import { extractErrorMessage } from "#lib/api";
 import { balancesMatch } from "./ledger-report";
 import {
   exportReport,
@@ -19,8 +19,8 @@ import {
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
-import { FinanceSkeleton } from "$lib/shared/components/skeletons";
-import ErrorState from "$lib/shared/components/error-state.svelte";
+import { FinanceSkeleton } from "#lib/shared/components/skeletons";
+import ErrorState from "#lib/shared/components/error-state.svelte";
 import {
   Download,
   Refresh,
@@ -28,7 +28,7 @@ import {
   CheckCircle,
   InfoCircle,
 } from "@orbis/icons";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 
 let { orgId }: { orgId: string } = $props();
 

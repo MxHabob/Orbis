@@ -3,9 +3,9 @@
 Top header bar for the Ask Orbis sidebar and standalone agent window.
 -->
 <script lang="ts">
-import { l } from "$lib/core/i18n";
-import type { AiChatSession } from "$lib/features/ai/session-store";
-import * as m from "$lib/paraglide/messages";
+import { l } from "#lib/core/i18n";
+import type { AiChatSession } from "#lib/features/ai/session-store";
+import * as m from "#lib/paraglide/messages";
 import type { OrbisApp } from "@orbis/app-store";
 import { getAppsByCategory } from "@orbis/app-store";
 import { Expand, Plus, Sparkles, Wrench, XMark } from "@orbis/icons";

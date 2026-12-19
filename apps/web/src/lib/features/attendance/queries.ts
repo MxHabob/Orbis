@@ -7,7 +7,7 @@ import {
   createMutation,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import { api, queryKeys, type MarkAttendanceRequest } from "$lib/api";
+import { api, queryKeys, type MarkAttendanceRequest } from "#lib/api";
 
 /** List attendance records for a specific class and date */
 export function createAttendanceQuery(

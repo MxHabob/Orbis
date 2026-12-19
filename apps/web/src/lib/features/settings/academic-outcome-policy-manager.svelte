@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { toast } from "@orbis/ui";
 
 const isArabic = $derived(getLocale() === "ar");
@@ -20,14 +20,14 @@ import {
   api,
   extractErrorMessage,
   type OrganizationSettingsDto,
-} from "$lib/api";
+} from "#lib/api";
 import type {
   EntityProfile,
   TermAggregationStrategy,
-} from "$lib/api/entity-profile.types";
-import { academicContext } from "$lib/stores/academic-context.svelte";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+} from "#lib/api/entity-profile.types";
+import { academicContext } from "#lib/stores/academic-context.svelte";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 
 type RoundingMode = "round_half_up" | "round_up" | "round_down" | "truncate";
 type RankingScope = "class" | "grade_level" | "org_unit" | "cohort";
@@ -380,7 +380,7 @@ async function savePolicy() {
       ...(nextEntityProfile
         ? {
             entity_profile: nextEntityProfile as unknown as NonNullable<
-              import("$lib/api").OrganizationSettingsDto["entity_profile"]
+              import("#lib/api").OrganizationSettingsDto["entity_profile"]
             >,
           }
         : {}),
@@ -451,7 +451,7 @@ async function savePolicy() {
         allow_grade_edit_after_close: form.allowGradeEditAfterClose,
         grade_edit_approval: form.gradeEditApproval,
         auto_graduate_final_level: form.autoGraduateFinalLevel,
-      } as import("$lib/api").AcademicSettingsDto,
+      } as import("#lib/api").AcademicSettingsDto,
       promotion: {
         financial_clearance_mode: form.financialClearanceMode,
         check_attendance: form.checkAttendanceInPromotion,

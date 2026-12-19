@@ -1,10 +1,10 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { onMount } from "svelte";
-import { api } from "$lib/api";
-import { LoginWorkspace } from "$lib/features/auth";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+import { api } from "#lib/api";
+import { LoginWorkspace } from "#lib/features/auth";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
 
 onMount(async () => {
   try {

@@ -1,6 +1,6 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import AcademicOutcomePolicyManager from "$lib/features/settings/academic-outcome-policy-manager.svelte";
+import * as m from "#lib/paraglide/messages";
+import AcademicOutcomePolicyManager from "#lib/features/settings/academic-outcome-policy-manager.svelte";
 </script>
 
 <svelte:head>

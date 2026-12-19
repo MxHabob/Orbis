@@ -1,12 +1,12 @@
 <script lang="ts">
-import { extractErrorMessage, type TemplateDto } from "$lib/api";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import { extractErrorMessage, type TemplateDto } from "#lib/api";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import {
   createPublishTemplateMutation,
   createRevertTemplateVersionMutation,
   createTemplateVersionsQuery,
-} from "$lib/features/templates/queries";
+} from "#lib/features/templates/queries";
 import { ClockRotateRight, Plus } from "@orbis/icons";
 import { LoadingIndicator, toast } from "@orbis/ui";
 import { Badge } from "@orbis/ui/badge";

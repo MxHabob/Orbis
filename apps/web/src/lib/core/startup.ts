@@ -10,8 +10,8 @@
  * both LocalClient (Tauri IPC) and RemoteClient (HTTP).
  */
 
-import { api, configureApiClient, isDesktopApp } from "$lib/api";
-import type { StartupPhase, ConnectionConfig } from "$lib/api/types";
+import { api, configureApiClient, isDesktopApp } from "#lib/api";
+import type { StartupPhase, ConnectionConfig } from "#lib/api/types";
 
 export interface StartupState {
   phase: StartupPhase;

@@ -2,8 +2,8 @@
 import { onMount } from "svelte";
 import { replaceState } from "$app/navigation";
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { formatCurrency, formatDate, isAr, l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { formatCurrency, formatDate, isAr, l } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { Label } from "@orbis/ui/label";
 import { LoadingIndicator } from "@orbis/ui";
@@ -13,18 +13,18 @@ import {
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
 import AccountSearchInput from "./components/account-search-input.svelte";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
+import DateRangeFilter from "#lib/shared/components/date-range-filter.svelte";
 import {
   getDateRangeForPreset,
   type DateRangeFilterValue,
-} from "$lib/shared/components/date-range";
-import { openPrintDialog } from "$lib/stores/print.svelte";
+} from "#lib/shared/components/date-range";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import { createAccountsQuery, createAccountStatementQuery } from "./queries";
 import type {
   StatementCurrencyBreakdownDto,
   StatementFilterParams,
-} from "$lib/api";
+} from "#lib/api";
 
 let { orgId, accountId }: { orgId: string; accountId?: string } = $props();
 
@@ -114,7 +114,7 @@ function selectAccount(id: string | null) {
     page.url.searchParams.has("account") &&
     page.url.searchParams.get("account") !== id
   ) {
-    const url = new URL(page.url);
+    const url = new URL(page.url.href);
     url.searchParams.delete("account");
     saveView();
     replaceState(url, page.state);

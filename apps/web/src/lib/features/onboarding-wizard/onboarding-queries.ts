@@ -12,8 +12,8 @@ import {
   type OrganizationSettingsDto,
   type OrgDto,
   type RoomDto,
-} from "$lib/api";
-import type { EntityProfile } from "$lib/api/entity-profile.types";
+} from "#lib/api";
+import type { EntityProfile } from "#lib/api/entity-profile.types";
 
 const ONBOARDING_STALE_MS = 5 * 60 * 1000;
 

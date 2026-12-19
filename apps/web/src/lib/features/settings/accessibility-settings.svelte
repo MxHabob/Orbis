@@ -1,6 +1,6 @@
 <!-- @component Personal accessibility settings and a live reading sample. -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@orbis/ui/card";
@@ -11,9 +11,9 @@ import {
   SelectTrigger,
 } from "@orbis/ui/select";
 import { Switch } from "@orbis/ui/switch";
-import SettingsRow from "$lib/shared/components/settings-row.svelte";
-import { appearanceStore } from "$lib/stores/appearance.svelte";
-import { speechEngine } from "$lib/core/a11y/speech-engine.svelte";
+import SettingsRow from "#lib/shared/components/settings-row.svelte";
+import { appearanceStore } from "#lib/stores/appearance.svelte";
+import { speechEngine } from "#lib/core/a11y/speech-engine.svelte";
 
 type Option = { value: string; label: string; select: () => void };
 

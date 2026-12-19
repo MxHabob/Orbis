@@ -4,8 +4,8 @@
 -->
 <script lang="ts">
 import * as Sheet from "@orbis/ui/sheet";
-import PersonForm from "$lib/shared/components/person-form.svelte";
-import type { PersonDto } from "$lib/api";
+import PersonForm from "#lib/shared/components/person-form.svelte";
+import type { PersonDto } from "#lib/api";
 
 let {
   open = $bindable(false),

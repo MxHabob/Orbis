@@ -1,7 +1,7 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatDate, formatNumber } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatDate, formatNumber } from "#lib/core/i18n";
 import { ChartBar } from "@orbis/icons";
 import {
   OrbisGrid,
@@ -14,7 +14,7 @@ import {
   createLearningCourseAnalyticsQuery,
   createLearningCoursesQuery,
   localizedTitle,
-} from "$lib/features/learning/queries";
+} from "#lib/features/learning/queries";
 
 const coursesQuery = createLearningCoursesQuery();
 const courses = $derived(coursesQuery.data ?? []);

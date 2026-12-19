@@ -5,7 +5,7 @@ Includes choosing the academic period.
 -->
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -16,15 +16,15 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import { createPeriodsQuery } from "$lib/features/academics/queries";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
+import { createPeriodsQuery } from "#lib/features/academics/queries";
 import { toast } from "@orbis/ui";
-import { api } from "$lib/api";
+import { api } from "#lib/api";
 import { examSessionInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
-import { authStore, uiStore } from "$lib/stores";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
+import { authStore, uiStore } from "#lib/stores";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 type SessionType =
   | "final"

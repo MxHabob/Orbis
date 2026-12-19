@@ -1,8 +1,8 @@
 <script lang="ts">
 import { page } from "$app/state";
-import * as m from "$lib/paraglide/messages";
-import { deLocalizeUrl } from "$lib/paraglide/runtime";
-import { tabsStore, type OpenTab } from "$lib/stores";
+import * as m from "#lib/paraglide/messages";
+import { deLocalizeUrl } from "#lib/paraglide/runtime";
+import { tabsStore, type OpenTab } from "#lib/stores";
 import { Check, EllipsisHorizontal, Plus, XMark } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
 import {
@@ -33,7 +33,7 @@ let draggingTabId = $state<string | null>(null);
 let hasOverflow = $state(false);
 let suppressClick = false;
 
-const currentPath = $derived(deLocalizeUrl(page.url).pathname);
+const currentPath = $derived(deLocalizeUrl(page.url.href).pathname);
 const currentTabTitle = $derived(
   orgId
     ? getRouteTitle({

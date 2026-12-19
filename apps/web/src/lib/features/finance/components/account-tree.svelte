@@ -1,10 +1,10 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
-import { formatCurrency, l } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { formatCurrency, l } from "#lib/core/i18n";
 import { Button } from "@orbis/ui/button";
 import { ChevronDown, Folder, FolderOpen } from "@orbis/icons";
-import SearchField from "$lib/shared/components/search-field.svelte";
+import SearchField from "#lib/shared/components/search-field.svelte";
 import type { AccountNode } from "../account-hierarchy";
 
 let {

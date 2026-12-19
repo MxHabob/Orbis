@@ -1,13 +1,13 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { api, type OrgUnitDto } from "$lib/api";
+import * as m from "#lib/paraglide/messages";
+import { api, type OrgUnitDto } from "#lib/api";
 import { orgUnitInputSchema } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { FormField } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
-import { l } from "$lib/core/i18n";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
+import { l } from "#lib/core/i18n";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 import {
   Select,
@@ -15,11 +15,11 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import { EmployeeSelect } from "$lib/features/employees";
+import { EmployeeSelect } from "#lib/features/employees";
 import { toast } from "@orbis/ui";
 import { untrack } from "svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
   orgId,

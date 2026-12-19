@@ -3,8 +3,8 @@ import {
   createMutation,
   useQueryClient,
 } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { isAr } from "$lib/core/i18n";
+import * as m from "#lib/paraglide/messages";
+import { isAr } from "#lib/core/i18n";
 import {
   api,
   queryKeys,
@@ -44,9 +44,9 @@ import {
   type SetOpeningBalanceRequest,
   type DualCurrencyEntryRequest,
   type InterBranchEntryRequest,
-} from "$lib/api";
+} from "#lib/api";
 
-import { authStore } from "$lib/stores";
+import { authStore } from "#lib/stores";
 import { treasuryKind } from "./treasury-policy";
 
 /** Fetch the server-calculated finance overview for the selected scope. */

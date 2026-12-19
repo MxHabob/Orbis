@@ -10,7 +10,7 @@
 //   is unavailable, the GlobalConfirmDialog component renders the custom overlay.
 // - Feature code does NOT know which path is taken. The abstraction owns that.
 
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 
 export type ConfirmChoice = "confirm" | "secondary" | "cancel";
 

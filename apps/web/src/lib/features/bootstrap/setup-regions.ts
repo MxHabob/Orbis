@@ -1,5 +1,5 @@
 import setupRegions from "@orbis/location/setup-regions";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import type { OnboardingFormModel } from "./types";
 
 type SetupRegion = (typeof setupRegions)[number];

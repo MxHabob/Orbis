@@ -1,6 +1,6 @@
 ﻿import { expect, test } from "bun:test";
-import * as XLSX from "xlsx-js-style";
-import type { GradeDto } from "$lib/api";
+import ExcelJS from "exceljs";
+import type { GradeDto } from "#lib/api";
 import {
   buildGradeWorkbook,
   reviewGradeWorkbook,
@@ -73,16 +73,13 @@ test("each section round-trips with its own enrollment, and blank cells leave gr
   const first = scope("A", 12);
   const second = scope("B");
   const workbook = buildGradeWorkbook(context, [first, second]);
-  XLSX.utils.sheet_add_aoa(workbook.Sheets[workbook.SheetNames[0]!]!, [[""]], {
-    origin: "G6",
-  });
-  XLSX.utils.sheet_add_aoa(workbook.Sheets[workbook.SheetNames[1]!]!, [[0]], {
-    origin: "G6",
-  });
-  const decoded = XLSX.read(
-    XLSX.write(workbook, { bookType: "xlsx", type: "array" }),
-    { type: "array" },
-  );
+  workbook.worksheets[0]!.getCell("G6").value = "";
+  workbook.worksheets[1]!.getCell("G6").value = 0;
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const decoded = new ExcelJS.Workbook();
+  await decoded.xlsx.load(buffer);
+
   const result = await reviewGradeWorkbook(
     decoded,
     context,
@@ -90,12 +87,11 @@ test("each section round-trips with its own enrollment, and blank cells leave gr
     false,
   );
 
-  expect(decoded.Workbook?.Sheets?.at(-1)?.Hidden).toBe(2);
-  const firstSheet = decoded.Sheets[decoded.SheetNames[0]!]!;
-  expect(firstSheet["A3"]?.v).toBe("#");
-  expect(firstSheet["A6"]?.v).toBe(1);
-  expect(firstSheet["G4"]?.v).toBe(20);
-  expect(firstSheet["G4"]?.v).toBe(20);
+  expect(decoded.worksheets.at(-1)?.state).toBe("veryHidden");
+  const firstSheet = decoded.worksheets[0]!;
+  expect(firstSheet.getCell("A3").value).toBe("#");
+  expect(firstSheet.getCell("A6").value).toBe(1);
+  expect(firstSheet.getCell("G4").value).toBe(20);
   expect(result.errors).toEqual([]);
   expect(
     result.sheets.map((sheet) => [
@@ -142,9 +138,10 @@ test("one workbook imports every subject and assessment component using student 
     ],
   });
   const workbook = buildGradeWorkbook(context, [current]);
-  const sheet = workbook.Sheets[workbook.SheetNames[0]!]!;
-  XLSX.utils.sheet_add_aoa(sheet, [[15, 7]], { origin: "G6" });
-  XLSX.utils.sheet_add_aoa(sheet, [[9]], { origin: "J6" });
+  const sheet = workbook.worksheets[0]!;
+  sheet.getCell("G6").value = 15;
+  sheet.getCell("H6").value = 7;
+  sheet.getCell("J6").value = 9;
   const reviewed = await reviewGradeWorkbook(
     workbook,
     context,
@@ -165,7 +162,7 @@ test("one workbook imports every subject and assessment component using student 
     ["student-A", "science", "lab", "9"],
   ]);
 
-  XLSX.utils.sheet_add_aoa(sheet, [["SN-OTHER"]], { origin: "C6" });
+  sheet.getCell("C6").value = "SN-OTHER";
   const wrongStudent = await reviewGradeWorkbook(
     workbook,
     context,
@@ -179,9 +176,7 @@ test("one workbook imports every subject and assessment component using student 
 test("review keeps closed-period edits available for a request and rejects stale data", async () => {
   const original = scope("A", 12);
   const workbook = buildGradeWorkbook(context, [original]);
-  XLSX.utils.sheet_add_aoa(workbook.Sheets[workbook.SheetNames[0]!]!, [[15]], {
-    origin: "G6",
-  });
+  workbook.worksheets[0]!.getCell("G6").value = 15;
 
   const closed = await reviewGradeWorkbook(
     workbook,

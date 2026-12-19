@@ -5,33 +5,33 @@
 -->
 <script lang="ts">
 import { createQuery } from "@tanstack/svelte-query";
-import { openPrintDialog } from "$lib/stores/print.svelte";
-import * as m from "$lib/paraglide/messages";
+import { openPrintDialog } from "#lib/stores/print.svelte";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   queryKeys,
   type StudentAnnualReportCard,
   type StudentTermReportCard,
-} from "$lib/api";
+} from "#lib/api";
 
 type StudentPeriodReportCard = Awaited<
   ReturnType<typeof api.getClassPeriodResults>
 >[number];
 import { toast } from "@orbis/ui";
-import { formatDecimal, formatNumber, formatPercent, l } from "$lib/core/i18n";
+import { formatDecimal, formatNumber, formatPercent, l } from "#lib/core/i18n";
 import {
   academicContext,
   authStore,
   effectiveContext,
   orgContext,
-} from "$lib/stores";
-import { usePersistedPreference } from "$lib/core/preferences/persisted-state.svelte";
-import { Permissions } from "$lib/core/iam";
+} from "#lib/stores";
+import { usePersistedPreference } from "#lib/core/preferences/persisted-state.svelte";
+import { Permissions } from "#lib/core/iam";
 import {
   createPeriodsQuery,
   createSectionsQuery,
-} from "$lib/features/academics";
+} from "#lib/features/academics";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Card } from "@orbis/ui/card";
@@ -39,7 +39,7 @@ import { Skeleton } from "@orbis/ui/skeleton";
 import { LoadingIndicator } from "@orbis/ui";
 import SplitActionMenu, {
   type SplitActionItem,
-} from "$lib/shared/components/split-action-menu.svelte";
+} from "#lib/shared/components/split-action-menu.svelte";
 import {
   Select,
   SelectContent,
@@ -55,20 +55,20 @@ import {
   Refresh,
   Users,
 } from "@orbis/icons";
-import PeriodSelect from "$lib/features/academics/components/period-select.svelte";
-import SectionSelect from "$lib/features/academics/components/section-select.svelte";
-import ResultsLifecycleSheet from "$lib/features/academics/components/results-lifecycle-sheet.svelte";
-import { type UnifiedPrintConfig } from "$lib/shared/components/print-dialog.svelte";
-import PdfReportViewer from "$lib/shared/components/pdf-report-viewer.svelte";
+import PeriodSelect from "#lib/features/academics/components/period-select.svelte";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
+import ResultsLifecycleSheet from "#lib/features/academics/components/results-lifecycle-sheet.svelte";
+import { type UnifiedPrintConfig } from "#lib/shared/components/print-dialog.svelte";
+import PdfReportViewer from "#lib/shared/components/pdf-report-viewer.svelte";
 import {
   OrbisGrid,
   selectionColumn,
   type GridActionEvent,
   type OrbisColumnDef,
 } from "@orbis/svelte-grid";
-import { getLocale } from "$lib/paraglide/runtime";
-import { buildExportFilename } from "$lib/shared/utils/export";
-import { saveReportOutput } from "$lib/shared/utils/download";
+import { getLocale } from "#lib/paraglide/runtime";
+import { buildExportFilename } from "#lib/shared/utils/export";
+import { saveReportOutput } from "#lib/shared/utils/download";
 
 let { orgId }: { orgId: string } = $props();
 

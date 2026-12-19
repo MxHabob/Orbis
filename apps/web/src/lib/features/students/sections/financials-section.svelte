@@ -4,8 +4,8 @@
   Calculates all fees in the organization's official currency.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
+import * as m from "#lib/paraglide/messages";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
 import { Label } from "@orbis/ui/label";
 import { Input } from "@orbis/ui/input";
 import { Button } from "@orbis/ui/button";
@@ -25,7 +25,7 @@ import {
   SelectItem,
 } from "@orbis/ui/select";
 import { Tag, Sparkles, BookOpen } from "@orbis/icons";
-import { formatCurrency } from "$lib/core/i18n";
+import { formatCurrency } from "#lib/core/i18n";
 import type { StudentFormState } from "../form-state.svelte";
 
 let { state }: { state: StudentFormState } = $props();

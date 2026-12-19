@@ -6,13 +6,13 @@ Matches the design, layout, and UX of Rooms and Subjects managers.
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { createCurrenciesQuery } from "$lib/features/finance/queries";
+import * as m from "#lib/paraglide/messages";
+import { createCurrenciesQuery } from "#lib/features/finance/queries";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { toast } from "@orbis/ui";
-import { l } from "$lib/core/i18n";
-import { getLocale } from "$lib/paraglide/runtime";
+import { l } from "#lib/core/i18n";
+import { getLocale } from "#lib/paraglide/runtime";
 import { Plus, Search, Refresh } from "@orbis/icons";
 import {
   OrbisGrid,
@@ -21,7 +21,7 @@ import {
   type ActionItem,
 } from "@orbis/svelte-grid";
 import { FilterTrigger, type UniversalFilter } from "@orbis/ui/filter-builder";
-import { currencyFilterFields } from "$lib/core/filter-configs";
+import { currencyFilterFields } from "#lib/core/filter-configs";
 import AddCurrencyDialog from "./components/add-currency-dialog.svelte";
 
 let { orgId }: { orgId: string } = $props();

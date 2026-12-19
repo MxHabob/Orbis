@@ -1,15 +1,15 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { useQueryClient } from "@tanstack/svelte-query";
 import { toast } from "@orbis/ui";
-import { extractErrorMessage, queryKeys } from "$lib/api";
+import { extractErrorMessage, queryKeys } from "#lib/api";
 import {
   createOrganizationQuery,
   createOrgSettingsQuery,
   createUpdateOrgSettingsMutation,
 } from "./queries";
 import RegistrationSettingsForm from "./components/registration-settings-form.svelte";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
 
 let { orgId }: { orgId: string } = $props();
 const queryClient = useQueryClient();

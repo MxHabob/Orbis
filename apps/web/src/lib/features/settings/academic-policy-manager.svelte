@@ -1,6 +1,6 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Switch, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -16,9 +16,9 @@ import { Plus, Trash, Refresh } from "@orbis/icons";
 import {
   createOrgAcademicPolicyQuery,
   useUpdateAcademicPolicy,
-} from "$lib/features/academics/queries-policy";
-import { createAssessmentSchemesQuery } from "$lib/features/academics/queries-assessment";
-import { api, extractErrorMessage } from "$lib/api";
+} from "#lib/features/academics/queries-policy";
+import { createAssessmentSchemesQuery } from "#lib/features/academics/queries-assessment";
+import { api, extractErrorMessage } from "#lib/api";
 import type {
   CalculationPreview,
   CalculationEngineSettings,
@@ -28,10 +28,10 @@ import type {
   CalculationPlan,
   CalculationRoundingMode,
   CalculationUnit,
-} from "$lib/api";
-import { l } from "$lib/core/i18n";
-import SettingsFormSkeleton from "$lib/shared/skeletons/settings-form-skeleton.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+} from "#lib/api";
+import { l } from "#lib/core/i18n";
+import SettingsFormSkeleton from "#lib/shared/skeletons/settings-form-skeleton.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 
 interface InputEditor {
   name: string;

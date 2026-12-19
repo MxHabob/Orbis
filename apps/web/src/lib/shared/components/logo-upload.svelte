@@ -4,14 +4,14 @@ A styled logo uploader with loading indicator, image preview, and hover states.
 -->
 <script lang="ts">
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Avatar, AvatarImage, AvatarFallback } from "@orbis/ui/avatar";
 import { AdjustmentsHorizontal, ArrowPath, ArrowUpTray } from "@orbis/icons";
 import {
   useUploadFile,
   resolveDocumentUrl,
   resolveEntityDocumentUrl,
-} from "$lib/features/documents/queries";
+} from "#lib/features/documents/queries";
 
 let {
   logoUrl = $bindable(null),

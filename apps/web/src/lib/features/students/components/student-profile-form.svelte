@@ -4,8 +4,8 @@
   Personal fields (`persons` table) open via the universal PersonDetailsSheet.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import SectionSelect from "$lib/features/academics/components/section-select.svelte";
+import * as m from "#lib/paraglide/messages";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
 import {
   Card,
   CardAction,
@@ -19,9 +19,9 @@ import { Label } from "@orbis/ui/label";
 import { Switch } from "@orbis/ui/switch";
 import { User } from "@orbis/icons";
 import { useQueryClient } from "@tanstack/svelte-query";
-import { queryKeys } from "$lib/api";
-import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
-import StudyModeSelect from "$lib/shared/components/study-mode-select.svelte";
+import { queryKeys } from "#lib/api";
+import PersonDetailsSheet from "#lib/shared/components/person-details-sheet.svelte";
+import StudyModeSelect from "#lib/shared/components/study-mode-select.svelte";
 import { formatStudyMode } from "../study-mode";
 import type { StudentDetailsState } from "../student-details-state.svelte";
 

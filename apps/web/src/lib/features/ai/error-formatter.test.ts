@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { formatAiErrorMessage } from "./error-formatter";
 
 describe("AI error formatter", () => {

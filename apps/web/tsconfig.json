@@ -1,6 +1,16 @@
 {
-  "extends": "./.svelte-kit/tsconfig.json",
+  "extends": "$app/tsconfig",
+  "include": ["src", "test", "*"],
+  "exclude": [
+    "src/service-worker",
+    "build",
+    ".svelte-kit",
+    "src/lib/paraglide/**/*.js"
+  ],
   "compilerOptions": {
+    "paths": {
+      "#lib/*": ["./src/lib/*"]
+    },
     "rewriteRelativeImportExtensions": true,
     "allowJs": true,
     "checkJs": true,
@@ -10,12 +20,7 @@
     "skipLibCheck": true,
     "sourceMap": true,
     "strict": true,
-    "types": ["bun-types", "node"],
+    "types": ["$app/types", "bun-types", "node"],
     "moduleResolution": "bundler"
   }
-  // Path aliases are handled by https://svelte.dev/docs/kit/configuration#alias
-  // except $lib which is handled by https://svelte.dev/docs/kit/configuration#files
-  //
-  // To make changes to top-level options such as include and exclude, we recommend extending
-  // the generated config; see https://svelte.dev/docs/kit/configuration#typescript
 }

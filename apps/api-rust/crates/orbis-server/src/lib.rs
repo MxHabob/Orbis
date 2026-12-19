@@ -1159,9 +1159,102 @@ pub fn app_router(state: state::AppState) -> Router {
 
     router
         .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(middleware::from_fn(auth_rate_limit))
         .layer(middleware::from_fn(security_headers))
         .layer(browser_cors())
         .layer(middleware::from_fn(log_request_performance))
+}
+
+async fn auth_rate_limit(request: Request<Body>, next: Next) -> Response {
+    use std::collections::HashMap;
+    use std::net::SocketAddr;
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    const WINDOW: Duration = Duration::from_secs(60);
+    const MAX_REQUESTS: u32 = 30;
+    const MAX_TRACKED_IPS: usize = 4096;
+
+    static BUCKETS: OnceLock<Mutex<HashMap<String, (Instant, u32)>>> = OnceLock::new();
+
+    let path = request.uri().path();
+    let is_rate_limited_path = request.method() == axum::http::Method::POST
+        && matches!(
+            path,
+            "/api/v1/auth/login"
+                | "/api/v1/auth/mfa/challenge"
+                | "/api/v1/auth/password-recovery/request"
+                | "/api/v1/auth/refresh"
+                | "/api/v1/auth/identities/google/login"
+        );
+
+    if !is_rate_limited_path {
+        return next.run(request).await;
+    }
+
+    let client_ip = request
+        .headers()
+        .get("x-real-ip")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| {
+            request
+                .headers()
+                .get("x-forwarded-for")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.split(',').next())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
+        .or_else(|| {
+            request
+                .extensions()
+                .get::<axum::extract::ConnectInfo<SocketAddr>>()
+                .map(|ci| ci.0.ip().to_string())
+        });
+
+    let Some(ip_key) = client_ip else {
+        // In-process IPC or unit-test oneshot without network peer info
+        return next.run(request).await;
+    };
+
+    let now = Instant::now();
+    let buckets = BUCKETS.get_or_init(|| Mutex::new(HashMap::new()));
+    let limited = {
+        let mut guard = buckets.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= MAX_TRACKED_IPS {
+            guard.retain(|_, (started, _)| now.duration_since(*started) < WINDOW);
+        }
+        let entry = guard.entry(ip_key).or_insert((now, 0));
+        if now.duration_since(entry.0) >= WINDOW {
+            *entry = (now, 1);
+            false
+        } else {
+            entry.1 += 1;
+            entry.1 > MAX_REQUESTS
+        }
+    };
+
+    if limited {
+        let mut response = (
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            axum::Json(serde_json::json!({
+                "code": "RATE_LIMITED",
+                "message": "Too many authentication requests. Please wait a minute and try again."
+            })),
+        )
+            .into_response();
+        response.headers_mut().insert(
+            axum::http::header::RETRY_AFTER,
+            axum::http::HeaderValue::from_static("60"),
+        );
+        return response;
+    }
+
+    next.run(request).await
 }
 
 async fn security_headers(request: Request<Body>, next: Next) -> Response {

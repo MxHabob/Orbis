@@ -1,11 +1,11 @@
-import { preferencesService } from "$lib/core/preferences/preferences.svelte";
+import { preferencesService } from "#lib/core/preferences/preferences.svelte";
 import type {
   ContrastPreference,
   FontSize,
   FontWeight,
   MotionPreference,
   ToastPosition,
-} from "$lib/core/preferences/schema";
+} from "#lib/core/preferences/schema";
 
 export type {
   ContrastPreference,

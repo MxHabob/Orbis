@@ -14,9 +14,9 @@ import {
   type AccountProvisioningResultDto,
   type OrgDto,
   type UserDto,
-} from "$lib/api";
+} from "#lib/api";
 import { invalidateUserQueries } from "./user-detail";
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 
 /** Get the organization details. */
 export function createOrganizationQuery(orgId: () => string) {
@@ -119,7 +119,7 @@ import type {
   UpdateOrgUnitRequest,
   OrganizationSettingsDto,
   UpdateOrgRequest,
-} from "$lib/api";
+} from "#lib/api";
 
 /** Paginated users query using infinite scrolling. */
 export function createUsersPaginatedQuery(

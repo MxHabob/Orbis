@@ -1,6 +1,6 @@
 <script lang="ts">
-import CostCentersManager from "$lib/features/finance/cost-centers-manager.svelte";
-import * as m from "$lib/paraglide/messages";
+import CostCentersManager from "#lib/features/finance/cost-centers-manager.svelte";
+import * as m from "#lib/paraglide/messages";
 
 let { data }: { data: { orgId: string } } = $props();
 </script>

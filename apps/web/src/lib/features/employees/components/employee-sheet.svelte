@@ -5,7 +5,7 @@
 -->
 <script lang="ts">
 import * as Sheet from "@orbis/ui/sheet";
-import type { EmployeeDetailDto } from "$lib/api/types";
+import type { EmployeeDetailDto } from "#lib/api/types";
 import EmployeeForm from "./employee-form.svelte";
 
 interface Props {

@@ -1,13 +1,13 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   type CreateSectionRequest,
   type UpdateSectionRequest,
   type SectionDto,
-} from "$lib/api";
-import { createOrgUnitsQuery } from "$lib/features/settings/queries";
-import AssessmentSchemeSelect from "$lib/features/academics/components/assessment-scheme-select.svelte";
+} from "#lib/api";
+import { createOrgUnitsQuery } from "#lib/features/settings/queries";
+import AssessmentSchemeSelect from "#lib/features/academics/components/assessment-scheme-select.svelte";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { FormField } from "@orbis/ui";
@@ -18,12 +18,12 @@ import {
   SelectContent,
   SelectItem,
 } from "@orbis/ui/select";
-import InputColor from "$lib/shared/components/input-color.svelte";
+import InputColor from "#lib/shared/components/input-color.svelte";
 import { toast } from "@orbis/ui";
 import { classFormInputSchema, type ClassFormInput } from "@orbis/schemas";
-import { FormController } from "$lib/shared/forms/form-controller.svelte";
+import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
-import { suggestLocalTranslation } from "$lib/shared/translation/local-engine";
+import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { untrack } from "svelte";
 
 interface ClassFormValues {

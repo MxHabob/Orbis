@@ -3,30 +3,30 @@
   Assigned fees, balance due, and payment records for a student.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   extractErrorMessage,
   type PaymentDto,
   type StudentFeeDto,
-} from "$lib/api";
+} from "#lib/api";
 import { toast } from "@orbis/ui";
 import { createQuery } from "@tanstack/svelte-query";
-import { effectiveContext } from "$lib/stores/effective-context.svelte";
+import { effectiveContext } from "#lib/stores/effective-context.svelte";
 import { CheckCircle, Document, InfoCircle } from "@orbis/icons";
 import { Button } from "@orbis/ui/button";
-import PersonAccountStatement from "$lib/features/finance/person-account-statement.svelte";
-import StudentMetricCard from "$lib/features/students/components/student-metric-card.svelte";
-import StudentSectionState from "$lib/features/students/components/student-section-state.svelte";
+import PersonAccountStatement from "#lib/features/finance/person-account-statement.svelte";
+import StudentMetricCard from "#lib/features/students/components/student-metric-card.svelte";
+import StudentSectionState from "#lib/features/students/components/student-section-state.svelte";
 import {
   createStudentFeesQuery,
   createStudentPaymentsQuery,
   createStudentQuery,
-} from "$lib/features/students/queries";
-import { createFeeTemplatesQuery } from "$lib/features/finance/queries";
-import { confirmStore } from "$lib/stores";
-import { getLocale } from "$lib/paraglide/runtime";
-import { formatCurrency } from "$lib/core/i18n";
+} from "#lib/features/students/queries";
+import { createFeeTemplatesQuery } from "#lib/features/finance/queries";
+import { confirmStore } from "#lib/stores";
+import { getLocale } from "#lib/paraglide/runtime";
+import { formatCurrency } from "#lib/core/i18n";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
 
 let { orgId, studentId }: { orgId: string; studentId: string } = $props();

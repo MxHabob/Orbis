@@ -45,5 +45,5 @@ export {
 
 // ── Feature Stores ──────────────────────────────────────────────────
 // Import feature stores directly from their feature module:
-//   import { studentsStore } from "$lib/features/students/store.svelte";
-//   import { examsStore } from "$lib/features/exams/store.svelte";
+//   import { studentsStore } from "#lib/features/students/store.svelte";
+//   import { examsStore } from "#lib/features/exams/store.svelte";

@@ -3,10 +3,10 @@
   Login screen with credentials and configured sign-in providers.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { isDesktopApp } from "$lib/api";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { isDesktopApp } from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { Database, Logo } from "@orbis/icons";

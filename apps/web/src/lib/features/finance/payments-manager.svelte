@@ -9,10 +9,10 @@
   - Real backend payment recording and printable receipts
 -->
 <script lang="ts">
-import { openPrintDialog } from "$lib/stores/print.svelte";
+import { openPrintDialog } from "#lib/stores/print.svelte";
 import JournalLineDetails from "./components/journal-line-details.svelte";
 import VoucherMetadata from "./components/voucher-metadata.svelte";
-import { authStore, effectiveContext } from "$lib/stores";
+import { authStore, effectiveContext } from "#lib/stores";
 import { createCashierAssignmentQuery } from "./queries";
 import {
   accountAcceptsCurrency,
@@ -20,8 +20,8 @@ import {
   resolveTreasury,
 } from "./treasury-policy";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
-import { localizeHref } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { onDestroy, onMount } from "svelte";
 import QRCode from "qrcode";
 import { createInfiniteQuery, createQuery } from "@tanstack/svelte-query";
@@ -33,7 +33,7 @@ import {
   type AccountDto,
   type EnrollmentDto,
   type PaymentDto,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import {
   Dialog,
@@ -70,18 +70,18 @@ import {
   type SortSpec,
   selectionColumn,
 } from "@orbis/svelte-grid";
-import AccountSearchInput from "$lib/features/finance/components/account-search-input.svelte";
+import AccountSearchInput from "#lib/features/finance/components/account-search-input.svelte";
 import { tick } from "svelte";
 import { financeRecordColumn, paymentMethodLabel } from "./record-presentation";
 import FinanceRecordDialog from "./components/finance-record-dialog.svelte";
-import FinanceInlineFormCard from "$lib/features/finance/components/finance-inline-form-card.svelte";
-import DateRangeFilter from "$lib/shared/components/date-range-filter.svelte";
-import { createDefaultDateRange } from "$lib/shared/components/date-range";
-import CurrencySelector from "$lib/shared/components/currency-selector.svelte";
-import { formatDateKey } from "$lib/core/i18n/format";
-import { formatCurrency, formatDate, isAr } from "$lib/core/i18n";
-import { orgContext } from "$lib/stores/org-context.svelte";
-import type { CurrencyDto } from "$lib/api/types";
+import FinanceInlineFormCard from "#lib/features/finance/components/finance-inline-form-card.svelte";
+import DateRangeFilter from "#lib/shared/components/date-range-filter.svelte";
+import { createDefaultDateRange } from "#lib/shared/components/date-range";
+import CurrencySelector from "#lib/shared/components/currency-selector.svelte";
+import { formatDateKey } from "#lib/core/i18n/format";
+import { formatCurrency, formatDate, isAr } from "#lib/core/i18n";
+import { orgContext } from "#lib/stores/org-context.svelte";
+import type { CurrencyDto } from "#lib/api/types";
 
 import {
   gatewayAttemptMessage,
@@ -1042,7 +1042,7 @@ async function exportCsv() {
         row.map((v) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","),
       )
       .join("\n");
-    const { saveExportedFile } = await import("$lib/shared/utils/download");
+    const { saveExportedFile } = await import("#lib/shared/utils/download");
     await saveExportedFile({
       data: "\ufeff" + csv,
       filename: `payments-${orgId}.csv`,

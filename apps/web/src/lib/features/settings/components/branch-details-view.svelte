@@ -5,10 +5,10 @@ Comprehensive inner view for an organizational branch / campus.
 Shows live telemetry, classes, rooms, child sub-units, staff directory, and operational details.
 -->
 <script lang="ts">
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import { LoadingIndicator } from "@orbis/ui";
 import { onMount } from "svelte";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   api,
   type OrgUnitDto,
@@ -17,7 +17,7 @@ import {
   type EmployeeDetailDto,
   type UserDto,
   extractErrorMessage,
-} from "$lib/api";
+} from "#lib/api";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";
 import { Card, CardHeader, CardTitle, CardContent } from "@orbis/ui/card";
@@ -25,9 +25,9 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@orbis/ui/tabs";
 import { toast } from "@orbis/ui";
 import { ArrowRight, Pencil, Refresh, Plus } from "@orbis/icons";
 import { OrbisGrid, type OrbisColumnDef } from "@orbis/svelte-grid";
-import { isAr, l, formatDate, formatNumber } from "$lib/core/i18n";
-import OrgUnitSheet from "$lib/features/academics/components/org-unit-sheet.svelte";
-import RoomCreateSheet from "$lib/features/academics/components/room-create-sheet.svelte";
+import { isAr, l, formatDate, formatNumber } from "#lib/core/i18n";
+import OrgUnitSheet from "#lib/features/academics/components/org-unit-sheet.svelte";
+import RoomCreateSheet from "#lib/features/academics/components/room-create-sheet.svelte";
 
 let {
   orgId,

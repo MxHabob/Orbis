@@ -1,8 +1,8 @@
 <script lang="ts">
 import { untrack } from "svelte";
 import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
 import { LoadingIndicator, FormField, toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -36,14 +36,14 @@ import {
   type ExamUnavailableSlotDto,
   type SectionSubjectDto,
   type SubjectDto,
-} from "$lib/api";
+} from "#lib/api";
 import {
   createBulkScheduleExamsMutation,
   createDeleteScheduleMutation,
   createExamSolveStatusQuery,
   createSubmitExamSolveMutation,
-} from "$lib/features/exams/queries";
-import { academicContext } from "$lib/stores/academic-context.svelte";
+} from "#lib/features/exams/queries";
+import { academicContext } from "#lib/stores/academic-context.svelte";
 
 let {
   open = $bindable(false),

@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,11 +18,11 @@ import {
   AvatarImage,
 } from "@orbis/ui";
 import { goto } from "$app/navigation";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { authStore } from "$lib/stores";
-import { confirmStore } from "$lib/stores/confirm.svelte";
-import { l } from "$lib/core/i18n/locale";
-import { resolveEntityDocumentUrl } from "$lib/features/documents/queries";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { authStore } from "#lib/stores";
+import { confirmStore } from "#lib/stores/confirm.svelte";
+import { l } from "#lib/core/i18n/locale";
+import { resolveEntityDocumentUrl } from "#lib/features/documents/queries";
 
 let {
   orgId,

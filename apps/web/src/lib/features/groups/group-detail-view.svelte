@@ -5,10 +5,10 @@
 <script lang="ts">
 import { Skeleton } from "@orbis/ui/skeleton";
 import { LoadingIndicator } from "@orbis/ui";
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
-import type { Pathname } from "$app/types";
+import type { ResolvedPathname } from "$app/types";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { Badge } from "@orbis/ui/badge";
@@ -30,10 +30,10 @@ import {
   XMark,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { localizeHref } from "$lib/paraglide/runtime";
-import { formatNumber, formatDate, l } from "$lib/core/i18n";
-import { extractErrorMessage } from "$lib/api";
-import type { GroupDetailDto, GroupMemberInfoDto } from "$lib/api/types";
+import { localizeHref } from "#lib/paraglide/runtime";
+import { formatNumber, formatDate, l } from "#lib/core/i18n";
+import { extractErrorMessage } from "#lib/api";
+import type { GroupDetailDto, GroupMemberInfoDto } from "#lib/api/types";
 import {
   createGroupQuery,
   createGroupMembersQuery,
@@ -45,11 +45,11 @@ import {
   translateIamMessage,
   type IamDomainDef,
   type IamResourceDef,
-} from "$lib/core/iam";
+} from "#lib/core/iam";
 import BulkAssignDialog from "./bulk-assign-dialog.svelte";
-import UserAvatar from "$lib/shared/components/user-avatar.svelte";
-import { confirmStore } from "$lib/stores";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
+import UserAvatar from "#lib/shared/components/user-avatar.svelte";
+import { confirmStore } from "#lib/stores";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
 
 interface Props {
   orgId: string;
@@ -308,7 +308,7 @@ async function promptRemoveMember(member: GroupMemberInfoDto) {
   {:else if groupQuery.error || !group}
     <div class="h-full w-full flex flex-col items-center justify-center p-6 text-center gap-3">
       <p class="text-xs text-destructive font-semibold">{extractErrorMessage(groupQuery.error) || "Group not found"}</p>
-      <Button variant="outline" size="sm" class="text-xs" onclick={() => goto(resolve(localizeHref(`/${orgId}/settings/groups`) as Pathname))}>
+      <Button variant="outline" size="sm" class="text-xs" onclick={() => goto(localizeHref(`/${orgId}/settings/groups`))}>
         {m.ui_copy_back_to_groups_f1d6a091()}
       </Button>
     </div>
@@ -319,7 +319,7 @@ async function promptRemoveMember(member: GroupMemberInfoDto) {
           variant="ghost"
           size="icon-sm"
           class="shrink-0 text-muted-foreground"
-          onclick={() => goto(resolve(localizeHref(`/${orgId}/settings/groups`) as Pathname))}
+          onclick={() => goto(localizeHref(`/${orgId}/settings/groups`))}
           title={m.ui_copy_back_to_groups_f1d6a091()}
           aria-label={m.ui_copy_back_to_groups_f1d6a091()}
         >

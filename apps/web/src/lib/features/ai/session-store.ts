@@ -1,12 +1,12 @@
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import type {
   AiAttachment,
   AiToolResult,
   AiProposedAction,
   AiStoredSession,
   AiStoredMessage,
-} from "$lib/api/types";
-import { api } from "$lib/api";
+} from "#lib/api/types";
+import { api } from "#lib/api";
 
 export interface ActionWithStatus extends AiProposedAction {
   status?: "pending" | "processing" | "executed" | "rejected" | "failed";

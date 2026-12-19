@@ -3,16 +3,16 @@
   Main workspace for Employee Affairs directory.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
-import { getLocale, localizeHref } from "$lib/paraglide/runtime";
+import { getLocale, localizeHref } from "#lib/paraglide/runtime";
 import { Button } from "@orbis/ui/button";
 import { Card } from "@orbis/ui/card";
 import { ArrowUpTray, DocumentChartBar, Plus, Printer } from "@orbis/icons";
-import PersonDetailsSheet from "$lib/shared/components/person-details-sheet.svelte";
-import SettingsBottomBar from "$lib/shared/components/settings-bottom-bar.svelte";
-import { formatNumber } from "$lib/core/i18n";
-import { extractErrorMessage } from "$lib/api";
+import PersonDetailsSheet from "#lib/shared/components/person-details-sheet.svelte";
+import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import { formatNumber } from "#lib/core/i18n";
+import { extractErrorMessage } from "#lib/api";
 import { OrbisGrid, type DataQuery } from "@orbis/svelte-grid";
 import EmployeeSheet from "./components/employee-sheet.svelte";
 import { createEmployeeDirectoryState } from "./employee-directory.svelte.ts";

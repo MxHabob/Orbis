@@ -1,5 +1,5 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Input } from "@orbis/ui/input";
 import { Button } from "@orbis/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@orbis/ui/popover";

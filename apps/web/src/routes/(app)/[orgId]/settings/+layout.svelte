@@ -5,7 +5,7 @@ using <MainViewport>. Uses the shared SidebarNav component.
 Now includes rooms and subjects (moved from academics).
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   AppNotification,
   ArchiveBox,
@@ -30,10 +30,10 @@ import {
   UserGroup,
   Users,
 } from "@orbis/icons";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SidebarNav from "$lib/shell/sidebar-nav.svelte";
-import PermissionGate from "$lib/shell/permission-gate.svelte";
-import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import SidebarNav from "#lib/shell/sidebar-nav.svelte";
+import PermissionGate from "#lib/shell/permission-gate.svelte";
+import { MODULE_PERMISSIONS } from "#lib/core/iam/route-permissions";
 import type { Snippet } from "svelte";
 
 let { data, children }: { data: { orgId: string }; children: Snippet } =

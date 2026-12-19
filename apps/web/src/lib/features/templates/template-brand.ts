@@ -1,4 +1,4 @@
-import { orgContext } from "$lib/stores/org-context.svelte";
+import { orgContext } from "#lib/stores/org-context.svelte";
 
 export function organizationBrandColor() {
   return /^#[0-9a-f]{6}$/i.test(orgContext.primaryColor)

@@ -1,6 +1,6 @@
 <!-- @component Clean activation row for a single compiled system module (icon-free). -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import { Badge } from "@orbis/ui/badge";
 import { Switch } from "@orbis/ui/switch";
 import type { CompiledModuleDto } from "@orbis/sdk";

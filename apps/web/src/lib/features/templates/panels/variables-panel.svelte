@@ -1,9 +1,9 @@
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import type { EditorStore } from "../stores/editor-store.svelte";
-import { getLocale } from "$lib/paraglide/runtime";
+import { getLocale } from "#lib/paraglide/runtime";
 import type { VariableDefinition } from "@docforge/core";
-import SubjectSelect from "$lib/features/academics/components/subject-select.svelte";
+import SubjectSelect from "#lib/features/academics/components/subject-select.svelte";
 import { Input } from "@orbis/ui/input";
 import { Button } from "@orbis/ui/button";
 import { Badge } from "@orbis/ui/badge";

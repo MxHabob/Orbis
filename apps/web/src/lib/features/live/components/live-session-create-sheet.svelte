@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { LiveSessionDto } from "$lib/api/domains/live";
+import type { LiveSessionDto } from "#lib/api/domains/live";
 import { Sheet, SheetContent } from "@orbis/ui/sheet";
 import LiveSessionForm from "./live-session-form.svelte";
 

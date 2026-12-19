@@ -4,7 +4,7 @@ Wraps all Finance routes inside a resizable double-sidebar layout
 using <MainViewport>. Uses the shared SidebarNav component.
 -->
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
+import * as m from "#lib/paraglide/messages";
 import {
   Banknotes,
   BookOpen,
@@ -13,11 +13,11 @@ import {
   CreditCard,
   DocumentChartBar,
 } from "@orbis/icons";
-import MainViewport from "$lib/shell/main-viewport.svelte";
-import SidebarNav from "$lib/shell/sidebar-nav.svelte";
-import PermissionGate from "$lib/shell/permission-gate.svelte";
-import ArchivedBanner from "$lib/features/academics/archived-banner.svelte";
-import { MODULE_PERMISSIONS } from "$lib/core/iam/route-permissions";
+import MainViewport from "#lib/shell/main-viewport.svelte";
+import SidebarNav from "#lib/shell/sidebar-nav.svelte";
+import PermissionGate from "#lib/shell/permission-gate.svelte";
+import ArchivedBanner from "#lib/features/academics/archived-banner.svelte";
+import { MODULE_PERMISSIONS } from "#lib/core/iam/route-permissions";
 
 import type { Snippet } from "svelte";
 

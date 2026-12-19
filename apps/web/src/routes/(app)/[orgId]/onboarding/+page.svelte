@@ -12,23 +12,23 @@ import {
   SelectItem,
   SelectTrigger,
 } from "@orbis/ui/select";
-import type { OnboardingTaskStatus, SetupTaskDto } from "$lib/api/types";
-import { effectiveContext, systemStore } from "$lib/stores";
-import EmptyState from "$lib/shared/components/empty-state.svelte";
-import { getLocale } from "$lib/paraglide/runtime";
-import * as m from "$lib/paraglide/messages";
-import { navigateOnboardingRoute } from "$lib/features/onboarding-wizard/navigation";
-import { fetchLatestOnboardingState } from "$lib/features/onboarding-wizard/onboarding-queries";
+import type { OnboardingTaskStatus, SetupTaskDto } from "#lib/api/types";
+import { effectiveContext, systemStore } from "#lib/stores";
+import EmptyState from "#lib/shared/components/empty-state.svelte";
+import { getLocale } from "#lib/paraglide/runtime";
+import * as m from "#lib/paraglide/messages";
+import { navigateOnboardingRoute } from "#lib/features/onboarding-wizard/navigation";
+import { fetchLatestOnboardingState } from "#lib/features/onboarding-wizard/onboarding-queries";
 import {
   filterSetupTasks,
   type SetupTaskFilter,
-} from "$lib/features/onboarding-wizard/task-filters";
+} from "#lib/features/onboarding-wizard/task-filters";
 import {
   deriveSteps,
   findNextIncompleteStep,
   findStepForTask,
   isTaskAccessible,
-} from "$lib/features/onboarding-wizard/onboarding-steps";
+} from "#lib/features/onboarding-wizard/onboarding-steps";
 
 const orgId = $derived(page.params.orgId!);
 const isArabic = $derived(getLocale() === "ar");

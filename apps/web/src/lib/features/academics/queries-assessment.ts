@@ -3,7 +3,7 @@
  * TanStack Query wrappers for Assessment Schemes and Grades.
  */
 import { createQuery } from "@tanstack/svelte-query";
-import { api, queryKeys } from "$lib/api";
+import { api, queryKeys } from "#lib/api";
 
 // ── Grade Scales ────────────────────────────────────────────
 

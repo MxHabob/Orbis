@@ -3,14 +3,14 @@
   Card display for soft-deleted documents with restore and permanent purge actions.
 -->
 <script lang="ts">
-import SmoothImage from "$lib/shared/components/smooth-image.svelte";
-import * as m from "$lib/paraglide/messages";
+import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import * as m from "#lib/paraglide/messages";
 import { Button } from "@orbis/ui/button";
 import { Checkbox } from "@orbis/ui/checkbox";
 import {
   getDocumentSource,
   resolveDocumentUrl,
-} from "$lib/features/documents/queries";
+} from "#lib/features/documents/queries";
 import {
   DocumentPage,
   Eye,
@@ -19,8 +19,8 @@ import {
   Refresh,
   ClockRotateRight,
 } from "@orbis/icons";
-import type { DocumentDto } from "$lib/api";
-import { formatDate as formatOrgDate } from "$lib/core/i18n";
+import type { DocumentDto } from "#lib/api";
+import { formatDate as formatOrgDate } from "#lib/core/i18n";
 
 let {
   document,

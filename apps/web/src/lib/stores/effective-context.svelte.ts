@@ -9,14 +9,14 @@
 
 import { authStore } from "./auth.svelte";
 import { academicContext } from "./academic-context.svelte";
-import { sessionLifecycle } from "$lib/core/session/session-lifecycle";
-import { getConnectionScope } from "$lib/api";
+import { sessionLifecycle } from "#lib/core/session/session-lifecycle";
+import { getConnectionScope } from "#lib/api";
 import type {
   UserDto,
   OrgUnitDto,
   EffectiveContextDto,
   LinkedDependentDto,
-} from "$lib/api/types";
+} from "#lib/api/types";
 
 export type ScopeLevel = "organization" | "branch" | "section" | "self";
 

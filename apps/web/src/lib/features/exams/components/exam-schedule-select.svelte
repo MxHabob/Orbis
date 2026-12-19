@@ -1,11 +1,11 @@
 <script module lang="ts">
-import { formatDate } from "$lib/core/i18n";
+import { formatDate } from "#lib/core/i18n";
 import type {
   ExamScheduleDto,
   SectionDto,
   SectionSubjectDto,
   SubjectDto,
-} from "$lib/api";
+} from "#lib/api";
 
 export function formatExamScheduleParts(
   s: ExamScheduleDto,
@@ -66,9 +66,9 @@ export function formatExamScheduleSubtitle(
 </script>
 
 <script lang="ts">
-import * as m from "$lib/paraglide/messages";
-import { getLocale } from "$lib/paraglide/runtime";
-import SearchableSelect from "$lib/shared/components/searchable-select.svelte";
+import * as m from "#lib/paraglide/messages";
+import { getLocale } from "#lib/paraglide/runtime";
+import SearchableSelect from "#lib/shared/components/searchable-select.svelte";
 
 let {
   schedules,
