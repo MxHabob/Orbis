@@ -1761,12 +1761,9 @@ mod tests {
         )
         .expect("legacy snapshot should write");
 
-        let runtime = MulverseLicenseRuntime::new_headless(
-            &app_data_dir,
-            "test",
-            Some("http://127.0.0.1"),
-        )
-        .expect("headless runtime should migrate legacy store");
+        let runtime =
+            MulverseLicenseRuntime::new_headless(&app_data_dir, "test", Some("http://127.0.0.1"))
+                .expect("headless runtime should migrate legacy store");
         let loaded = runtime
             .load_persisted_snapshot()
             .expect("migrated snapshot should load");

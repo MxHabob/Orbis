@@ -1,6 +1,9 @@
 use crate::models::{account, organization};
 use chrono::Utc;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, Set,
+    Statement,
+};
 use sea_orm_migration::prelude::*;
 use uuid::Uuid;
 
@@ -10,9 +13,84 @@ pub struct Migration;
 const MULVERSE_ACCOUNT_NAME_EN: &str = "Mulverse Subscriptions Payable";
 const MULVERSE_ACCOUNT_NAME_AR: &str = "مستحقات اشتراكات مالفيرس";
 
+async fn ensure_sqlite_currency_code_nullable(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    if manager.get_database_backend() != DbBackend::Sqlite {
+        return Ok(());
+    }
+    let conn = manager.get_connection();
+    let cols = conn
+        .query_all(Statement::from_string(
+            DbBackend::Sqlite,
+            "PRAGMA table_info('accounts')".to_string(),
+        ))
+        .await?;
+
+    let currency_not_null = cols.iter().any(|row| {
+        let name: String = row.try_get("", "name").unwrap_or_default();
+        let notnull: i64 = row.try_get("", "notnull").unwrap_or(0);
+        name == "currency_code" && notnull != 0
+    });
+    if !currency_not_null {
+        return Ok(());
+    }
+
+    let table_row = conn
+        .query_one(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'accounts'".to_string(),
+        ))
+        .await?;
+    let Some(create_sql) = table_row.and_then(|r| r.try_get::<String>("", "sql").ok()) else {
+        return Ok(());
+    };
+
+    let index_rows = conn
+        .query_all(Statement::from_string(
+            DbBackend::Sqlite,
+            "SELECT sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'accounts' AND sql IS NOT NULL".to_string(),
+        ))
+        .await?;
+    let index_sqls: Vec<String> = index_rows
+        .into_iter()
+        .filter_map(|r| r.try_get::<String>("", "sql").ok())
+        .collect();
+
+    // Rewrite `accounts` table name and drop `NOT NULL` from `currency_code` column definition.
+    let temp_sql = create_sql
+        .replacen("\"accounts\"", "\"accounts__nullable_fix\"", 1)
+        .replacen("accounts", "accounts__nullable_fix", 1);
+    let fixed_sql = temp_sql
+        .split(',')
+        .map(|part| {
+            if part.contains("currency_code") {
+                part.replace(" NOT NULL", "").replace(" not null", "")
+            } else {
+                part.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+
+    conn.execute_unprepared("PRAGMA foreign_keys = OFF;")
+        .await?;
+    conn.execute_unprepared(&fixed_sql).await?;
+    conn.execute_unprepared("INSERT INTO accounts__nullable_fix SELECT * FROM accounts;")
+        .await?;
+    conn.execute_unprepared("DROP TABLE accounts;").await?;
+    conn.execute_unprepared("ALTER TABLE accounts__nullable_fix RENAME TO accounts;")
+        .await?;
+    for idx_sql in index_sqls {
+        conn.execute_unprepared(&idx_sql).await?;
+    }
+    conn.execute_unprepared("PRAGMA foreign_keys = ON;").await?;
+
+    Ok(())
+}
+
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        ensure_sqlite_currency_code_nullable(manager).await?;
         let db = manager.get_connection();
         let now = Utc::now();
 
@@ -90,5 +168,87 @@ impl MigrationTrait for Migration {
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::migration::Migrator;
+    use sea_orm::Database;
+    use sea_orm_migration::MigratorTrait;
+
+    #[tokio::test]
+    async fn sqlite_migration_relaxes_legacy_not_null_currency_code_and_seeds_clearing_account() {
+        let db = Database::connect("sqlite::memory:")
+            .await
+            .expect("sqlite memory db should open");
+
+        // Simulate an older desktop SQLite DB where `accounts.currency_code` had `NOT NULL`
+        // and `m20261211_000001_accounting_engine_rebuild` already ran.
+        Migrator::up(&db, Some(60))
+            .await
+            .expect("initial migrations should succeed");
+
+        let org_id = Uuid::new_v4();
+        db.execute_unprepared(&format!(
+            "INSERT INTO organizations (id, name, slug, institution_type, is_active, created_at, updated_at) \
+             VALUES (X'{}', 'Test School', 'test-school', 'school', 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');",
+            org_id.simple()
+        ))
+        .await
+        .expect("org should insert");
+
+        db.execute_unprepared("PRAGMA foreign_keys = OFF;")
+            .await
+            .unwrap();
+        db.execute_unprepared(
+            "CREATE TABLE accounts__legacy_not_null (
+                id BLOB NOT NULL PRIMARY KEY,
+                org_id BLOB NOT NULL,
+                code TEXT NOT NULL,
+                name TEXT NOT NULL,
+                name_ar TEXT NULL,
+                account_type TEXT NOT NULL,
+                sub_type TEXT NULL,
+                parent_id BLOB NULL,
+                entity_type TEXT NULL,
+                entity_id BLOB NULL,
+                currency_code TEXT NOT NULL,
+                allow_multi_currency BOOLEAN NOT NULL DEFAULT TRUE,
+                org_unit_id BLOB NULL,
+                is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                created_by BLOB NULL,
+                updated_by BLOB NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );",
+        )
+        .await
+        .unwrap();
+        db.execute_unprepared("DROP TABLE accounts;").await.unwrap();
+        db.execute_unprepared("ALTER TABLE accounts__legacy_not_null RENAME TO accounts;")
+            .await
+            .unwrap();
+        db.execute_unprepared("PRAGMA foreign_keys = ON;")
+            .await
+            .unwrap();
+
+        Migrator::up(&db, None)
+            .await
+            .expect("remaining migrations including mulverse clearing seed should succeed");
+
+        let seeded = account::Entity::find()
+            .filter(account::Column::OrgId.eq(org_id))
+            .all(&db)
+            .await
+            .expect("accounts should query");
+        assert!(
+            seeded
+                .iter()
+                .any(|a| a.name == MULVERSE_ACCOUNT_NAME_EN && a.currency_code.is_none()),
+            "mulverse clearing account should be seeded with NULL currency_code"
+        );
     }
 }

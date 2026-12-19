@@ -89,7 +89,11 @@ fn push_staging_to_docker(state: &CliState, dir: &Path) -> Result<()> {
 fn build_runtime(state: &CliState, dir: &Path) -> Result<MulverseLicenseRuntime> {
     let mulverse_url = std::env::var("MULVERSE_API_URL").ok();
     if state.target == DeployTarget::Docker || cfg!(target_os = "linux") {
-        MulverseLicenseRuntime::new_headless(dir, env!("CARGO_PKG_VERSION"), mulverse_url.as_deref())
+        MulverseLicenseRuntime::new_headless(
+            dir,
+            env!("CARGO_PKG_VERSION"),
+            mulverse_url.as_deref(),
+        )
     } else {
         MulverseLicenseRuntime::new(dir, env!("CARGO_PKG_VERSION"), mulverse_url.as_deref())
     }

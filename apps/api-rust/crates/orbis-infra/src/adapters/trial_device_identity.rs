@@ -47,7 +47,8 @@ pub fn migrate_legacy_license_store(app_data_dir: &Path) {
         if !target_path.exists() {
             if let Ok(contents) = fs::read_to_string(&legacy_path) {
                 let trimmed = contents.trim();
-                if !trimmed.is_empty() && write_restricted_secret_file(&target_path, trimmed).is_ok()
+                if !trimmed.is_empty()
+                    && write_restricted_secret_file(&target_path, trimmed).is_ok()
                 {
                     let _ = fs::remove_file(&legacy_path);
                 }
