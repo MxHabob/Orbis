@@ -296,6 +296,8 @@ pub struct ActivationRequest {
     pub app_version: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub machine_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization_profile: Option<TrialOrganizationProfile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -311,6 +313,12 @@ pub struct TrialOrganizationProfile {
     pub country_name: Option<String>,
     pub region_name: Option<String>,
     pub city: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admin_phone: Option<String>,
 }
 
 /// Response from Mulverse Platform activation endpoint.
@@ -349,6 +357,8 @@ pub struct RefreshRequest {
     pub license_id: String,
     pub installation_id: String,
     pub app_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization_profile: Option<TrialOrganizationProfile>,
 }
 
 /// Request to deactivate an installation.
@@ -465,6 +475,9 @@ pub struct LicenseSnapshot {
     pub installation_id: String,
     /// Application version at last sync.
     pub app_version: String,
+    /// Cached organization & admin metadata for fleet telemetry sync.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization_profile: Option<TrialOrganizationProfile>,
 }
 
 impl LicenseSnapshot {
@@ -479,6 +492,7 @@ impl LicenseSnapshot {
             last_known_time: Utc::now(),
             installation_id,
             app_version,
+            organization_profile: None,
         }
     }
 
@@ -493,6 +507,7 @@ impl LicenseSnapshot {
             last_known_time: Utc::now(),
             installation_id,
             app_version,
+            organization_profile: None,
         }
     }
 
@@ -519,11 +534,15 @@ impl LicenseSnapshot {
         })
     }
 
-    /// Detect obvious clock rollback.
-    pub fn detect_clock_rollback(&self) -> bool {
-        let now = Utc::now();
+    /// Detect obvious clock rollback against a reference UTC timestamp.
+    pub fn detect_clock_rollback_at(&self, now: DateTime<Utc>) -> bool {
         let threshold = chrono::Duration::minutes(5);
         now < (self.last_known_time - threshold)
+    }
+
+    /// Detect obvious clock rollback.
+    pub fn detect_clock_rollback(&self) -> bool {
+        self.detect_clock_rollback_at(Utc::now())
     }
 
     /// Check if a boolean entitlement is granted.
@@ -921,6 +940,7 @@ mod tests {
             platform: "windows".to_owned(),
             app_version: "1.0.0".to_owned(),
             machine_label: None,
+            organization_profile: None,
         };
         let serialized = serde_json::to_value(request).expect("request should serialize");
         assert_eq!(serialized["application_key"], "ORBIS-TEST");

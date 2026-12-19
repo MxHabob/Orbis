@@ -27,6 +27,8 @@ export const bootstrapFormSchema: z.ZodType<OnboardingFormModel> = z
       "university",
       "vocational_institute",
       "language_center",
+      "research_center",
+      "general",
     ]),
     organizationName: required("organizationNameRequired"),
     organizationNameAr: z.string(),

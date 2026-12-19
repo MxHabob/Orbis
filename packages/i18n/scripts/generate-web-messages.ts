@@ -161,6 +161,21 @@ function readStorageLocale() {
   }
 }
 
+function readDeviceLocale() {
+  if (typeof navigator === "undefined") return undefined;
+  const candidates =
+    Array.isArray(navigator.languages) && navigator.languages.length
+      ? navigator.languages
+      : navigator.language
+        ? [navigator.language]
+        : [];
+  for (const entry of candidates) {
+    const primary = String(entry ?? "").trim().toLowerCase().split("-")[0];
+    if (isLocale(primary)) return primary;
+  }
+  return undefined;
+}
+
 /** @returns {"ar" | "en"} */
 export function getLocale() {
   const storeLocale = _serverAsyncLocalStorage?.getStore()?.locale;
@@ -169,6 +184,8 @@ export function getLocale() {
   if (cookieLocale) return cookieLocale;
   const storageLocale = readStorageLocale();
   if (storageLocale) return storageLocale;
+  const deviceLocale = readDeviceLocale();
+  if (deviceLocale) return deviceLocale;
   return _locale;
 }
 
@@ -217,7 +234,13 @@ export function extractLocaleFromRequest(request) {
   const cookieHeader = request.headers.get("cookie") ?? "";
   const match = cookieHeader.match(new RegExp(\`(?:^|;\\\\s*)\${cookieName}=([^;]+)\`));
   const raw = match?.[1] ? decodeURIComponent(match[1]) : undefined;
-  return isLocale(raw) ? raw : baseLocale;
+  if (isLocale(raw)) return raw;
+  const acceptLang = request.headers.get("accept-language") ?? "";
+  for (const part of acceptLang.split(",")) {
+    const primary = part.split(";")[0]?.trim().toLowerCase().split("-")[0];
+    if (isLocale(primary)) return primary;
+  }
+  return baseLocale;
 }
 `;
 

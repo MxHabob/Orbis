@@ -18,11 +18,22 @@ impl InstitutionType {
     pub fn from_str_loose(s: &str) -> Self {
         match s.trim().to_lowercase().as_str() {
             "university" | "college" | "higher_education" => Self::University,
-            "institute" | "training_center" | "vocational_institute" | "language_center" => {
-                Self::Institute
-            }
+            "institute"
+            | "training_center"
+            | "vocational_institute"
+            | "language_center"
+            | "research_center"
+            | "research"
+            | "research_institute"
+            | "academy" => Self::Institute,
             "school" | "k12_school" | "k12" => Self::School,
-            "general" | "organization" | "business" | "enterprise" | "erp" | "nonprofit"
+            "general"
+            | "general_organization"
+            | "organization"
+            | "business"
+            | "enterprise"
+            | "erp"
+            | "nonprofit"
             | "charity" => Self::General,
             _ => Self::General,
         }

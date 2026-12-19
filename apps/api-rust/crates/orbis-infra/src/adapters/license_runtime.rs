@@ -24,8 +24,9 @@ use orbis_domain::errors::DomainError;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
-use tokio::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, RwLock};
+use tokio::sync::{Mutex, Notify};
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -169,6 +170,10 @@ pub struct MulverseLicenseRuntime {
     /// OS-keyring-backed 256-bit key for encrypting the persisted license snapshot.
     snapshot_key: Zeroizing<[u8; 32]>,
     lifecycle_lock: Mutex<()>,
+    boot_utc: chrono::DateTime<Utc>,
+    boot_instant: std::time::Instant,
+    sync_notify: Arc<Notify>,
+    last_online_wake_epoch: AtomicI64,
 }
 
 impl MulverseLicenseRuntime {
@@ -220,6 +225,10 @@ impl MulverseLicenseRuntime {
             trusted_keys,
             snapshot_key,
             lifecycle_lock: Mutex::new(()),
+            boot_utc: Utc::now(),
+            boot_instant: std::time::Instant::now(),
+            sync_notify: Arc::new(Notify::new()),
+            last_online_wake_epoch: AtomicI64::new(0),
         })
     }
 
@@ -367,7 +376,9 @@ impl MulverseLicenseRuntime {
 
     /// Evaluate the current license state from the snapshot.
     fn evaluate_state(&self, snapshot: &mut LicenseSnapshot) {
-        let now = Utc::now();
+        let wall_now = Utc::now();
+        let monotonic_now = self.boot_utc
+            + chrono::Duration::from_std(self.boot_instant.elapsed()).unwrap_or_default();
 
         if matches!(
             snapshot.state,
@@ -375,16 +386,23 @@ impl MulverseLicenseRuntime {
                 | LicenseState::Revoked
                 | LicenseState::DeactivationPending
                 | LicenseState::Invalid
+                | LicenseState::Expired
         ) {
             return;
         }
 
-        // 1. Clock rollback detection
-        if snapshot.detect_clock_rollback() {
+        // 1. Clock rollback detection (persisted watermark + monotonic boot clock)
+        let rollback_threshold = chrono::Duration::minutes(5);
+        if wall_now < (monotonic_now - rollback_threshold)
+            || snapshot.detect_clock_rollback_at(wall_now)
+            || snapshot.detect_clock_rollback_at(monotonic_now)
+        {
             warn!("Clock rollback detected");
             snapshot.state = LicenseState::Invalid;
             return;
         }
+
+        let now = wall_now.max(monotonic_now).max(snapshot.last_known_time);
 
         // Update last known time
         snapshot.last_known_time = now;
@@ -584,6 +602,9 @@ impl MulverseLicenseRuntime {
                     country_name: organization.country_name.clone(),
                     region_name: organization.region_name.clone(),
                     city: organization.city.clone(),
+                    admin_name: organization.admin_name.clone(),
+                    admin_email: organization.admin_email.clone(),
+                    admin_phone: organization.admin_phone.clone(),
                 },
                 platform: std::env::consts::OS.to_owned(),
                 app_version: self.app_version.clone(),
@@ -772,6 +793,7 @@ impl LicenseRuntime for MulverseLicenseRuntime {
         validate_product_key(product_key).map_err(DomainError::Validation)?;
 
         let installation_id = self.installation_id();
+        let cached_org_profile = self.current_snapshot().organization_profile;
 
         let request = ActivationRequest {
             product_key: product_key.trim().to_uppercase(),
@@ -781,6 +803,7 @@ impl LicenseRuntime for MulverseLicenseRuntime {
             platform: std::env::consts::OS.to_string(),
             app_version: self.app_version.clone(),
             machine_label: current_machine_label(),
+            organization_profile: cached_org_profile.clone(),
         };
 
         info!(
@@ -835,6 +858,7 @@ impl LicenseRuntime for MulverseLicenseRuntime {
             last_known_time: Utc::now(),
             installation_id,
             app_version: self.app_version.clone(),
+            organization_profile: cached_org_profile,
         };
 
         self.evaluate_state(&mut snapshot);
@@ -866,14 +890,17 @@ impl LicenseRuntime for MulverseLicenseRuntime {
                 customer_name: organization.name.clone(),
                 customer_slug: organization.slug.clone(),
                 customer_profile: MulverseTrialCustomerProfile {
-                    name_ar: organization.name_ar,
-                    institution_type: organization.institution_type,
-                    customer_size: organization.organization_size,
-                    educational_track: organization.educational_track,
-                    country_code: organization.country_code,
-                    country_name: organization.country_name,
-                    region_name: organization.region_name,
-                    city: organization.city,
+                    name_ar: organization.name_ar.clone(),
+                    institution_type: organization.institution_type.clone(),
+                    customer_size: organization.organization_size.clone(),
+                    educational_track: organization.educational_track.clone(),
+                    country_code: organization.country_code.clone(),
+                    country_name: organization.country_name.clone(),
+                    region_name: organization.region_name.clone(),
+                    city: organization.city.clone(),
+                    admin_name: organization.admin_name.clone(),
+                    admin_email: organization.admin_email.clone(),
+                    admin_phone: organization.admin_phone.clone(),
                 },
             })
             .await
@@ -882,6 +909,9 @@ impl LicenseRuntime for MulverseLicenseRuntime {
             return Err(DomainError::Internal(
                 "Mulverse claimed the product key for a different organization".to_owned(),
             ));
+        }
+        if let Ok(mut guard) = self.snapshot.write() {
+            guard.organization_profile = Some(organization.clone());
         }
         self.activate_product_key(product_key, organization.id)
             .await
@@ -912,8 +942,9 @@ impl LicenseRuntime for MulverseLicenseRuntime {
 
         match self.register_central_trial(&organization).await {
             Ok(response) => {
-                let snapshot =
+                let mut snapshot =
                     self.snapshot_from_trial_response(&current, response, Some(organization.id))?;
+                snapshot.organization_profile = Some(organization);
                 self.update_snapshot(snapshot.clone())?;
                 info!("Centralized trial registration succeeded");
                 Ok(snapshot)
@@ -1004,6 +1035,7 @@ impl LicenseRuntime for MulverseLicenseRuntime {
             license_id: se.payload.license_id.clone(),
             installation_id: current.installation_id.clone(),
             app_version: self.app_version.clone(),
+            organization_profile: current.organization_profile.clone(),
         };
 
         match self.mulverse_client.refresh(&request).await {
@@ -1051,6 +1083,12 @@ impl LicenseRuntime for MulverseLicenseRuntime {
             Err(e) => {
                 if e.is_network_error() {
                     debug!("License refresh failed (network): {e}");
+                    let mut snapshot = current;
+                    self.evaluate_state(&mut snapshot);
+                    let _ = self.update_snapshot(snapshot);
+                    return Err(DomainError::Internal(format!(
+                        "License refresh network error: {e}"
+                    )));
                 } else if e.is_license_error() {
                     warn!("License refresh denied by Mulverse: {e}");
                     let mut snapshot = current;
@@ -1140,6 +1178,20 @@ impl LicenseRuntime for MulverseLicenseRuntime {
 
     fn installation_id(&self) -> String {
         self.current_snapshot().installation_id.clone()
+    }
+
+    fn trigger_online_sync(&self) {
+        let now_epoch = Utc::now().timestamp();
+        let prev = self.last_online_wake_epoch.load(Ordering::Relaxed);
+        if now_epoch.saturating_sub(prev) >= 60 {
+            self.last_online_wake_epoch
+                .store(now_epoch, Ordering::Relaxed);
+            self.sync_notify.notify_one();
+        }
+    }
+
+    async fn wait_for_sync_signal(&self) {
+        self.sync_notify.notified().await;
     }
 }
 
@@ -1261,28 +1313,53 @@ pub fn spawn_background_sync(
     runtime: std::sync::Arc<dyn LicenseRuntime>,
     initial_delay_secs: u64,
 ) -> tokio::task::JoinHandle<()> {
+    const OFFLINE_BACKOFF_SECS: [u64; 4] = [60, 300, 900, 1800];
+
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(initial_delay_secs)).await;
+        tokio::select! {
+            _ = tokio::time::sleep(std::time::Duration::from_secs(initial_delay_secs)) => {}
+            _ = runtime.wait_for_sync_signal() => {}
+        }
+
+        let mut offline_streak: usize = 0;
 
         loop {
-            match runtime.refresh(None).await {
-                Ok(()) => debug!("Background license sync completed"),
-                Err(e) => debug!("Background license sync failed (non-fatal): {e}"),
-            }
-
-            let interval_hours = {
-                let snapshot = runtime.current_snapshot();
-                snapshot
-                    .signed_entitlement
-                    .as_ref()
-                    .and_then(|se| se.payload.verification_interval_hours)
-                    .filter(|hours| *hours > 0)
-                    .map(|hours| hours as u64)
-                    .unwrap_or(DEFAULT_VERIFICATION_INTERVAL_HOURS as u64)
+            let sync_ok = match runtime.refresh(None).await {
+                Ok(()) => {
+                    debug!("Background license sync completed");
+                    offline_streak = 0;
+                    true
+                }
+                Err(e) => {
+                    debug!("Background license sync failed (non-fatal): {e}");
+                    offline_streak = offline_streak.saturating_add(1);
+                    false
+                }
             };
 
-            let interval = std::time::Duration::from_secs(interval_hours * 3600);
-            tokio::time::sleep(interval).await;
+            let wait_duration = if sync_ok {
+                let interval_hours = {
+                    let snapshot = runtime.current_snapshot();
+                    snapshot
+                        .signed_entitlement
+                        .as_ref()
+                        .and_then(|se| se.payload.verification_interval_hours)
+                        .filter(|hours| *hours > 0)
+                        .map(|hours| hours as u64)
+                        .unwrap_or(DEFAULT_VERIFICATION_INTERVAL_HOURS as u64)
+                };
+                std::time::Duration::from_secs(interval_hours * 3600)
+            } else {
+                let idx = (offline_streak.saturating_sub(1)).min(OFFLINE_BACKOFF_SECS.len() - 1);
+                std::time::Duration::from_secs(OFFLINE_BACKOFF_SECS[idx])
+            };
+
+            tokio::select! {
+                _ = tokio::time::sleep(wait_duration) => {}
+                _ = runtime.wait_for_sync_signal() => {
+                    debug!("Background license sync woken by connectivity signal");
+                }
+            }
         }
     })
 }

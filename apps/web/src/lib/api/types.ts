@@ -3323,6 +3323,7 @@ export interface OrbisApiClient {
   licenseStartTrial(): Promise<LicenseStateDto>;
   licenseDeactivate(): Promise<LicenseStateDto>;
   licenseRefresh(): Promise<LicenseStateDto>;
+  licenseOnlinePing(): Promise<void>;
   licenseCheckFeature(featureKey: string): Promise<boolean>;
   licenseGetInstallationId(): Promise<string>;
 

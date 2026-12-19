@@ -53,10 +53,16 @@ impl CoaBlueprintLoader {
     pub fn get_blueprint_json(institution_type: &str) -> &'static str {
         match institution_type.trim().to_lowercase().as_str() {
             "university" | "higher_education" => COA_UNIVERSITY,
-            "institute" | "language_center" | "training_center" => COA_INSTITUTE,
+            "institute" | "language_center" | "training_center" | "research_center"
+            | "research" | "research_institute" | "academy" => COA_INSTITUTE,
             "vocational" | "vocational_institute" | "vocational_training" => COA_VOCATIONAL,
             "nonprofit_education" => COA_NONPROFIT,
-            "general" | "organization" | "business" | "enterprise" | "erp" => COA_GENERAL,
+            "general"
+            | "general_organization"
+            | "organization"
+            | "business"
+            | "enterprise"
+            | "erp" => COA_GENERAL,
             "school" | "k12_school" | "k12" => COA_SCHOOL,
             _ => COA_GENERAL,
         }

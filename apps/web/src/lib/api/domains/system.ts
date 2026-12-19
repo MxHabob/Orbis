@@ -700,6 +700,13 @@ export function createSystemApi(transport: ApiTransport) {
       );
     },
 
+    async licenseOnlinePing(): Promise<void> {
+      await transport.requestJson<void>(
+        "POST",
+        "/api/v1/system/license/online-ping",
+      );
+    },
+
     async licenseCheckFeature(featureKey: string): Promise<boolean> {
       const state = await api.licenseGetState();
       return (

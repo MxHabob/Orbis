@@ -427,54 +427,9 @@ impl IntegrationResolver {
                 let adapter = LlmAdapter::new(adapter_config)?;
                 Ok(Box::new(adapter))
             }
-            None => {
-                // Environment variables fallback if configured on the host
-                if let Ok(gemini_key) = std::env::var("GEMINI_API_KEY") {
-                    if !gemini_key.trim().is_empty() {
-                        let env_model = std::env::var("GEMINI_MODEL").ok();
-                        let config = LlmAdapterConfig::new(
-                            LlmProviderProtocol::Gemini,
-                            "https://generativelanguage.googleapis.com",
-                        )
-                        .with_api_key(Some(gemini_key))
-                        .with_default_model(env_model);
-                        let adapter = LlmAdapter::new(config)?;
-                        return Ok(Box::new(adapter));
-                    }
-                }
-
-                if let Ok(openai_key) = std::env::var("OPENAI_API_KEY") {
-                    if !openai_key.trim().is_empty() {
-                        let env_url = std::env::var("OPENAI_BASE_URL")
-                            .unwrap_or_else(|_| "https://api.openai.com".to_string());
-                        let env_model = std::env::var("OPENAI_MODEL").ok();
-                        let config =
-                            LlmAdapterConfig::new(LlmProviderProtocol::OpenAiCompatible, env_url)
-                                .with_api_key(Some(openai_key))
-                                .with_default_model(env_model);
-                        let adapter = LlmAdapter::new(config)?;
-                        return Ok(Box::new(adapter));
-                    }
-                }
-
-                if let Ok(anthropic_key) = std::env::var("ANTHROPIC_API_KEY") {
-                    if !anthropic_key.trim().is_empty() {
-                        let env_model = std::env::var("ANTHROPIC_MODEL").ok();
-                        let config = LlmAdapterConfig::new(
-                            LlmProviderProtocol::AnthropicClaude,
-                            "https://api.anthropic.com",
-                        )
-                        .with_api_key(Some(anthropic_key))
-                        .with_default_model(env_model);
-                        let adapter = LlmAdapter::new(config)?;
-                        return Ok(Box::new(adapter));
-                    }
-                }
-
-                Err(DomainError::Validation(
-                    "No active AI / LLM integration configured for this organization. Please enable and configure an AI provider in the App Store.".into(),
-                ))
-            }
+            None => Err(DomainError::Validation(
+                "No active AI / LLM integration configured for this organization. Please enable and configure an AI provider in the App Store.".into(),
+            )),
         }
     }
 }

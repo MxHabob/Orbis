@@ -4,14 +4,13 @@ import { cn } from "../../../utils.js";
 
 interface Props {
   value?: string;
+  length?: number;
   groupLength?: number;
-  separator?: string;
   disabled?: boolean;
   autofocus?: boolean;
   invalid?: boolean;
   autocomplete?: string;
-  firstGroupLabel?: string;
-  secondGroupLabel?: string;
+  ariaLabelPrefix?: string;
   class?: string;
   onComplete?: (code: string) => void;
   onSubmit?: (code: string) => void;
@@ -20,119 +19,142 @@ interface Props {
 
 let {
   value = $bindable(""),
+  length,
   groupLength = 3,
-  separator = "-",
   disabled = false,
   autofocus = false,
   invalid = false,
   autocomplete = "one-time-code",
-  firstGroupLabel = "Verification code first part",
-  secondGroupLabel = "Verification code second part",
+  ariaLabelPrefix = "Digit",
   class: className,
   onComplete,
   onSubmit,
   onInput,
 }: Props = $props();
 
-let input1 = $state<HTMLInputElement | null>(null);
-let input2 = $state<HTMLInputElement | null>(null);
+const totalLength = $derived(length ?? groupLength * 2);
+let inputRefs = $state<Array<HTMLInputElement | null>>([]);
 
-const totalLength = $derived(groupLength * 2);
 const cleanValue = $derived(value.replace(/\D/g, "").slice(0, totalLength));
-const part1 = $derived(cleanValue.slice(0, groupLength));
-const part2 = $derived(cleanValue.slice(groupLength, totalLength));
-const placeholderText = $derived("0".repeat(groupLength));
+const digits = $derived(
+  Array.from({ length: totalLength }, (_, index) => cleanValue[index] ?? ""),
+);
 
 $effect(() => {
   if (autofocus && !disabled) {
     void tick().then(() => {
-      input1?.focus();
+      focusFirstEmpty();
     });
   }
 });
 
-export function focus() {
-  if (part1.length < groupLength) {
-    input1?.focus();
-  } else {
-    input2?.focus();
-  }
+function focusIndex(index: number) {
+  const clamped = Math.max(0, Math.min(totalLength - 1, index));
+  void tick().then(() => {
+    const el = inputRefs[clamped];
+    el?.focus();
+    el?.select();
+  });
 }
 
-function updateCombined(next: string, shouldFocusSecond = false) {
+function focusFirstEmpty() {
+  const nextEmpty = Math.min(cleanValue.length, totalLength - 1);
+  focusIndex(nextEmpty);
+}
+
+export function focus() {
+  focusFirstEmpty();
+}
+
+function commit(next: string, nextFocusIndex?: number) {
   const normalized = next.replace(/\D/g, "").slice(0, totalLength);
   value = normalized;
   onInput?.(normalized);
   if (normalized.length === totalLength) {
     onComplete?.(normalized);
   }
-  if (shouldFocusSecond) {
-    void tick().then(() => {
-      input2?.focus();
-    });
+  if (nextFocusIndex !== undefined) {
+    focusIndex(nextFocusIndex);
   }
 }
 
-function handleInput(group: 1 | 2, raw: string) {
-  const digits = raw.replace(/\D/g, "");
-  if (group === 1) {
-    if (digits.length > groupLength) {
-      updateCombined(digits, true);
-      return;
+function handleInput(index: number, raw: string) {
+  const pastedDigits = raw.replace(/\D/g, "");
+  if (!pastedDigits) {
+    const nextChars = [...digits];
+    nextChars[index] = "";
+    commit(nextChars.join(""));
+    return;
+  }
+
+  if (pastedDigits.length > 1) {
+    const nextChars = [...digits];
+    let cursor = index;
+    for (const ch of pastedDigits) {
+      if (cursor >= totalLength) break;
+      nextChars[cursor] = ch;
+      cursor++;
     }
-    const next = `${digits}${part2}`;
-    updateCombined(next, digits.length === groupLength);
-  } else {
-    const trimmed = digits.slice(0, groupLength);
-    updateCombined(`${part1}${trimmed}`, false);
+    commit(nextChars.join(""), Math.min(cursor, totalLength - 1));
+    return;
   }
+
+  const nextChars = [...digits];
+  nextChars[index] = pastedDigits;
+  const nextCombined = nextChars.join("");
+  const targetIndex = index < totalLength - 1 ? index + 1 : totalLength - 1;
+  commit(nextCombined, targetIndex);
 }
 
-function handlePaste(event: ClipboardEvent) {
+function handlePaste(index: number, event: ClipboardEvent) {
   const pasted = event.clipboardData?.getData("text") ?? "";
-  const digits = pasted.replace(/\D/g, "");
-  if (!digits) return;
+  const pastedDigits = pasted.replace(/\D/g, "");
+  if (!pastedDigits) return;
   event.preventDefault();
-  const sliced = digits.slice(0, totalLength);
-  updateCombined(sliced, sliced.length >= groupLength);
-  if (sliced.length < groupLength) {
-    void tick().then(() => {
-      input1?.focus();
-    });
+
+  if (pastedDigits.length >= totalLength) {
+    commit(pastedDigits.slice(0, totalLength), totalLength - 1);
+    return;
   }
+
+  const nextChars = [...digits];
+  let cursor = index;
+  for (const ch of pastedDigits) {
+    if (cursor >= totalLength) break;
+    nextChars[cursor] = ch;
+    cursor++;
+  }
+  commit(nextChars.join(""), Math.min(cursor, totalLength - 1));
 }
 
-function handleKeydown(group: 1 | 2, event: KeyboardEvent) {
-  if (event.key === "Backspace" && group === 2 && part2.length === 0) {
+function handleKeydown(index: number, event: KeyboardEvent) {
+  if (event.key === "Backspace") {
     event.preventDefault();
-    updateCombined(part1.slice(0, -1), false);
-    void tick().then(() => {
-      input1?.focus();
-    });
-  } else if (
-    event.key === "ArrowLeft" &&
-    group === 2 &&
-    (input2?.selectionStart ?? 0) === 0
-  ) {
+    const nextChars = [...digits];
+    if (nextChars[index]) {
+      nextChars[index] = "";
+      commit(nextChars.join(""), index);
+    } else if (index > 0) {
+      nextChars[index - 1] = "";
+      commit(nextChars.join(""), index - 1);
+    }
+  } else if (event.key === "ArrowLeft" && index > 0) {
     event.preventDefault();
-    input1?.focus();
-  } else if (
-    event.key === "ArrowRight" &&
-    group === 1 &&
-    (input1?.selectionStart ?? 0) === part1.length
-  ) {
+    focusIndex(index - 1);
+  } else if (event.key === "ArrowRight" && index < totalLength - 1) {
     event.preventDefault();
-    input2?.focus();
+    focusIndex(index + 1);
   } else if (event.key === "Enter" && cleanValue.length === totalLength) {
     event.preventDefault();
     onSubmit?.(cleanValue);
   }
 }
 
-const inputBaseClass = $derived(
+const slotClass = $derived(
   cn(
-    "input-sunken dark:bg-input/30 disabled:bg-input/50 dark:disabled:bg-input/80 h-11 w-28 rounded-md px-3 py-1 text-center font-mono text-xl font-bold tracking-[0.3em] text-foreground placeholder:text-muted-foreground/40 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
-    invalid && "border-destructive focus-visible:ring-destructive/40",
+    "input-sunken size-11 rounded-md border border-border bg-input/30 text-center font-mono text-lg font-bold text-foreground outline-none transition-all focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
+    invalid &&
+      "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/40",
   ),
 );
 </script>
@@ -140,48 +162,26 @@ const inputBaseClass = $derived(
 <div
   data-slot="otp-input"
   dir="ltr"
-  class={cn("inline-flex items-center justify-center gap-2.5", className)}
+  class={cn("inline-flex items-center justify-center gap-2", className)}
 >
-  <input
-    bind:this={input1}
-    data-slot="otp-input-group"
-    type="text"
-    inputmode="numeric"
-    pattern="[0-9]*"
-    autocomplete={autocomplete as AutoFill}
-    maxlength={totalLength}
-    placeholder={placeholderText}
-    aria-label={firstGroupLabel}
-    aria-invalid={invalid || undefined}
-    {disabled}
-    value={part1}
-    oninput={(e) => handleInput(1, e.currentTarget.value)}
-    onpaste={handlePaste}
-    onkeydown={(e) => handleKeydown(1, e)}
-    class={inputBaseClass}
-  />
-  <span
-    data-slot="otp-input-separator"
-    aria-hidden="true"
-    class="text-xl font-mono font-bold text-muted-foreground select-none"
-  >
-    {separator}
-  </span>
-  <input
-    bind:this={input2}
-    data-slot="otp-input-group"
-    type="text"
-    inputmode="numeric"
-    pattern="[0-9]*"
-    maxlength={groupLength}
-    placeholder={placeholderText}
-    aria-label={secondGroupLabel}
-    aria-invalid={invalid || undefined}
-    {disabled}
-    value={part2}
-    oninput={(e) => handleInput(2, e.currentTarget.value)}
-    onpaste={handlePaste}
-    onkeydown={(e) => handleKeydown(2, e)}
-    class={inputBaseClass}
-  />
+  {#each digits as digit, index (index)}
+    <input
+      bind:this={inputRefs[index]}
+      data-slot="otp-input-slot"
+      type="text"
+      inputmode="numeric"
+      pattern="[0-9]*"
+      autocomplete={index === 0 ? (autocomplete as AutoFill) : "off"}
+      maxlength={totalLength}
+      aria-label={`${ariaLabelPrefix} ${index + 1}`}
+      aria-invalid={invalid || undefined}
+      {disabled}
+      value={digit}
+      onfocus={(e) => e.currentTarget.select()}
+      oninput={(e) => handleInput(index, e.currentTarget.value)}
+      onpaste={(e) => handlePaste(index, e)}
+      onkeydown={(e) => handleKeydown(index, e)}
+      class={slotClass}
+    />
+  {/each}
 </div>

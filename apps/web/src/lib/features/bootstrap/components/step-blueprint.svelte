@@ -67,6 +67,26 @@ const blueprintsList: BlueprintOption[] = [
       m.operations_ui_blueprint_language_highlight_attendance_certificates(),
     ],
   },
+  {
+    type: "research_center",
+    blueprint: BLUEPRINTS.research_center,
+    highlights: [
+      m.operations_ui_blueprint_research_highlight_cohorts(),
+      m.operations_ui_blueprint_research_highlight_grants(),
+      m.operations_ui_blueprint_research_highlight_labs(),
+      m.operations_ui_blueprint_research_highlight_publications(),
+    ],
+  },
+  {
+    type: "general",
+    blueprint: BLUEPRINTS.general,
+    highlights: [
+      m.operations_ui_blueprint_general_highlight_finance(),
+      m.operations_ui_blueprint_general_highlight_hr(),
+      m.operations_ui_blueprint_general_highlight_documents(),
+      m.operations_ui_blueprint_general_highlight_workflows(),
+    ],
+  },
 ];
 const isArabic = $derived(getLocale().startsWith("ar"));
 </script>

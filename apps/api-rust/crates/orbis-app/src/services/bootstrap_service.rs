@@ -1279,11 +1279,32 @@ impl BootstrapService {
             .and_then(|metadata| metadata.get_mut("bootstrap_manifest"))
             .and_then(serde_json::Value::as_object_mut)
             .ok_or_else(|| DomainError::Validation("Bootstrap manifest is missing".into()))?;
+        let person = self
+            .person_repo
+            .find_by_id(admin.person_id)
+            .await
+            .ok()
+            .flatten();
         manifest.insert("admin_user_id".into(), serde_json::json!(admin.id));
+        if let Some(full_name) = person
+            .as_ref()
+            .map(|p| p.full_name())
+            .filter(|n| !n.trim().is_empty())
+        {
+            manifest.insert("admin_name".into(), serde_json::json!(full_name));
+        }
         manifest.insert(
             "admin_email".into(),
             serde_json::json!(admin.email.as_deref().unwrap_or_default()),
         );
+        if let Some(phone) = admin
+            .phone
+            .as_deref()
+            .or_else(|| person.as_ref().and_then(|p| p.phone.as_deref()))
+            .filter(|p| !p.trim().is_empty())
+        {
+            manifest.insert("admin_phone".into(), serde_json::json!(phone));
+        }
         manifest.insert(
             "updated_at".into(),
             serde_json::json!(Utc::now().to_rfc3339()),

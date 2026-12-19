@@ -65,6 +65,8 @@ const institutionTypeLabel = $derived(
     vocational_institute: () =>
       m.ui_onboarding_institution_type_vocational_institute(),
     language_center: () => m.ui_onboarding_institution_type_language_center(),
+    research_center: () => m.ui_onboarding_institution_type_research_center(),
+    general: () => m.ui_onboarding_institution_type_general(),
   }[form.institutionType](),
 );
 
