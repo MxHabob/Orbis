@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.45",
+      "releaseDate": "2026-12-19",
+      "title": "Orbis v1.2.45",
+      "subtitle": "Security hardening for license verification, monotonic clock rollback detection, automatic online connectivity sync, and bootstrap administrator contact synchronization.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Hardened offline license evaluation with irreversible expiry latching and monotonic clock rollback detection."
+            },
+            {
+              "title": "Added",
+              "description": "Added automatic connectivity-restore license sync (`online-ping`) and adaptive offline retry backoff."
+            },
+            {
+              "title": "Added",
+              "description": "Synchronized bootstrap administrator contact details (`admin_name`, `admin_email`, `admin_phone`) and organization metadata with Mulverse."
+            },
+            {
+              "title": "Added",
+              "description": "Refined onboarding UI, 2FA OTP input, and i18n translations."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.44",
       "releaseDate": "2026-12-19",
       "title": "Orbis v1.2.44",
