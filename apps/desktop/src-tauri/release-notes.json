@@ -2,6 +2,50 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.44",
+      "releaseDate": "2026-12-19",
+      "title": "Orbis v1.2.44",
+      "subtitle": "Comprehensive security hardening across the Orbis API, CLI, desktop, mobile, web, and CI/CD pipelines, plus SvelteKit 3 upgrade and ExcelJS migration.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Update license validation, TLS config, and command flows (cli)"
+            },
+            {
+              "title": "Fixed",
+              "description": "Enforce HTTPS-only endpoints and strict TLS/cleartext protections on mobile"
+            },
+            {
+              "title": "Fixed",
+              "description": "Harden desktop Tauri capabilities, file permissions (`0o600`), and SQLite backup path validation"
+            },
+            {
+              "title": "Fixed",
+              "description": "Add auth endpoint rate limiting and security response headers"
+            }
+          ]
+        },
+        {
+          "type": "improvement",
+          "title": "Maintenance",
+          "items": [
+            {
+              "title": "Maintenance",
+              "description": "Harden API, desktop, mobile, web, and CI/CD workflows (security)"
+            },
+            {
+              "title": "Maintenance",
+              "description": "Upgrade `@sveltejs/kit` to 3.5.3 with `#lib/*` subpath imports and replace `xlsx`/`xlsx-js-style` with `exceljs`"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.43",
       "releaseDate": "2026-12-18",
       "title": "Orbis v1.2.43",
