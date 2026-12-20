@@ -1,8 +1,8 @@
 use crate::models::{account, organization};
 use chrono::Utc;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, Set,
-    Statement,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, QueryFilter, Schema,
+    Set, Statement, TransactionTrait,
 };
 use sea_orm_migration::prelude::*;
 use uuid::Uuid;
@@ -13,10 +13,32 @@ pub struct Migration;
 const MULVERSE_ACCOUNT_NAME_EN: &str = "Mulverse Subscriptions Payable";
 const MULVERSE_ACCOUNT_NAME_AR: &str = "مستحقات اشتراكات مالفيرس";
 
+async fn ensure_accounts_table_exists(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    if manager.has_table("accounts").await? {
+        return Ok(());
+    }
+
+    let conn = manager.get_connection();
+    if manager.get_database_backend() == DbBackend::Sqlite
+        && manager.has_table("accounts__nullable_fix").await?
+    {
+        conn.execute_unprepared("ALTER TABLE accounts__nullable_fix RENAME TO accounts;")
+            .await?;
+        return Ok(());
+    }
+
+    let schema = Schema::new(manager.get_database_backend());
+    let mut stmt = schema.create_table_from_entity(account::Entity);
+    stmt.if_not_exists();
+    manager.create_table(stmt).await
+}
+
 async fn ensure_sqlite_currency_code_nullable(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     if manager.get_database_backend() != DbBackend::Sqlite {
         return Ok(());
     }
+    ensure_accounts_table_exists(manager).await?;
+
     let conn = manager.get_connection();
     let cols = conn
         .query_all(Statement::from_string(
@@ -67,7 +89,9 @@ async fn ensure_sqlite_currency_code_nullable(manager: &SchemaManager<'_>) -> Re
         .split(',')
         .map(|part| {
             if part.contains("currency_code") {
-                part.replace(" NOT NULL", "").replace(" not null", "")
+                part.replace(" NOT NULL", "")
+                    .replace(" not null", "")
+                    .replace(" Not Null", "")
             } else {
                 part.to_string()
             }
@@ -75,18 +99,21 @@ async fn ensure_sqlite_currency_code_nullable(manager: &SchemaManager<'_>) -> Re
         .collect::<Vec<_>>()
         .join(",");
 
-    conn.execute_unprepared("PRAGMA foreign_keys = OFF;")
+    let txn = conn.begin().await?;
+    txn.execute_unprepared("PRAGMA defer_foreign_keys = ON;")
         .await?;
-    conn.execute_unprepared(&fixed_sql).await?;
-    conn.execute_unprepared("INSERT INTO accounts__nullable_fix SELECT * FROM accounts;")
+    txn.execute_unprepared("DROP TABLE IF EXISTS accounts__nullable_fix;")
         .await?;
-    conn.execute_unprepared("DROP TABLE accounts;").await?;
-    conn.execute_unprepared("ALTER TABLE accounts__nullable_fix RENAME TO accounts;")
+    txn.execute_unprepared(&fixed_sql).await?;
+    txn.execute_unprepared("INSERT INTO accounts__nullable_fix SELECT * FROM accounts;")
+        .await?;
+    txn.execute_unprepared("DROP TABLE accounts;").await?;
+    txn.execute_unprepared("ALTER TABLE accounts__nullable_fix RENAME TO accounts;")
         .await?;
     for idx_sql in index_sqls {
-        conn.execute_unprepared(&idx_sql).await?;
+        txn.execute_unprepared(&idx_sql).await?;
     }
-    conn.execute_unprepared("PRAGMA foreign_keys = ON;").await?;
+    txn.commit().await?;
 
     Ok(())
 }
@@ -283,5 +310,59 @@ mod tests {
                 .any(|a| a.name == MULVERSE_ACCOUNT_NAME_EN && a.currency_code.is_none()),
             "mulverse clearing account should be seeded with NULL currency_code"
         );
+    }
+
+    #[tokio::test]
+    async fn sqlite_migration_recovers_when_accounts_table_is_missing_or_leftover_temp_exists() {
+        let db = Database::connect("sqlite::memory:")
+            .await
+            .expect("sqlite memory db should open");
+
+        Migrator::up(&db, Some(60))
+            .await
+            .expect("initial migrations should succeed");
+
+        // Simulate a previously interrupted rebuild where `accounts` was dropped
+        // and only `accounts__nullable_fix` remained.
+        db.execute_unprepared("PRAGMA foreign_keys = OFF;")
+            .await
+            .unwrap();
+        db.execute_unprepared("ALTER TABLE accounts RENAME TO accounts__nullable_fix;")
+            .await
+            .unwrap();
+        db.execute_unprepared("PRAGMA foreign_keys = ON;")
+            .await
+            .unwrap();
+
+        Migrator::up(&db, None)
+            .await
+            .expect("migration should recover accounts from leftover temp table");
+
+        let count = account::Entity::find()
+            .all(&db)
+            .await
+            .expect("accounts table should exist and be queryable")
+            .len();
+        assert_eq!(count, 0);
+
+        // Also verify recovery when `accounts` is completely absent.
+        let db_missing = Database::connect("sqlite::memory:")
+            .await
+            .expect("sqlite memory db should open");
+        Migrator::up(&db_missing, Some(60))
+            .await
+            .expect("initial migrations should succeed");
+        db_missing
+            .execute_unprepared("DROP TABLE accounts;")
+            .await
+            .unwrap();
+
+        Migrator::up(&db_missing, None)
+            .await
+            .expect("migration should recreate accounts table if missing");
+        let _ = account::Entity::find()
+            .all(&db_missing)
+            .await
+            .expect("recreated accounts table should be queryable");
     }
 }
