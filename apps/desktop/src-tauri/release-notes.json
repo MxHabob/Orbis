@@ -2,6 +2,28 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.47",
+      "releaseDate": "2026-12-20",
+      "title": "Orbis v1.2.47",
+      "subtitle": "Reliability fix for SQLite schema migrations on existing customer databases and improved CLI error diagnostics.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Wrapped the SQLite `accounts` table nullable `currency_code` rebuild in `m20261217_000001_seed_mulverse_clearing_account` inside a single atomic transaction with `PRAGMA defer_foreign_keys = ON`, leftover temp-table cleanup/recovery, and missing-table recovery."
+            },
+            {
+              "title": "Fixed",
+              "description": "Updated `orbis-cli` error output to display the full error chain (`{e:#}`) so underlying database and migration failures are surfaced directly."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.46",
       "releaseDate": "2026-12-19",
       "title": "Orbis v1.2.46",

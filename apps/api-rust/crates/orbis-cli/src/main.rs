@@ -199,7 +199,7 @@ async fn main() -> Result<()> {
 
     if let Some(ref command) = cli.command {
         if let Err(e) = handle_command(command).await {
-            ui::output::print_error(&format!("Error: {e}"));
+            ui::output::print_error(&format!("Error: {e:#}"));
             std::process::exit(1);
         }
         return Ok(());
@@ -261,7 +261,7 @@ async fn main() -> Result<()> {
         };
 
         if let Err(e) = res {
-            ui::output::print_error(&format!("Action failed: {e}"));
+            ui::output::print_error(&format!("Action failed: {e:#}"));
         }
 
         println!();

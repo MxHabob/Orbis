@@ -249,6 +249,13 @@ pub fn run() {
             )?;
             let ai_item =
                 MenuItem::with_id(app, "tray_ai", "Toggle Orbis AI", true, Some("CmdOrCtrl+/"))?;
+            let connection_item = MenuItem::with_id(
+                app,
+                "tray_connection",
+                "Connection Manager...",
+                true,
+                None::<&str>,
+            )?;
 
             let reload_item =
                 MenuItem::with_id(app, "tray_reload", "Reload Window", true, None::<&str>)?;
@@ -280,6 +287,7 @@ pub fn run() {
                     &sep1,
                     &search_item,
                     &ai_item,
+                    &connection_item,
                     &sep2,
                     &troubleshooting_menu,
                     &sep3,
@@ -308,6 +316,13 @@ pub fn run() {
                         "tray_ai" => {
                             focus_main();
                             let _ = app.emit("tray-toggle-ai", ());
+                        }
+                        "tray_connection" => {
+                            let app_handle = app.clone();
+                            tauri::async_runtime::spawn(async move {
+                                let _ = commands::window_cmds::do_open_connection_window(&app_handle)
+                                    .await;
+                            });
                         }
                         "tray_reload" => {
                             if let Some(main_window) = app.get_webview_window("main") {

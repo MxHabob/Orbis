@@ -151,10 +151,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .sqlx_logging(false);
     let db = Database::connect(database_options).await?;
 
-    use orbis_infra::migration::Migrator;
-    use sea_orm_migration::{MigratorTrait, SchemaManager};
+    use orbis_infra::migration::{pending_migration_names, run_migrations};
+    use sea_orm_migration::SchemaManager;
     if migrate {
-        Migrator::up(&db, None).await?;
+        run_migrations(&db).await?;
         tracing::info!("Orbis database schema is up to date");
         return Ok(());
     }
@@ -166,7 +166,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .into());
     }
-    let pending = Migrator::get_pending_migrations(&db).await?;
+    let pending = pending_migration_names(&db).await?;
     if !pending.is_empty() {
         return Err(std::io::Error::other(format!(
             "The Orbis database has {} pending migration(s). Run orbis-server migrate before starting the API server.",

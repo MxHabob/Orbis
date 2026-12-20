@@ -2,7 +2,7 @@
   "name": "@orbis/web",
   "productName": "Orbis",
   "private": true,
-  "version": "1.2.46",
+  "version": "1.2.47",
   "type": "module",
   "imports": {
     "#lib/*": "./src/lib/*"
