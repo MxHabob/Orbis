@@ -1,4 +1,6 @@
 <script lang="ts">
+import { isDesktopApp } from "#lib/api";
+import { api } from "#lib/api/client";
 import { openPrintDialog } from "#lib/stores/print.svelte";
 import * as m from "#lib/paraglide/messages";
 import { goto } from "$app/navigation";
@@ -76,6 +78,18 @@ function openWebsite() {
     );
 }
 
+async function openConnectionManager() {
+  if (isDesktopApp) {
+    try {
+      await api.connectionOpenWindow();
+      return;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+  }
+  void goto(localizeHref("/connection"));
+}
+
 function buildMenuItems(): NonNullable<MenuOptions["items"]> {
   const authed = authStore.isAuthenticated;
 
@@ -122,6 +136,10 @@ function buildMenuItems(): NonNullable<MenuOptions["items"]> {
       action: () => window.location.reload(),
     },
     SEP,
+    {
+      text: m.settings_connection_settings(),
+      action: () => void openConnectionManager(),
+    },
     {
       text: m.titlebar_menu_check_updates(),
       action: () => void checkUpdates(),

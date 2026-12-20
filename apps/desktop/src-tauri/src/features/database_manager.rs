@@ -175,12 +175,11 @@ pub async fn get_database_status(
             // If we have an active DB connection, query diagnostics
             if let Some(db) = active_db {
                 // Applied migrations
-                let applied = Migrator::get_applied_migrations(db)
+                let applied = orbis_infra::migration::applied_migration_names(db)
                     .await
                     .unwrap_or_default();
                 let applied_count = applied.len();
-                let applied_names: std::collections::HashSet<_> =
-                    applied.iter().map(|m| m.name().to_string()).collect();
+                let applied_names: std::collections::HashSet<_> = applied.iter().cloned().collect();
 
                 let pending: Vec<String> = all_migrations
                     .iter()
@@ -215,7 +214,7 @@ pub async fn get_database_status(
                 };
 
                 let schema_version = if let Some(last) = applied.last() {
-                    last.name().to_string()
+                    last.clone()
                 } else if applied_count > 0 {
                     format!("v{}", applied_count)
                 } else {
@@ -376,7 +375,7 @@ pub async fn create_local_database(
         .await;
 
     // Run all migrations
-    Migrator::up(&db, None)
+    orbis_infra::migration::run_migrations(&db)
         .await
         .map_err(|e| format!("Failed to execute database migrations: {e}"))?;
 
@@ -474,14 +473,11 @@ pub async fn inspect_database_file(file_path: &str) -> Result<BackupInspectionDt
     }
 
     // Inspect migrations
-    let applied = Migrator::get_applied_migrations(&db)
+    let applied = orbis_infra::migration::applied_migration_names(&db)
         .await
         .unwrap_or_default();
     let applied_count = applied.len();
-    let schema_version = applied
-        .last()
-        .map(|m| m.name().to_string())
-        .unwrap_or_else(|| "v0".to_string());
+    let schema_version = applied.last().cloned().unwrap_or_else(|| "v0".to_string());
 
     Ok(BackupInspectionDto {
         is_valid: true,
@@ -853,20 +849,16 @@ pub async fn execute_restore(
         .await;
 
     // Run migrations if backup had an older schema
-    let pending_before = Migrator::get_pending_migrations(&db)
+    let applied_migration_names = orbis_infra::migration::pending_migration_names(&db)
         .await
         .unwrap_or_default();
-    let applied_migration_names: Vec<String> = pending_before
-        .iter()
-        .map(|m| m.name().to_string())
-        .collect();
 
     if !applied_migration_names.is_empty() {
         info!(
             "Applying {} pending migrations to restored database...",
             applied_migration_names.len()
         );
-        Migrator::up(&db, None)
+        orbis_infra::migration::run_migrations(&db)
             .await
             .map_err(|e| format!("Failed to apply migrations to restored database: {e}"))?;
     }
@@ -905,11 +897,9 @@ pub async fn run_pending_migrations(
 ) -> Result<MigrationResultDto, String> {
     let _lock = OPERATION_LOCK.lock().await;
 
-    let pending = Migrator::get_pending_migrations(active_db)
+    let pending_names = orbis_infra::migration::pending_migration_names(active_db)
         .await
         .map_err(|e| format!("Failed to check pending migrations: {e}"))?;
-
-    let pending_names: Vec<String> = pending.iter().map(|m| m.name().to_string()).collect();
     if pending_names.is_empty() {
         return Ok(MigrationResultDto {
             success: true,
@@ -919,7 +909,7 @@ pub async fn run_pending_migrations(
         });
     }
 
-    Migrator::up(active_db, None)
+    orbis_infra::migration::run_migrations(active_db)
         .await
         .map_err(|e| format!("Failed to apply migrations: {e}"))?;
 

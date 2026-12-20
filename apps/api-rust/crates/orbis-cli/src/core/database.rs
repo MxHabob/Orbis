@@ -1,11 +1,9 @@
 use anyhow::{Context, Result};
 use orbis_app::services::SystemService;
-use orbis_infra::migration::Migrator;
 use orbis_infra::repositories::system_repo::SystemRepoImpl;
 use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement,
 };
-use sea_orm_migration::MigratorTrait;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -115,7 +113,7 @@ pub async fn run_migrations(db_url: &str) -> Result<()> {
     let db = Database::connect(db_url)
         .await
         .with_context(|| "Failed to connect to database for migrations")?;
-    Migrator::up(&db, None)
+    orbis_infra::migration::run_migrations(&db)
         .await
         .with_context(|| "Failed running schema migrations")?;
     Ok(())
@@ -123,6 +121,6 @@ pub async fn run_migrations(db_url: &str) -> Result<()> {
 
 pub async fn pending_migrations_count(db_url: &str) -> Result<usize> {
     let db = fast_connect(db_url).await?;
-    let pending = Migrator::get_pending_migrations(&db).await?;
+    let pending = orbis_infra::migration::pending_migration_names(&db).await?;
     Ok(pending.len())
 }
