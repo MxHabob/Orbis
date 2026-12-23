@@ -30,6 +30,7 @@ import { z } from "zod";
 import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { onMount } from "svelte";
 import { configureApiClient, isDesktopApp } from "#lib/api";
+import { getDesktopWindowLabel } from "#lib/api/runtime";
 import { queryClient } from "#lib/api/query-client";
 import { authStore } from "#lib/stores";
 
@@ -130,6 +131,15 @@ async function browseDatabasePath() {
 }
 
 async function continueToOrganization() {
+  if (getDesktopWindowLabel() === "orbis-connection") {
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().close();
+      return;
+    } catch {
+      // Fall through only if window handle is unavailable
+    }
+  }
   const hasOrg = await api.systemHasOrganization();
   await goto(localizeHref(hasOrg ? "/login" : "/onboarding"), {
     replaceState: true,

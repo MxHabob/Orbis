@@ -162,6 +162,7 @@ async function requestRecovery() {
 				type="button"
 				variant="outline"
 				size="icon"
+				tabindex={-1}
 				class="h-10 w-10 shrink-0 text-muted-foreground hover:text-foreground cursor-pointer rounded-md bg-background/50 border-input"
 				onclick={() => (showPassword = !showPassword)}
 				aria-label={showPassword ? m.auth_login_hide_password() : m.auth_login_show_password()}

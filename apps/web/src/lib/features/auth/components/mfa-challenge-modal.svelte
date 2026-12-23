@@ -4,9 +4,8 @@ import * as m from "#lib/paraglide/messages";
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
-  DialogFooter,
+  DialogDescription,
 } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
@@ -39,7 +38,7 @@ const canSubmit = $derived(
 );
 
 async function handleSubmitChallenge() {
-  if (!canSubmit || !mfaToken) return;
+  if (!canSubmit || !mfaToken || isSubmitting) return;
   errorMessage = null;
   try {
     const res = await mfaChallenge.mutateAsync({
@@ -68,12 +67,18 @@ async function handleSubmitChallenge() {
 </script>
 
 <Dialog bind:open onOpenChange={(val) => !val && onClose()}>
-  <DialogContent class="max-w-sm text-start font-sans gap-5 p-6">
-    <DialogHeader>
-      <DialogTitle class="text-base font-semibold">
-        {m.common_mfa_challenge_dialog_title()}
-      </DialogTitle>
-    </DialogHeader>
+  <DialogContent class="sm:max-w-[420px] p-5 font-sans gap-4">
+    <!-- Centered Header -->
+    <div class="flex flex-col items-center text-center gap-2.5 pt-1">
+      <div class="space-y-1">
+        <DialogTitle class="text-base font-semibold tracking-tight text-foreground">
+          {m.common_mfa_challenge_dialog_title()}
+        </DialogTitle>
+        <DialogDescription class="text-xs text-muted-foreground leading-relaxed max-w-xs mx-auto">
+          {m.common_mfa_enroll_verify_info()}
+        </DialogDescription>
+      </div>
+    </div>
 
     <div class="flex flex-col gap-4">
       <div class="flex justify-center py-1">
@@ -99,8 +104,11 @@ async function handleSubmitChallenge() {
             invalid={Boolean(errorMessage)}
             disabled={isSubmitting}
             onInput={() => { errorMessage = null; }}
+            onComplete={() => {
+              void handleSubmitChallenge();
+            }}
             onSubmit={() => {
-              if (!isSubmitting) void handleSubmitChallenge();
+              void handleSubmitChallenge();
             }}
           />
         {/if}
@@ -112,17 +120,32 @@ async function handleSubmitChallenge() {
         </div>
       {/if}
 
-      <div class="flex items-center gap-2 select-none">
+      <div class="flex items-center justify-center gap-2 select-none">
         <Checkbox id="remember_device" bind:checked={rememberDevice} />
         <Label for="remember_device" class="text-xs text-muted-foreground cursor-pointer font-normal">
           {m.common_mfa_challenge_remember_device()}
         </Label>
       </div>
 
-      <div class="text-center">
-        <button
+      <div class="flex flex-col gap-2 pt-1">
+        <Button
+          size="default"
+          class="w-full h-10 text-xs font-semibold gap-2"
+          disabled={!canSubmit || isSubmitting}
+          onclick={handleSubmitChallenge}
+        >
+          {#if isSubmitting}
+            <LoadingIndicator size={15} class="h-3.5 w-3.5" />
+          {/if}
+          <span>{m.common_mfa_challenge_submit_btn()}</span>
+        </Button>
+
+        <Button
           type="button"
-          class="text-xs text-primary hover:underline font-medium cursor-pointer"
+          variant="outline"
+          size="default"
+          class="w-full h-10 text-xs font-medium"
+          disabled={isSubmitting}
           onclick={() => {
             isRecoveryMode = !isRecoveryMode;
             otpCode = "";
@@ -131,27 +154,8 @@ async function handleSubmitChallenge() {
           }}
         >
           {isRecoveryMode ? m.common_mfa_challenge_use_totp() : m.common_mfa_challenge_use_recovery()}
-        </button>
+        </Button>
       </div>
     </div>
-
-    <DialogFooter class="border-t border-border pt-3 flex items-center justify-between gap-2">
-      <Button variant="ghost" size="sm" class="text-xs" onclick={() => { open = false; onClose(); }}>
-        {m.common_titlebar_close()}
-      </Button>
-      <Button
-        size="sm"
-        class="text-xs font-semibold gap-1.5"
-        disabled={!canSubmit || isSubmitting}
-        onclick={handleSubmitChallenge}
-      >
-        {#if isSubmitting}
-          <LoadingIndicator size={14} class="h-3.5 w-3.5 text-primary" />
-          <span>...</span>
-        {:else}
-          <span>{m.common_mfa_challenge_submit_btn()}</span>
-        {/if}
-      </Button>
-    </DialogFooter>
   </DialogContent>
 </Dialog>

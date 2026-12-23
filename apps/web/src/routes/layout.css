@@ -123,6 +123,11 @@ html[data-font-size="larger"] {
   font-size: 125%;
 }
 
+/* Align empty inputs/textareas with the active RTL UI without altering text direction */
+html[dir="rtl"] :is(input, textarea):placeholder-shown:not(.text-center) {
+  text-align: right;
+}
+
 /* ── Font Weight Preferences ─────────────────────────────────────── */
 /* Match the bundled IBM Plex Sans Arabic faces so each preference selects
    an actual weight, including text that inherits its weight from the body. */

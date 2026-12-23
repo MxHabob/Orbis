@@ -10,7 +10,7 @@ import { toast } from "@orbis/ui";
 import { soundEngine } from "#lib/core/sound/sound-engine.svelte";
 import { api, extractErrorMessage } from "#lib/api";
 import { realtimeSync } from "#lib/api/realtime-sync";
-import { isDesktopApp } from "#lib/api/runtime";
+import { isDesktopApp, getDesktopWindowLabel } from "#lib/api/runtime";
 import type { NotificationDto } from "#lib/api/types";
 import * as m from "#lib/paraglide/messages";
 
@@ -211,7 +211,7 @@ class NotificationStore {
 
   private async setupLiveUpdates(): Promise<void> {
     if (typeof window === "undefined") return;
-    if (isDesktopApp) {
+    if (isDesktopApp && getDesktopWindowLabel() === "main") {
       try {
         const { onAction } = await import("@tauri-apps/plugin-notification");
         this.unlistenNotificationAction = await onAction((event) => {
@@ -307,6 +307,7 @@ class NotificationStore {
   private async notifySystem(notif?: NotificationDto): Promise<void> {
     if (
       !isDesktopApp ||
+      getDesktopWindowLabel() !== "main" ||
       document.visibilityState !== "hidden" ||
       localStorage.getItem("orbis_system_notifications_enabled") !== "true"
     ) {

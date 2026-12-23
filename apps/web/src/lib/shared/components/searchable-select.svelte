@@ -426,6 +426,7 @@ function isOptionSelected(option: NavigableOption): boolean {
             {#if searchQuery}
               <button
                 type="button"
+                tabindex={-1}
                 class="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
                 aria-label={m.shared_ui_clear_search()}
                 title={m.shared_ui_clear_search()}

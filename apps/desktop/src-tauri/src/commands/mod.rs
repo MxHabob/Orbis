@@ -153,6 +153,7 @@ fn build_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stati
         system_cmds::system_get_readiness,
         system_cmds::system_get_entitlement,
         system_cmds::system_get_app_info,
+        system_cmds::system_get_environment,
         system_cmds::system_get_changelog,
         system_cmds::system_get_release_notes_state,
         system_cmds::system_acknowledge_release_notes,

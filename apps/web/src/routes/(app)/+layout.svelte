@@ -1,11 +1,43 @@
 <script lang="ts">
 import TitleBar from "#lib/shell/title-bar.svelte";
 import { isDesktopApp } from "#lib/api";
+import { getDesktopWindowLabel } from "#lib/api/runtime";
+import { localizeHref } from "#lib/paraglide/runtime";
 import { uiStore } from "#lib/stores";
 import { printState } from "#lib/stores/print.svelte";
 import { localeState } from "#lib/core/i18n";
+import { onMount } from "svelte";
 
 let { children } = $props();
+
+onMount(() => {
+  if (!isDesktopApp || getDesktopWindowLabel() !== "main") return;
+
+  let unlisten: (() => void) | undefined;
+  let active = true;
+
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) =>
+      listen("connection-updated", () => {
+        window.location.replace(localizeHref("/"));
+      }),
+    )
+    .then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    })
+    .catch((err) => {
+      console.warn("Failed to subscribe to connection-updated:", err);
+    });
+
+  return () => {
+    active = false;
+    unlisten?.();
+  };
+});
 </script>
 
 <div class="flex flex-col h-dvh w-dvw min-h-0 min-w-0 overflow-hidden bg-background">

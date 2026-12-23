@@ -43,6 +43,12 @@ pub struct AppInfo {
     pub target_arch: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemEnvironmentInfo {
+    pub os_locale: Option<String>,
+    pub timezone: Option<String>,
+}
+
 /// Structured release-note payload for the desktop app.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ReleaseNoteItem {
@@ -351,6 +357,15 @@ pub async fn system_get_app_info(app: AppHandle) -> Result<AppInfo, String> {
         target_os: std::env::consts::OS.to_string(),
         target_arch: std::env::consts::ARCH.to_string(),
     })
+}
+
+/// Get the host OS locale and IANA timezone for first-run localization and region defaults.
+#[tauri::command]
+pub fn system_get_environment() -> SystemEnvironmentInfo {
+    SystemEnvironmentInfo {
+        os_locale: sys_locale::get_locale(),
+        timezone: iana_time_zone::get_timezone().ok(),
+    }
 }
 
 /// Fetch the local release notes catalog and filter it to the installed app version.

@@ -157,6 +157,7 @@ pub(crate) async fn do_open_connection_window<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window("orbis-connection") {
+        let _ = existing.unminimize();
         existing.show().map_err(|e| e.to_string())?;
         existing.set_focus().map_err(|e| e.to_string())?;
         return Ok(());

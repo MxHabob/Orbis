@@ -17,8 +17,6 @@ import {
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
 import { FormField, toast } from "@orbis/ui";
-import { GlobeAlt } from "@orbis/icons";
-import { MULVERSE_URLS } from "@orbis/utils";
 import { l } from "#lib/core/i18n";
 import { IAM_DOMAINS } from "#lib/core/iam/permissions";
 import { authStore, effectiveContext } from "#lib/stores";
@@ -198,43 +196,32 @@ function handleOpenChange(nextOpen: boolean) {
           {m.mulverse_intro_description()}
         </p>
 
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 mt-1">
-          <a
-            href={MULVERSE_URLS.website}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition-colors"
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-3 mt-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onclick={markDismissed}
           >
-            <GlobeAlt size={14} />
-            <span>{m.mulverse_intro_visit_website()}</span>
-          </a>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onclick={markDismissed}
-            >
-              {m.mulverse_intro_later()}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={isSyncingDefaults}
-              onclick={handleSyncDefaults}
-            >
-              {isSyncingDefaults ? m.mulverse_intro_syncing_defaults() : m.mulverse_intro_sync_defaults()}
-            </Button>
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              onclick={() => (step = "create")}
-            >
-              {m.mulverse_intro_create_safe_admin()}
-            </Button>
-          </div>
+            {m.mulverse_intro_later()}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isSyncingDefaults}
+            onclick={handleSyncDefaults}
+          >
+            {isSyncingDefaults ? m.mulverse_intro_syncing_defaults() : m.mulverse_intro_sync_defaults()}
+          </Button>
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onclick={() => (step = "create")}
+          >
+            {m.mulverse_intro_create_safe_admin()}
+          </Button>
         </div>
       </div>
     {:else}

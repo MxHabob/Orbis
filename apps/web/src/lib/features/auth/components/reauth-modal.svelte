@@ -10,6 +10,7 @@ import {
 } from "@orbis/ui/dialog";
 import { Button } from "@orbis/ui/button";
 import { Input } from "@orbis/ui/input";
+import { OtpInput } from "@orbis/ui/otp-input";
 import { Label } from "@orbis/ui/label";
 import { Lock, Eye, EyeSlash } from "@orbis/icons";
 import { api, extractErrorMessage } from "#lib/api";
@@ -49,8 +50,8 @@ const reasonTitle = $derived.by(() => {
 
 const reasonDescription = $derived.by(() => m.auth_reauth_desc_preserved());
 
-async function handleSubmit(e: SubmitEvent) {
-  e.preventDefault();
+async function handleSubmit(e?: SubmitEvent) {
+  e?.preventDefault();
   if (!accountIdentifier) {
     errorMessage = m.auth_reauth_enter_identifier();
     return;
@@ -198,6 +199,7 @@ async function handleSignOut() {
               type="button"
               variant="outline"
               size="icon"
+              tabindex={-1}
               class="h-9 w-9 shrink-0"
               onclick={() => (showPassword = !showPassword)}
               aria-label={showPassword ? "Hide password" : "Show password"}
@@ -211,19 +213,24 @@ async function handleSignOut() {
           </div>
         </div>
       {:else}
-        <div class="flex flex-col gap-1.5">
-          <Label for="reauth-mfa" class="text-xs font-medium">
+        <div class="flex flex-col items-center gap-2.5 py-1">
+          <Label for="reauth-mfa" class="text-xs font-medium text-muted-foreground">
             {m.auth_reauth_mfa_label()}
           </Label>
-          <Input
-            id="reauth-mfa"
-            type="text"
+          <OtpInput
             bind:value={mfaCode}
-            placeholder="000000"
-            autofocus
-            required
+            autofocus={Boolean(mfaToken)}
+            invalid={Boolean(errorMessage)}
             disabled={isSubmitting}
-            class="h-10 text-center font-mono text-base tracking-[0.3em]"
+            onInput={() => {
+              errorMessage = null;
+            }}
+            onComplete={() => {
+              void handleSubmit();
+            }}
+            onSubmit={() => {
+              void handleSubmit();
+            }}
           />
         </div>
       {/if}
