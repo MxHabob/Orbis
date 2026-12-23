@@ -1656,6 +1656,11 @@ export interface ReleaseResource {
   size: number;
 }
 
+export interface SystemEnvironmentInfo {
+  os_locale: string | null;
+  timezone: string | null;
+}
+
 export interface AppInfo {
   name: string;
   version: string;
@@ -3306,6 +3311,7 @@ export interface OrbisApiClient {
   systemGetReadiness(): Promise<OrganizationReadiness>;
   systemGetEntitlement(): Promise<EntitlementResult>;
   systemGetAppInfo(): Promise<AppInfo>;
+  systemGetEnvironment(): Promise<SystemEnvironmentInfo>;
   systemGetChangelog(): Promise<ReleaseChangelogItem[]>;
   systemGetReleaseNotesState(): Promise<ReleaseNotesState>;
   systemAcknowledgeReleaseNotes(version: string): Promise<void>;

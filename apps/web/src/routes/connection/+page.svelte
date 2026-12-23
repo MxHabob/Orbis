@@ -1,25 +1,12 @@
 <script lang="ts">
 import * as m from "#lib/paraglide/messages";
 import { ConnectionSetup } from "#lib/features/auth";
-import { isDesktopApp } from "#lib/api";
+import { getDesktopWindowLabel, isDesktopApp } from "#lib/api/runtime";
 import TitleBar from "#lib/shell/title-bar.svelte";
 import { localeState } from "#lib/core/i18n";
-import { onMount } from "svelte";
 
-let showTitleBar = $state(isDesktopApp);
-
-onMount(async () => {
-  if (!isDesktopApp) return;
-  try {
-    const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    const win = getCurrentWindow();
-    if (win.label === "orbis-connection") {
-      showTitleBar = false;
-    }
-  } catch {
-    // Fallback to showing title bar on desktop main window
-  }
-});
+const showTitleBar =
+  isDesktopApp && getDesktopWindowLabel() !== "orbis-connection";
 </script>
 
 <svelte:head>

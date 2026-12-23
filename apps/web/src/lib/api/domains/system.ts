@@ -14,6 +14,7 @@ import type {
   OrganizationReadiness,
   EntitlementResult,
   AppInfo,
+  SystemEnvironmentInfo,
   ReleaseChangelogItem,
   ReleaseNotesState,
   UpdateCheckResult,
@@ -118,6 +119,29 @@ export function createSystemApi(transport: ApiTransport) {
         version: appPackage.version,
         build_profile: import.meta.env.DEV ? "development" : "production",
         target_os: "web",
+      };
+    },
+
+    async systemGetEnvironment(): Promise<SystemEnvironmentInfo> {
+      if (isDesktopApp) {
+        return transport.invokeDesktop<SystemEnvironmentInfo>(
+          "system_get_environment",
+        );
+      }
+      const timezone = (() => {
+        try {
+          return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+        } catch {
+          return null;
+        }
+      })();
+      const osLocale =
+        typeof navigator !== "undefined"
+          ? navigator.languages?.[0] || navigator.language || null
+          : null;
+      return {
+        os_locale: osLocale,
+        timezone,
       };
     },
 

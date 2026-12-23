@@ -34,9 +34,25 @@ export const BUILTIN_PACK_MANIFESTS: LanguagePackManifest[] = [
 ];
 
 function resolveBaseLocale(code: string): "ar" | "en" | null {
-  if (code === "ar" || code.startsWith("ar-")) return "ar";
-  if (code === "en" || code.startsWith("en-")) return "en";
+  const normalized = code.trim().toLowerCase().replace("_", "-");
+  if (normalized === "ar" || normalized.startsWith("ar-")) return "ar";
+  if (normalized === "en" || normalized.startsWith("en-")) return "en";
   return null;
+}
+
+function detectInitialBrowserLocale(): "ar" | "en" {
+  if (typeof navigator !== "undefined") {
+    const candidates = navigator.languages?.length
+      ? navigator.languages
+      : navigator.language
+        ? [navigator.language]
+        : [];
+    for (const lang of candidates) {
+      const resolved = resolveBaseLocale(lang);
+      if (resolved) return resolved;
+    }
+  }
+  return "ar";
 }
 
 function isTauriRuntime(): boolean {
@@ -176,7 +192,7 @@ class LanguagePackStore {
       ? localStorage.getItem(ACTIVE_CODE_KEY)
       : null) ??
       this.initialCached?.manifest.code ??
-      "ar",
+      detectInitialBrowserLocale(),
   );
   /** O(1) flat dictionary of the active local pack. */
   activeFlatDict = $state<FlatDictionary>(
@@ -209,6 +225,27 @@ class LanguagePackStore {
   async init(): Promise<void> {
     if (this.isInitialized || typeof window === "undefined") return;
     try {
+      const hasExplicitUserLocale =
+        typeof localStorage !== "undefined" &&
+        localStorage.getItem(ACTIVE_CODE_KEY) !== null;
+
+      if (!hasExplicitUserLocale && isTauriRuntime()) {
+        try {
+          const { invoke } = await import("@tauri-apps/api/core");
+          const env = await invoke<{ os_locale?: string | null }>(
+            "system_get_environment",
+          );
+          const osLocale = env?.os_locale
+            ? resolveBaseLocale(env.os_locale)
+            : null;
+          if (osLocale && osLocale !== this.activeCode) {
+            this.activeCode = osLocale;
+          }
+        } catch {
+          // Ignore if command is unavailable during early startup
+        }
+      }
+
       const packs = isTauriRuntime()
         ? await tauriLoadAllPacks()
         : await idbLoadAllPacks();

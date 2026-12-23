@@ -18,6 +18,7 @@ import { authStore, licenseStore } from "#lib/stores";
 import { Button, LoadingIndicator, toast } from "@orbis/ui";
 import { extractErrorMessage } from "#lib/api";
 import { localizeHref, getLocale } from "#lib/paraglide/runtime";
+import { localeState } from "#lib/core/i18n";
 import {
   type OnboardingStep,
   type OnboardingFormModel,
@@ -34,7 +35,11 @@ import StepReview from "./components/step-review.svelte";
 import MfaEnrollModal from "#lib/features/auth/components/mfa-enroll-modal.svelte";
 import OnboardingHeader from "./components/onboarding-header.svelte";
 import SetupWorkspace from "#lib/shared/components/setup-workspace.svelte";
-import { applySetupRegion, detectSetupRegion } from "./setup-regions";
+import {
+  applySetupRegion,
+  detectSetupRegion,
+  type RegionDerivedField,
+} from "./setup-regions";
 import { buildBootstrapRequest } from "./bootstrap-request";
 import {
   type BootstrapValidationCode,
@@ -68,6 +73,13 @@ let bootstrapResult = $state<BootstrapResult | null>(null);
 let isCheckingBootstrap = $state(true);
 let bootstrapStatusError = $state<string | null>(null);
 let isMfaEnrollmentOpen = $state(false);
+let dirtyRegionFields = $state<Set<RegionDerivedField>>(new Set());
+
+function markRegionFieldDirty(field: RegionDerivedField) {
+  if (!dirtyRegionFields.has(field)) {
+    dirtyRegionFields = new Set([...dirtyRegionFields, field]);
+  }
+}
 
 const steps: Array<{ id: OnboardingStep }> = [
   { id: "intro" },
@@ -167,9 +179,12 @@ async function initializeBootstrap() {
       }
       return;
     }
+    const env = await api.systemGetEnvironment().catch(() => null);
     applySetupRegion(
       form.values,
-      detectSetupRegion() ?? form.values.countryCode,
+      detectSetupRegion(env, form.values.locale) ?? form.values.countryCode,
+      form.values.locale,
+      dirtyRegionFields,
     );
     restoreBootstrapDraft();
     if (status.status === "in_progress") {
@@ -419,54 +434,80 @@ function deferMfaEnrollment() {
     <LoadingIndicator size="lg" label={m.onboarding_state_loading()} />
   </div>
 {:else}
-  <SetupWorkspace
-    viewportId="onboarding-viewport"
-  >
-    {#snippet header()}
-      {#if !isComplete && !isSubmitting}
-        <OnboardingHeader {currentStep} {steps} />
-      {/if}
-    {/snippet}
+  {#key localeState.revision}
+    <SetupWorkspace
+      viewportId="onboarding-viewport"
+    >
+      {#snippet header()}
+        {#if !isComplete && !isSubmitting}
+          <OnboardingHeader {currentStep} {steps} />
+        {/if}
+      {/snippet}
 
-  {#if currentStep === "intro"}
-    <StepReleaseIntro />
-  {:else if currentStep === "blueprint"}
-    <StepBlueprint bind:selectedType={form.values.institutionType} />
-  {:else if currentStep === "organization"}
-    <StepOrganization bind:form={form.values} {errors} />
-  {:else if currentStep === "region"}
-    <StepRegion bind:form={form.values} {errors} />
-  {:else if currentStep === "admin"}
-    <StepAdmin bind:form={form.values} {errors} />
-  {:else if currentStep === "mfa"}
-    <StepMfa bind:form={form.values} />
-  {:else if currentStep === "review"}
-    <StepReview
-      form={form.values}
-      {isSubmitting}
-      {isComplete}
-      authenticationRequired={Boolean(postBootstrapError && !authStore.isAuthenticated)}
-      warnings={bootstrapResult?.warnings ?? []}
-      result={bootstrapResult}
-      onLaunch={handleLaunchBootstrap}
-      onEnterWorkspace={enterWorkspace}
-    />
-  {/if}
+      <form
+        class="contents"
+        onsubmit={(e) => {
+          e.preventDefault();
+          if (isSubmitting || isComplete) return;
+          if (isLastStep) {
+            void handleLaunchBootstrap();
+          } else {
+            nextStep();
+          }
+        }}
+      >
+        <button
+          type="submit"
+          class="sr-only"
+          tabindex={-1}
+          aria-hidden="true"
+        ></button>
+        {#if currentStep === "intro"}
+          <StepReleaseIntro />
+        {:else if currentStep === "blueprint"}
+          <StepBlueprint bind:selectedType={form.values.institutionType} />
+        {:else if currentStep === "organization"}
+          <StepOrganization bind:form={form.values} {errors} />
+        {:else if currentStep === "region"}
+          <StepRegion
+            bind:form={form.values}
+            {errors}
+            dirtyFields={dirtyRegionFields}
+            onFieldDirty={markRegionFieldDirty}
+          />
+        {:else if currentStep === "admin"}
+          <StepAdmin bind:form={form.values} {errors} />
+        {:else if currentStep === "mfa"}
+          <StepMfa bind:form={form.values} />
+        {:else if currentStep === "review"}
+          <StepReview
+            form={form.values}
+            {isSubmitting}
+            {isComplete}
+            authenticationRequired={Boolean(postBootstrapError && !authStore.isAuthenticated)}
+            warnings={bootstrapResult?.warnings ?? []}
+            result={bootstrapResult}
+            onLaunch={handleLaunchBootstrap}
+            onEnterWorkspace={enterWorkspace}
+          />
+        {/if}
+      </form>
 
-    {#snippet footer()}
-      {#if !isComplete && !isSubmitting}
-        <OnboardingFooter
-          {canGoBack}
-          canGoNext={!isLastStep}
-          {isSkippable}
-          {isSubmitting}
-          onPrev={prevStep}
-          onNext={nextStep}
-          onSkip={skipStep}
-        />
-      {/if}
-    {/snippet}
-  </SetupWorkspace>
+      {#snippet footer()}
+        {#if !isComplete && !isSubmitting}
+          <OnboardingFooter
+            {canGoBack}
+            canGoNext={!isLastStep}
+            {isSkippable}
+            {isSubmitting}
+            onPrev={prevStep}
+            onNext={nextStep}
+            onSkip={skipStep}
+          />
+        {/if}
+      {/snippet}
+    </SetupWorkspace>
+  {/key}
 
   <MfaEnrollModal
     bind:open={isMfaEnrollmentOpen}

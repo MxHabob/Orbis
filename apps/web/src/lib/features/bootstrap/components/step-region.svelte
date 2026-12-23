@@ -7,9 +7,10 @@ import {
   setupRegions,
   regionName,
   applySetupRegion,
+  type RegionDerivedField,
 } from "../setup-regions";
 import { getLocale } from "#lib/paraglide/runtime";
-import { languagePackStore } from "#lib/core/i18n";
+import { changeAppLocale, localeState, type AppLocale } from "#lib/core/i18n";
 import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Switch } from "@orbis/ui/switch";
@@ -30,9 +31,13 @@ import TimezoneSettings from "#lib/shared/components/timezone-settings.svelte";
 let {
   form = $bindable<OnboardingFormModel>(),
   errors = {},
+  dirtyFields = new Set<RegionDerivedField>(),
+  onFieldDirty,
 }: {
   form: OnboardingFormModel;
   errors?: Record<string, string>;
+  dirtyFields?: ReadonlySet<RegionDerivedField>;
+  onFieldDirty?: (field: RegionDerivedField) => void;
 } = $props();
 
 const dateFormats = [
@@ -87,14 +92,12 @@ const timeFormats = [
 const country = $derived(
   setupRegions.find((region) => region.code === form.countryCode),
 );
-const language = $derived(getLocale());
+const language = $derived.by(() => {
+  void localeState.revision;
+  return getLocale();
+});
 const selectedLocaleCode = $derived(
   form.locale.split("-")[0]?.toLowerCase() || "ar",
-);
-const selectedLocaleManifest = $derived(
-  languagePackStore.availableManifests.find(
-    (pack) => pack.code === selectedLocaleCode,
-  ) ?? languagePackStore.availableManifests[0],
 );
 </script>
 
@@ -132,7 +135,10 @@ const selectedLocaleManifest = $derived(
             getItemSearchText={(region) =>
               `${region.code} ${region.name} ${region.name_ar} ${region.currency}`
             }
-            onchange={(value) => value && applySetupRegion(form, value)}
+            onchange={(value) =>
+              value &&
+              applySetupRegion(form, value, language, dirtyFields)
+            }
           />
         </div>
 
@@ -156,6 +162,7 @@ const selectedLocaleManifest = $derived(
             id="org-ministry-name"
             type="text"
             bind:value={form.ministryName}
+            oninput={() => onFieldDirty?.("ministryName")}
             class="h-9 text-xs"
           />
         </div>
@@ -180,12 +187,13 @@ const selectedLocaleManifest = $derived(
           <LanguageSelect
             value={selectedLocaleCode}
             size="sm"
-            onchange={(value) => {
+            onchange={async (value) => {
               form.locale =
                 value === "en" ? "en-US" : value === "ar" ? "ar-SA" : value;
               const lang = value.split("-")[0] || value;
               form.formatLocale = `${lang}-${form.countryCode}`;
-              void languagePackStore.activatePack(value);
+              applySetupRegion(form, form.countryCode, value, dirtyFields);
+              await changeAppLocale(value as AppLocale);
             }}
           />
           {#if errors.locale}
@@ -200,6 +208,7 @@ const selectedLocaleManifest = $derived(
           currencyOptions={setupCurrencies}
           compact
           title={m.ui_onboarding_organization_base_currency()}
+          onchange={() => onFieldDirty?.("baseCurrencyCode")}
         />
 
         <div class="space-y-1.5 sm:col-span-2">
@@ -208,6 +217,7 @@ const selectedLocaleManifest = $derived(
             compact={true}
             title={m.ui_onboarding_organization_timezone()}
             required
+            onchange={() => onFieldDirty?.("timezone")}
           />
           {#if errors.timezone}
             <p class="text-xs text-destructive" role="alert">{errors.timezone}</p>
@@ -228,6 +238,7 @@ const selectedLocaleManifest = $derived(
             getItemLabel={(df) => df.label}
             getItemSubtitle={(df) => df.example}
             getItemBadge={(df) => df.value}
+            onchange={() => onFieldDirty?.("dateFormat")}
             class="w-full"
           />
         </div>
@@ -257,7 +268,11 @@ const selectedLocaleManifest = $derived(
         <span class="text-xs font-medium text-foreground">
           {m.settings_general_hijri()}
         </span>
-        <Switch id="hijri-toggle" bind:checked={form.isHijriEnabled} />
+        <Switch
+          id="hijri-toggle"
+          bind:checked={form.isHijriEnabled}
+          onCheckedChange={() => onFieldDirty?.("isHijriEnabled")}
+        />
       </label>
 
       <!-- 2. Contact & Licensing -->

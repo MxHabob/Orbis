@@ -59,6 +59,7 @@ const defaultCountryCode = $derived(
 
 let selectedAlpha2 = $state<string>("");
 let localInput = $state<string>("");
+let userSelectedCountry = $state(false);
 
 const activeCountry = $derived(
   countries.find((c) => c.alpha2 === (selectedAlpha2 || defaultCountryCode)) ??
@@ -70,13 +71,13 @@ const maxFormattedLength = $derived(
     Math.max(0, activeCountry.groups.length - 1),
 );
 
-// Sync external value changes into selected country + formatted local input
+// Sync external value or preferredCountry changes into selected country + formatted local input
 $effect(() => {
-  const parsed = parsePhoneValue(
-    value,
-    countries,
-    selectedAlpha2 || defaultCountryCode,
-  );
+  const preferred = defaultCountryCode;
+  if (!value?.trim() && !userSelectedCountry) {
+    selectedAlpha2 = preferred;
+  }
+  const parsed = parsePhoneValue(value, countries, selectedAlpha2 || preferred);
   if (
     value &&
     (value.trim().startsWith("+") || value.trim().startsWith("00"))
@@ -122,6 +123,7 @@ function handleCountryChange(alpha2: string | null) {
   if (!alpha2) return;
   const nextCountry = countries.find((c) => c.alpha2 === alpha2);
   if (!nextCountry) return;
+  userSelectedCountry = true;
   selectedAlpha2 = nextCountry.alpha2;
   emitFormatted(nextCountry, localInput);
 }

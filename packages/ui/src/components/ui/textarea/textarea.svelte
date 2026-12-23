@@ -10,7 +10,7 @@ import type { HTMLTextareaAttributes } from "svelte/elements";
 let {
   ref = $bindable(null),
   value = $bindable(),
-  dir = "auto",
+  dir,
   class: className,
   onkeydown,
   "data-slot": dataSlot = "textarea",

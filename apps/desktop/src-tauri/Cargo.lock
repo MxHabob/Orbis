@@ -4152,7 +4152,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "orbis-app"
-version = "1.2.47"
+version = "1.2.48"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -4172,13 +4172,14 @@ dependencies = [
 
 [[package]]
 name = "orbis-desktop"
-version = "1.2.47"
+version = "1.2.48"
 dependencies = [
  "axum",
  "base64 0.22.1",
  "chrono",
  "docforge-engine",
  "http-body-util",
+ "iana-time-zone",
  "image 0.24.9",
  "keyring",
  "minisign-verify 0.2.5",
@@ -4193,6 +4194,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sys-locale",
  "tauri",
  "tauri-build",
  "tauri-plugin-deep-link",
@@ -4276,7 +4278,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-server"
-version = "1.2.47"
+version = "1.2.48"
 dependencies = [
  "aes-gcm",
  "axum",

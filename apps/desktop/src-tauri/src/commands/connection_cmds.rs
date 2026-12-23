@@ -9,7 +9,7 @@ use crate::connection::{
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 /// Managed state for connection config — available before database init.
 pub struct ConnectionState {
@@ -158,6 +158,7 @@ pub async fn connection_check_remote_health(
 #[tauri::command]
 pub async fn connection_connect(
     app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     conn_state: State<'_, ConnectionState>,
 ) -> Result<serde_json::Value, String> {
     let _lock = crate::features::database_manager::OPERATION_LOCK
@@ -197,6 +198,9 @@ pub async fn connection_connect(
                         })?;
                 backend_state.replace(Some(app_state)).await?;
             }
+            if window.label() != "main" {
+                let _ = app.emit_to("main", "connection-updated", ());
+            }
             Ok(serde_json::json!({
                 "connected": true,
                 "mode": "local",
@@ -221,6 +225,9 @@ pub async fn connection_connect(
 
             // Shut down any previously active local backend cleanly when switching to API mode
             backend_state.replace(None).await?;
+            if window.label() != "main" {
+                let _ = app.emit_to("main", "connection-updated", ());
+            }
 
             Ok(serde_json::json!({
                 "connected": true,

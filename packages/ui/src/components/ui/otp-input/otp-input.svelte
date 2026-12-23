@@ -152,36 +152,54 @@ function handleKeydown(index: number, event: KeyboardEvent) {
 
 const slotClass = $derived(
   cn(
-    "input-sunken size-11 rounded-md border border-border bg-input/30 text-center font-mono text-lg font-bold text-foreground outline-none transition-all focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
+    "input-sunken w-11 h-12 sm:w-12 sm:h-13 rounded-xl border border-border/80 bg-muted/30 dark:bg-muted/20 text-center font-mono text-lg font-semibold text-foreground outline-none transition-all focus-visible:border-primary focus-visible:bg-background focus-visible:ring-2 focus-visible:ring-ring/35 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50",
     invalid &&
       "border-destructive focus-visible:border-destructive focus-visible:ring-destructive/40",
   ),
 );
+
+const groups = $derived.by(() => {
+  const size = Math.max(1, groupLength);
+  const result: Array<Array<{ digit: string; index: number }>> = [];
+  for (let i = 0; i < digits.length; i += size) {
+    result.push(
+      digits.slice(i, i + size).map((digit, offset) => ({
+        digit,
+        index: i + offset,
+      })),
+    );
+  }
+  return result;
+});
 </script>
 
 <div
   data-slot="otp-input"
   dir="ltr"
-  class={cn("inline-flex items-center justify-center gap-2", className)}
+  class={cn("inline-flex items-center justify-center gap-4", className)}
 >
-  {#each digits as digit, index (index)}
-    <input
-      bind:this={inputRefs[index]}
-      data-slot="otp-input-slot"
-      type="text"
-      inputmode="numeric"
-      pattern="[0-9]*"
-      autocomplete={index === 0 ? (autocomplete as AutoFill) : "off"}
-      maxlength={totalLength}
-      aria-label={`${ariaLabelPrefix} ${index + 1}`}
-      aria-invalid={invalid || undefined}
-      {disabled}
-      value={digit}
-      onfocus={(e) => e.currentTarget.select()}
-      oninput={(e) => handleInput(index, e.currentTarget.value)}
-      onpaste={(e) => handlePaste(index, e)}
-      onkeydown={(e) => handleKeydown(index, e)}
-      class={slotClass}
-    />
+  {#each groups as group, groupIdx (groupIdx)}
+    <div class="inline-flex items-center gap-2">
+      {#each group as { digit, index } (index)}
+        <input
+          bind:this={inputRefs[index]}
+          data-slot="otp-input-slot"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          autocomplete={index === 0 ? (autocomplete as AutoFill) : "off"}
+          maxlength={totalLength}
+          aria-label={`${ariaLabelPrefix} ${index + 1}`}
+          aria-invalid={invalid || undefined}
+          {disabled}
+          value={digit}
+          onfocus={(e) => e.currentTarget.select()}
+          oninput={(e) => handleInput(index, e.currentTarget.value)}
+          onpaste={(e) => handlePaste(index, e)}
+          onkeydown={(e) => handleKeydown(index, e)}
+          class={slotClass}
+        />
+      {/each}
+    </div>
   {/each}
 </div>

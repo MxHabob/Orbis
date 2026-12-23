@@ -23,7 +23,7 @@ let {
   ref = $bindable(null),
   value = $bindable(),
   type,
-  dir = "auto",
+  dir,
   files = $bindable(),
   class: className,
   onkeydown,

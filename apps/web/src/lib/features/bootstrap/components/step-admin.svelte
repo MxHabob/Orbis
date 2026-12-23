@@ -12,6 +12,7 @@ import UserAvatar from "#lib/shared/components/user-avatar.svelte";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Card, CardContent } from "@orbis/ui/card";
 import { Eye, EyeSlash } from "@orbis/icons";
+import PhoneInput from "#lib/shared/components/phone-input.svelte";
 import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 
 let {
@@ -167,13 +168,10 @@ const strengthLabel = $derived.by(() => {
           <Label for="admin-phone" class="text-xs font-medium text-foreground">
             {m.setup_bootstrap_admin_phone_optional()}
           </Label>
-          <Input
+          <PhoneInput
             id="admin-phone"
-            type="tel"
-            placeholder="+967 770 000 000"
-            autocomplete="tel"
             bind:value={form.adminPhone}
-            class="h-9 text-xs font-mono"
+            preferredCountry={form.countryCode}
           />
         </div>
       </div>
@@ -200,6 +198,7 @@ const strengthLabel = $derived.by(() => {
               type="button"
               variant="outline"
               size="icon"
+              tabindex={-1}
               class="h-9 w-9 shrink-0 cursor-pointer rounded-md border-input text-muted-foreground hover:text-foreground"
               onclick={() => (showPassword = !showPassword)}
               aria-label={showPassword ? m.auth_login_hide_password() : m.auth_login_show_password()}
@@ -261,6 +260,7 @@ const strengthLabel = $derived.by(() => {
               type="button"
               variant="outline"
               size="icon"
+              tabindex={-1}
               class="h-9 w-9 shrink-0 cursor-pointer rounded-md border-input text-muted-foreground hover:text-foreground"
               onclick={() => (showConfirmPassword = !showConfirmPassword)}
               aria-label={showConfirmPassword ? m.auth_login_hide_password() : m.auth_login_show_password()}

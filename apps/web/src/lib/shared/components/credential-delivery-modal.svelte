@@ -151,6 +151,7 @@ function handleClose() {
               <div class="flex items-center gap-2">
                 <button
                   type="button"
+                  tabindex={-1}
                   class="flex items-center text-muted-foreground hover:text-foreground cursor-pointer p-0.5"
                   onclick={() => (showPassword = !showPassword)}
                   aria-label={showPassword ? m.shared_ui_hide_password() : m.shared_ui_show_password()}
