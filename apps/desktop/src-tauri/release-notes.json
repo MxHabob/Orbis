@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.48",
+      "releaseDate": "2026-12-23",
+      "title": "Orbis v1.2.48",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "fix connection window, locale/RTL setup, MFA OTP UX, and freezePrototype (desktop,web,icons)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.47",
       "releaseDate": "2026-12-20",
       "title": "Orbis v1.2.47",
