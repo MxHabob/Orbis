@@ -2,10 +2,28 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.50",
+      "releaseDate": "2026-12-24",
+      "title": "Orbis v1.2.50",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "improvement",
+          "title": "Performance",
+          "items": [
+            {
+              "title": "Performance",
+              "description": "parallelize auth, readiness, and currency queries; fix(api,web): mulverse route params, bootstrap progress, and client error hook (api)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.49",
       "releaseDate": "2026-12-24",
       "title": "Orbis v1.2.49",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Fixes Desktop remote API initialization on route reloads and adds direct environment-variable support (`DATABASE_URL`, `JWT_SECRET`, `MFA_ENCRYPTION_KEY`) for cloud deployments.",
       "sections": [
         {
           "type": "fix",
@@ -13,7 +31,11 @@
           "items": [
             {
               "title": "Fixed",
-              "description": "preserve remote API client mode on reload and support env-based DB/secrets config (desktop,web,api)"
+              "description": "Prevented `resolveStartupPhase()` and `(app)` routes from falling back to local IPC when Desktop is connected to a remote API server, and allowed `system_get_environment` before local backend initialization."
+            },
+            {
+              "title": "Fixed",
+              "description": "Added `DATABASE_URL` environment variable support in `orbis-infra` `resolve_database_url()` and allowed `resolve_server_secrets()` to resolve `JWT_SECRET` and `MFA_ENCRYPTION_KEY` directly from environment variables without requiring `/etc/orbis/server.json`."
             }
           ]
         }
