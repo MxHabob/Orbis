@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.2.48",
-      "releaseDate": "2026-12-23",
-      "title": "Orbis v1.2.48",
+      "version": "1.2.49",
+      "releaseDate": "2026-12-24",
+      "title": "Orbis v1.2.49",
       "subtitle": "Discover what's new in this release.",
       "sections": [
         {
@@ -13,7 +13,45 @@
           "items": [
             {
               "title": "Fixed",
-              "description": "fix connection window, locale/RTL setup, MFA OTP UX, and freezePrototype (desktop,web,icons)"
+              "description": "preserve remote API client mode on reload and support env-based DB/secrets config (desktop,web,api)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.48",
+      "releaseDate": "2026-12-23",
+      "title": "Orbis v1.2.48",
+      "subtitle": "Desktop stability, onboarding localization & RTL improvements, streamlined 2FA setup/verification UX, and updated Mulverse brand mark.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Disabled `freezePrototype` in Tauri security config to prevent `TypeError: Attempted to assign to readonly property` when loading CommonJS modules such as `qrcode` in WebKitGTK."
+            },
+            {
+              "title": "Fixed",
+              "description": "Fixed `orbis-connection` window capability permissions, runtime detection, and navigation handling across desktop and web."
+            },
+            {
+              "title": "Fixed",
+              "description": "Added OS locale/timezone detection, reactive language switching, and clean `:placeholder-shown` RTL alignment during onboarding."
+            },
+            {
+              "title": "Fixed",
+              "description": "Standardized password visibility toggles (`PasswordInput`), `tabindex={-1}` on inline accessories, and `<form>` Enter submission across setup steps."
+            },
+            {
+              "title": "Fixed",
+              "description": "Streamlined the 2FA enrollment and challenge dialogs (`OtpInput`, `CopyableInput`, consistent system dialog radii) and fixed `SignOut` icon stroke weight."
+            },
+            {
+              "title": "Fixed",
+              "description": "Updated the Mulverse brand mark in `@orbis/icons` and refined intro dialog copy."
             }
           ]
         }

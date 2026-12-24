@@ -68,7 +68,8 @@ export type {
   EnrollmentDto as Enrollment,
 } from "./types";
 
-import type { OrbisApiClient } from "./types";
+import type { ConnectionConfig, OrbisApiClient } from "./types";
+import { invokeDesktopCommand } from "./desktop-command-performance";
 import { UnifiedClient } from "./unified-client";
 import { queryClient } from "./query-client";
 import { realtimeSync } from "./realtime-sync";
@@ -77,6 +78,37 @@ import { isDesktopApp } from "./runtime";
 let _instance: OrbisApiClient | null = null;
 let _configuredMode: "local" | "api" | null = null;
 let _configuredBaseUrl: string | null = null;
+let _desktopInitPromise: Promise<void> | null = null;
+
+export function isApiClientConfigured(): boolean {
+  return _configuredMode !== null;
+}
+
+/**
+ * Ensures the Desktop API client matches the persisted connection config
+ * before any route (such as /bootstrap or /login after a reload) defaults to IPC.
+ */
+export async function ensureDesktopApiClientConfigured(): Promise<void> {
+  if (!isDesktopApp || _configuredMode !== null) return;
+  if (!_desktopInitPromise) {
+    _desktopInitPromise = (async () => {
+      try {
+        const config = await invokeDesktopCommand<ConnectionConfig>(
+          "connection_get_config",
+        );
+        if (_configuredMode !== null) return;
+        if (config.mode === "api" && config.api?.server_url?.trim()) {
+          configureApiClient("api", config.api.server_url.trim());
+        }
+      } catch {
+        // Ignore and allow startup/connection setup to handle fallback
+      } finally {
+        _desktopInitPromise = null;
+      }
+    })();
+  }
+  await _desktopInitPromise;
+}
 
 /**
  * Returns a singleton OrbisApiClient instance.

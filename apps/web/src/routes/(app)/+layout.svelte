@@ -1,6 +1,10 @@
 <script lang="ts">
 import TitleBar from "#lib/shell/title-bar.svelte";
-import { isDesktopApp } from "#lib/api";
+import {
+  ensureDesktopApiClientConfigured,
+  isApiClientConfigured,
+  isDesktopApp,
+} from "#lib/api";
 import { getDesktopWindowLabel } from "#lib/api/runtime";
 import { localizeHref } from "#lib/paraglide/runtime";
 import { uiStore } from "#lib/stores";
@@ -9,9 +13,18 @@ import { localeState } from "#lib/core/i18n";
 import { onMount } from "svelte";
 
 let { children } = $props();
+let clientReady = $state(!isDesktopApp || isApiClientConfigured());
 
 onMount(() => {
-  if (!isDesktopApp || getDesktopWindowLabel() !== "main") return;
+  if (!isDesktopApp) return;
+
+  if (!clientReady) {
+    void ensureDesktopApiClientConfigured().finally(() => {
+      clientReady = true;
+    });
+  }
+
+  if (getDesktopWindowLabel() !== "main") return;
 
   let unlisten: (() => void) | undefined;
   let active = true;
@@ -47,7 +60,9 @@ onMount(() => {
 		{/key}
 	{/if}
 	<div class="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-		{@render children()}
+		{#if clientReady}
+			{@render children()}
+		{/if}
 	</div>
 </div>
 

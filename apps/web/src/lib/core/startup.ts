@@ -11,7 +11,13 @@
  */
 
 import { api, configureApiClient, isDesktopApp } from "#lib/api";
-import type { StartupPhase, ConnectionConfig } from "#lib/api/types";
+import { invokeDesktopCommand } from "#lib/api/desktop-command-performance";
+import type {
+  StartupPhase,
+  ConnectionConfig,
+  ConnectionValidation,
+  ConnectResult,
+} from "#lib/api/types";
 
 export interface StartupState {
   phase: StartupPhase;
@@ -27,10 +33,13 @@ export interface StartupState {
  */
 export async function resolveStartupPhase(): Promise<StartupState> {
   try {
-    // Step 1: Load connection config
-    const connection = isDesktopApp ? configureApiClient("local") : api;
-    const config = await connection.connectionGetConfig();
-    const validation = await connection.connectionValidate();
+    // Step 1: Load & validate connection config without mutating the active API transport
+    const config = isDesktopApp
+      ? await invokeDesktopCommand<ConnectionConfig>("connection_get_config")
+      : await api.connectionGetConfig();
+    const validation = isDesktopApp
+      ? await invokeDesktopCommand<ConnectionValidation>("connection_validate")
+      : await api.connectionValidate();
 
     if (!validation.is_valid) {
       return {
@@ -42,9 +51,13 @@ export async function resolveStartupPhase(): Promise<StartupState> {
     }
 
     try {
-      const connected = await connection.connectionConnect();
-      if (connected.mode === "api") {
+      const connected = isDesktopApp
+        ? await invokeDesktopCommand<ConnectResult>("connection_connect")
+        : await api.connectionConnect();
+      if (connected.mode === "api" && connected.server_url) {
         configureApiClient("api", connected.server_url);
+      } else if (isDesktopApp) {
+        configureApiClient("local");
       }
     } catch (e) {
       return {

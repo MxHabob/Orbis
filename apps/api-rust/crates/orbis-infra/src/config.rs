@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 const SERVER_CONFIG_FILE: &str = "server.json";
 const SERVER_CONFIG_ENV: &str = "ORBIS_SERVER_CONFIG_FILE";
 const EMPTY_SERVER_CONFIG: &str = "{\n  \"database_url\": \"\"\n}\n";
+const DATABASE_URL_ENV: &str = "DATABASE_URL";
 const JWT_SECRET_ENV: &str = "JWT_SECRET";
 const MFA_ENCRYPTION_KEY_ENV: &str = "MFA_ENCRYPTION_KEY";
 
@@ -19,17 +20,28 @@ pub struct ServerSecrets {
     pub mfa_encryption_key: String,
 }
 
-/// Resolve the API database URL from the protected server-side configuration file.
+/// Resolve the API database URL from `DATABASE_URL` env override or the protected server config file.
 pub fn resolve_database_url() -> Result<String, String> {
+    if let Some(url) = non_empty(std::env::var(DATABASE_URL_ENV).ok()) {
+        return Ok(url);
+    }
     let path = server_config_path()?;
     resolve_database_url_from_config(&path)
 }
 
 /// Resolve explicit environment overrides or create durable per-installation keys.
 pub fn resolve_server_secrets() -> Result<ServerSecrets, String> {
+    let jwt_override = non_empty(std::env::var(JWT_SECRET_ENV).ok());
+    let mfa_override = non_empty(std::env::var(MFA_ENCRYPTION_KEY_ENV).ok());
+    if let (Some(jwt_secret), Some(mfa_encryption_key)) =
+        (jwt_override.as_ref(), mfa_override.as_ref())
+    {
+        return Ok(ServerSecrets {
+            jwt_secret: jwt_secret.clone(),
+            mfa_encryption_key: mfa_encryption_key.clone(),
+        });
+    }
     let path = server_config_path()?;
-    let jwt_override = std::env::var(JWT_SECRET_ENV).ok();
-    let mfa_override = std::env::var(MFA_ENCRYPTION_KEY_ENV).ok();
     resolve_server_secrets_from_config(&path, jwt_override, mfa_override)
 }
 
