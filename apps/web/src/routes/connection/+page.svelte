@@ -1,6 +1,6 @@
 <script lang="ts">
 import * as m from "#lib/paraglide/messages";
-import { ConnectionSetup } from "#lib/features/auth";
+import ConnectionSetup from "#lib/features/auth/connection-setup.svelte";
 import { getDesktopWindowLabel, isDesktopApp } from "#lib/api/runtime";
 import TitleBar from "#lib/shell/title-bar.svelte";
 import { localeState } from "#lib/core/i18n";

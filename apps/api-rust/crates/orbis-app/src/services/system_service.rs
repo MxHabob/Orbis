@@ -116,15 +116,18 @@ impl SystemService {
             });
         }
 
-        let org_id = self.system_repo.get_first_org_id().await?;
-        let org_name = self.system_repo.get_org_name().await?;
-        let has_admin = self.system_repo.has_admin().await?;
+        let (org_id, org_name, has_admin) = tokio::try_join!(
+            self.system_repo.get_first_org_id(),
+            self.system_repo.get_org_name(),
+            self.system_repo.has_admin(),
+        )?;
 
         let (has_academic_calendar, has_classes, has_subjects) = if let Some(oid) = org_id {
-            let year = self.system_repo.has_academic_calendar(oid).await?;
-            let cls = self.system_repo.has_classes(oid).await?;
-            let subj = self.system_repo.has_subjects(oid).await?;
-            (year, cls, subj)
+            tokio::try_join!(
+                self.system_repo.has_academic_calendar(oid),
+                self.system_repo.has_classes(oid),
+                self.system_repo.has_subjects(oid),
+            )?
         } else {
             (false, false, false)
         };

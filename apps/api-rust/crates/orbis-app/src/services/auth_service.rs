@@ -1084,9 +1084,12 @@ impl AuthService {
         })?;
 
         let token_hash = hash_token(token);
-        let session = self
-            .resolve_session_by_access_token(claims.sid, &token_hash)
-            .await?
+        let (session_res, security, user_res) = tokio::join!(
+            self.resolve_session_by_access_token(claims.sid, &token_hash),
+            self.resolve_security_settings(org_id),
+            self.user_repo.find_by_id(user_id),
+        );
+        let session = session_res?
             .filter(|s| s.user_id == user_id && s.token == token_hash)
             .ok_or_else(|| {
                 auth_error(
@@ -1119,7 +1122,6 @@ impl AuthService {
             ));
         }
 
-        let security = self.resolve_security_settings(org_id).await;
         let policy = security.policy_for(session.platform);
         let last_active = session.last_active_at.unwrap_or(session.created_at);
         if policy.idle_timeout_minutes > 0 {
@@ -1148,10 +1150,7 @@ impl AuthService {
             ));
         }
 
-        let user = self
-            .user_repo
-            .find_by_id(user_id)
-            .await?
+        let user = user_res?
             .filter(|user| {
                 user.org_id == org_id
                     && !user.is_deleted
@@ -1185,7 +1184,11 @@ impl AuthService {
                         }
                         throttle.insert(session.id, now);
                     }
-                    let _ = self.session_repo.touch_last_active(session.id, now).await;
+                    let session_repo = Arc::clone(&self.session_repo);
+                    let session_id = session.id;
+                    tokio::spawn(async move {
+                        let _ = session_repo.touch_last_active(session_id, now).await;
+                    });
                 }
             }
         }

@@ -105,11 +105,11 @@ pub fn routes() -> Router<AppState> {
             get(list_deployments).post(create_deployment),
         )
         .route(
-            "/api/v1/orbis-mobile/deployments/{id}",
+            "/api/v1/orbis-mobile/deployments/:id",
             put(update_deployment),
         )
         .route(
-            "/api/v1/orbis-mobile/deployments/{id}/endpoints",
+            "/api/v1/orbis-mobile/deployments/:id/endpoints",
             get(list_endpoints).post(create_endpoint),
         )
         .route("/api/v1/orbis-mobile/endpoints/:id", put(update_endpoint))

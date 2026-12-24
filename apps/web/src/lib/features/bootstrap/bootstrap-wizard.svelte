@@ -68,6 +68,7 @@ const bootstrapMutation = createMutation(() => ({
 }));
 const isSubmitting = $derived(form.isSubmitting || bootstrapMutation.isPending);
 let isComplete = $state(false);
+let bootstrapPhaseIndex = $state(0);
 let postBootstrapError = $state<string | null>(null);
 let bootstrapResult = $state<BootstrapResult | null>(null);
 let isCheckingBootstrap = $state(true);
@@ -326,8 +327,8 @@ async function handleLaunchBootstrap() {
   }
 
   postBootstrapError = null;
+  bootstrapPhaseIndex = 0;
   const submitted = await form.submit(async (payload) => {
-    const startedAt = Date.now();
     const result = await bootstrapMutation.mutateAsync(
       buildBootstrapRequest(payload),
     );
@@ -336,14 +337,7 @@ async function handleLaunchBootstrap() {
     }
     clearBootstrapDraft();
     bootstrapResult = result;
-
-    const elapsedMs = Date.now() - startedAt;
-    const minPreparationMs = 6400;
-    if (elapsedMs < minPreparationMs) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, minPreparationMs - elapsedMs),
-      );
-    }
+    bootstrapPhaseIndex = 1;
 
     try {
       await authStore.login(
@@ -484,6 +478,7 @@ function deferMfaEnrollment() {
             form={form.values}
             {isSubmitting}
             {isComplete}
+            activePhaseIndex={bootstrapPhaseIndex}
             authenticationRequired={Boolean(postBootstrapError && !authStore.isAuthenticated)}
             warnings={bootstrapResult?.warnings ?? []}
             result={bootstrapResult}
