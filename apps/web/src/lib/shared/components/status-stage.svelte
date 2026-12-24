@@ -17,6 +17,7 @@ import {
 let {
   status,
   phases = [],
+  activePhaseIndex,
   phaseIntervalMs = DEFAULT_PHASE_INTERVAL_MS,
   fullscreen = false,
   title = "",
@@ -25,14 +26,20 @@ let {
   children,
 }: StatusStageProps = $props();
 
+const useManualPhase = $derived(typeof activePhaseIndex === "number");
+
 const rotator = createPhaseRotator({
-  getActive: () => status === "preparing",
+  getActive: () => status === "preparing" && !useManualPhase,
   getCount: () => phases.length,
   getIntervalMs: () => phaseIntervalMs,
 });
 
+const currentPhaseIndex = $derived(
+  useManualPhase ? Math.max(0, Math.min(activePhaseIndex!, Math.max(0, phases.length - 1))) : rotator.index,
+);
+
 const activeHeading = $derived(
-  status === "preparing" ? (phases[rotator.index] ?? title) : title,
+  status === "preparing" ? (phases[currentPhaseIndex] ?? title) : title,
 );
 </script>
 
@@ -46,7 +53,7 @@ const activeHeading = $derived(
   {#if status === "preparing"}
     <PreparingHeadline
       text={activeHeading}
-      transitionKey={rotator.index}
+      transitionKey={currentPhaseIndex}
       {dir}
     />
   {:else}

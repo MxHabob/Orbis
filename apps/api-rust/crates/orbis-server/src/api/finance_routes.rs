@@ -2200,43 +2200,73 @@ pub async fn list_currencies(
     ctx: AuthContext,
     State(state): State<AppState>,
 ) -> Result<Json<ApiResponse<Vec<CurrencyDto>>>, ApiError> {
-    state
-        .permission_checker
-        .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
-        .await?;
-    let organization = state
-        .org_repo
-        .find_by_id(ctx.tenant_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("Organization not found"))?;
+    let (_, organization, currencies) = tokio::try_join!(
+        async {
+            state
+                .permission_checker
+                .check(&ctx, orbis_domain::iam::permission::Permission::FinanceRead)
+                .await
+                .map_err(ApiError::from)
+        },
+        async {
+            state
+                .org_repo
+                .find_by_id(ctx.tenant_id)
+                .await
+                .map_err(ApiError::from)
+        },
+        async {
+            state
+                .currency_repo
+                .find_by_org(ctx.tenant_id)
+                .await
+                .map_err(ApiError::from)
+        },
+    )?;
+    let organization = organization.ok_or_else(|| ApiError::not_found("Organization not found"))?;
     let base_code = organization
         .base_currency_code
         .unwrap_or_else(|| "YER".to_string());
-    let currencies = state.currency_repo.find_by_org(ctx.tenant_id).await?;
-    let mut dtos = Vec::with_capacity(currencies.len());
-    for c in currencies {
-        let exchange_rate = if c.is_base {
-            Decimal::ONE
-        } else {
-            state
-                .currency_repo
-                .get_exchange_rate(ctx.tenant_id, &base_code, &c.code)
-                .await?
-                .map(|rate| rate.rate)
-                .unwrap_or(Decimal::ONE)
-        };
-        dtos.push(CurrencyDto {
+
+    let mut join_set = tokio::task::JoinSet::new();
+    for (idx, c) in currencies.iter().enumerate() {
+        if !c.is_base {
+            let repo = std::sync::Arc::clone(&state.currency_repo);
+            let tenant_id = ctx.tenant_id;
+            let from = base_code.clone();
+            let to = c.code.clone();
+            join_set.spawn(async move {
+                let rate = repo
+                    .get_exchange_rate(tenant_id, &from, &to)
+                    .await
+                    .map_err(ApiError::from)?
+                    .map(|r| r.rate)
+                    .unwrap_or(Decimal::ONE);
+                Ok::<(usize, Decimal), ApiError>((idx, rate))
+            });
+        }
+    }
+    let mut rates = vec![Decimal::ONE; currencies.len()];
+    while let Some(res) = join_set.join_next().await {
+        let (idx, rate) = res.map_err(|e| ApiError::internal(e.to_string()))??;
+        rates[idx] = rate;
+    }
+
+    let dtos = currencies
+        .into_iter()
+        .enumerate()
+        .map(|(idx, c)| CurrencyDto {
             code: c.code,
             name: c.name,
             name_ar: c.name_ar,
             symbol: c.symbol,
             symbol_position: c.symbol_position,
             decimal_places: c.decimal_places,
-            exchange_rate,
+            exchange_rate: rates[idx],
             is_base: c.is_base,
             is_active: c.is_active,
-        });
-    }
+        })
+        .collect();
     Ok(ApiResponse::ok(dtos))
 }
 

@@ -18,6 +18,7 @@ let {
   form,
   isSubmitting = false,
   isComplete = false,
+  activePhaseIndex = 0,
   authenticationRequired = false,
   warnings = [],
   result = null,
@@ -27,6 +28,7 @@ let {
   form: OnboardingFormModel;
   isSubmitting?: boolean;
   isComplete?: boolean;
+  activePhaseIndex?: number;
   authenticationRequired?: boolean;
   warnings?: string[];
   result?: BootstrapResult | null;
@@ -71,9 +73,7 @@ const institutionTypeLabel = $derived(
 );
 
 const setupPhases = $derived([
-  m.ui_onboarding_setup_getting_everything_ready(),
   m.ui_onboarding_setup_preparing_workspace(),
-  m.ui_onboarding_setup_might_take_a_moment(),
   m.ui_onboarding_setup_almost_there(),
 ]);
 
@@ -90,7 +90,7 @@ const welcomeTitle = $derived(
   <StatusStage
     status={isComplete ? "complete" : "preparing"}
     phases={setupPhases}
-    phaseIntervalMs={5000}
+    {activePhaseIndex}
     fullscreen
     title={welcomeTitle}
     dir={isArabic ? "rtl" : "ltr"}
