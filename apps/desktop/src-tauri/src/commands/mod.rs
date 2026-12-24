@@ -171,6 +171,7 @@ fn is_allowed_before_backend_initialization(command: &str) -> bool {
         || matches!(
             command,
             "system_get_app_info"
+                | "system_get_environment"
                 | "system_get_changelog"
                 | "system_get_release_notes_state"
                 | "system_acknowledge_release_notes"
