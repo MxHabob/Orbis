@@ -1184,11 +1184,7 @@ impl AuthService {
                         }
                         throttle.insert(session.id, now);
                     }
-                    let session_repo = Arc::clone(&self.session_repo);
-                    let session_id = session.id;
-                    tokio::spawn(async move {
-                        let _ = session_repo.touch_last_active(session_id, now).await;
-                    });
+                    let _ = self.session_repo.touch_last_active(session.id, now).await;
                 }
             }
         }
