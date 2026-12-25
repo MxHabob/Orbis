@@ -2,10 +2,28 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.52",
+      "releaseDate": "2026-12-25",
+      "title": "Orbis v1.2.52",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "live & learning scoping, media permissions, desktop WebRTC/CSP, and mobile UX"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.51",
       "releaseDate": "2026-12-25",
       "title": "Orbis v1.2.51",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Fixes WebKit route-loading serialization in production builds, enforces LTR direction on `url`/`email`/`tel` inputs, and cleans up a corrupted English translation example.",
       "sections": [
         {
           "type": "fix",
@@ -13,7 +31,15 @@
           "items": [
             {
               "title": "Fixed",
-              "description": "apply WebKit route guard in production builds, LTR direction on url/email/tel inputs, and fix corrupted i18n example (web,ui,i18n)"
+              "description": "Updated `orbis-webkit-route-loading` in `apps/web/vite.config.ts` to match `.svelte-kit/generated/build/client-optimized/app.js`, preventing concurrent WebKit module evaluation errors (`aa is not a function` / `it is not a function`)."
+            },
+            {
+              "title": "Fixed",
+              "description": "Defaulted `dir=\"ltr\"` on `url`, `email`, and `tel` inputs in `packages/ui/src/components/ui/input/input.svelte` while preserving RTL placeholder alignment."
+            },
+            {
+              "title": "Fixed",
+              "description": "Fixed corrupted `????? ?????` placeholder text in `packages/i18n/packs/en/other.json`."
             }
           ]
         }
