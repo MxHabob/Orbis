@@ -185,12 +185,13 @@ export async function searchInstitutionDirectory(
     throw new Error("Mulverse returned an invalid institution list.");
   }
 
-  if (!payload.every(isDirectoryInstitution)) {
+  const normalized = payload.map(normalizeDirectoryInstitution);
+  if (!normalized.every(isDirectoryInstitution)) {
     throw new Error(
       "Mulverse returned invalid institution connection details.",
     );
   }
-  return payload;
+  return normalized;
 }
 
 export async function saveSelectedInstitution(
@@ -263,6 +264,22 @@ export async function checkInstitutionConnection(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+function normalizeDirectoryInstitution(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  const item = value as Record<string, unknown>;
+  if (
+    typeof item.organization_id !== "string" &&
+    typeof item.customer_id === "string"
+  ) {
+    const { customer_id: _customerId, ...rest } = item;
+    return {
+      ...rest,
+      organization_id: item.customer_id,
+    };
+  }
+  return value;
 }
 
 function isDirectoryInstitution(value: unknown): value is DirectoryInstitution {
