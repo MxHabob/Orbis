@@ -9,8 +9,32 @@ import {
   LiveSessionForm,
   type LiveSessionFormValues,
 } from "@/components/live/live-session-form";
-import type { MobileLiveSession } from "@/lib/api/live";
+import type {
+  MobileLiveProvider,
+  MobileLiveSession,
+  MobileStudentMediaMode,
+} from "@/lib/api/live";
 import { useI18n } from "@/lib/i18n";
+
+function parseStudentMediaMode(
+  settingsJson?: string | null,
+): MobileStudentMediaMode {
+  if (!settingsJson) return "listen_only";
+  try {
+    const parsed = JSON.parse(settingsJson) as {
+      student_media_mode?: string;
+    };
+    if (
+      parsed.student_media_mode === "audio_only" ||
+      parsed.student_media_mode === "audio_video"
+    ) {
+      return parsed.student_media_mode;
+    }
+  } catch {
+    // ignore invalid JSON
+  }
+  return "listen_only";
+}
 
 export interface LiveSessionDrawerProps {
   visible: boolean;
@@ -45,6 +69,13 @@ export function LiveSessionDrawer({
               ? {
                   title: session.title,
                   title_ar: session.title_ar ?? undefined,
+                  provider:
+                    (session.provider as MobileLiveProvider) ?? "livekit",
+                  external_join_url: session.external_join_url ?? undefined,
+                  section_subject_id: session.section_subject_id ?? undefined,
+                  student_media_mode: parseStudentMediaMode(
+                    session.settings_json,
+                  ),
                 }
               : undefined
           }

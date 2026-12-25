@@ -101,10 +101,15 @@ export default function HomeScreen() {
       "live:session:join",
       "live:session:host",
       "live:session:manage",
+      "live:session:observe",
     ]);
   const learningEnabled =
     isModuleEnabled("learning") &&
-    hasAnyPermission(["lms:course:read", "lms:course:write"]);
+    hasAnyPermission([
+      "lms:course:read",
+      "lms:course:write",
+      "lms:course:observe",
+    ]);
 
   const liveDashboard = useLiveSessionsDashboardQuery(liveEnabled);
   const learningDashboard = useLearningCoursesDashboardQuery({

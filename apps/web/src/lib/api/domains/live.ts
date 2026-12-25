@@ -16,6 +16,12 @@ export interface LiveModuleStatusDto {
   livekit_url: string | null;
 }
 
+export type StudentMediaMode = "listen_only" | "audio_only" | "audio_video";
+
+export interface LiveSessionSettings {
+  student_media_mode?: StudentMediaMode;
+}
+
 export interface LiveSessionDto {
   id: string;
   org_id: string;
@@ -33,6 +39,7 @@ export interface LiveSessionDto {
   started_at: string | null;
   ended_at: string | null;
   recording_storage_key: string | null;
+  settings_json: string | null;
   created_at: string;
 }
 
@@ -45,6 +52,7 @@ export interface CreateLiveSessionRequest {
   scheduled_lesson_id?: string | null;
   lms_lesson_id?: string | null;
   scheduled_start_at?: string | null;
+  settings_json?: string | null;
 }
 
 export interface UpdateLiveSessionRequest {
@@ -52,14 +60,25 @@ export interface UpdateLiveSessionRequest {
   title_ar?: string | null;
   provider?: LiveProvider;
   external_join_url?: string | null;
+  section_subject_id?: string | null;
+  scheduled_lesson_id?: string | null;
+  lms_lesson_id?: string | null;
   scheduled_start_at?: string | null;
+  settings_json?: string | null;
 }
+
+export type LiveJoinMode = "auto" | "observer_hidden" | "observer_visible";
 
 export interface JoinTokenResponseDto {
   session_id: string;
   provider: string;
   room_name: string;
-  role: "host" | "student" | string;
+  role: "host" | "observer" | "student" | string;
+  is_hidden?: boolean;
+  student_media_mode: StudentMediaMode | string;
+  can_publish_audio: boolean;
+  can_publish_video: boolean;
+  can_publish_screen: boolean;
   server_url: string | null;
   token: string | null;
   external_join_url: string | null;
@@ -138,9 +157,14 @@ export function createLiveApi(transport: ApiTransport) {
       );
     },
 
-    async getLiveJoinToken(sessionId: string): Promise<JoinTokenResponseDto> {
+    async getLiveJoinToken(
+      sessionId: string,
+      mode?: LiveJoinMode,
+    ): Promise<JoinTokenResponseDto> {
+      const q =
+        mode && mode !== "auto" ? `?mode=${encodeURIComponent(mode)}` : "";
       return transport.fetchApi<JoinTokenResponseDto>(
-        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/join-token`,
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/join-token${q}`,
         { method: "POST" },
       );
     },

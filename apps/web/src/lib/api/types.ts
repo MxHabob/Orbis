@@ -3367,6 +3367,7 @@ export interface OrbisApiClient {
   deleteLiveSession(sessionId: string): Promise<void>;
   getLiveJoinToken(
     sessionId: string,
+    mode?: import("./domains/live").LiveJoinMode,
   ): Promise<import("./domains/live").JoinTokenResponseDto>;
 
   // ── ORBIS LEARNING ──────────────────────────────────────

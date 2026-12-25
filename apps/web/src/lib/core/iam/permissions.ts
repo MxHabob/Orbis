@@ -221,6 +221,7 @@ export const Permissions = {
   // --- Orbis Learning (LMS) ---
   LmsCourseRead: "lms:course:read",
   LmsCourseWrite: "lms:course:write",
+  LmsCourseObserve: "lms:course:observe",
   LmsGradeWrite: "lms:grade:write",
   LmsQuizAttempt: "lms:quiz:attempt",
   LmsDiscussionWrite: "lms:discussion:write",
@@ -230,6 +231,7 @@ export const Permissions = {
   LiveSessionRead: "live:session:read",
   LiveSessionManage: "live:session:manage",
   LiveSessionJoin: "live:session:join",
+  LiveSessionObserve: "live:session:observe",
 
   // --- Special System Roles ---
   AutopilotBypass: "system:autopilot",
@@ -389,6 +391,10 @@ export const IAM_DOMAINS: IamDomainDef[] = [
             key: "course:write",
             labelKey: "iam_action_lms_course_write_label",
           },
+          {
+            key: "course:observe",
+            labelKey: "iam_action_lms_course_observe_label",
+          },
           { key: "grade:write", labelKey: "iam_action_lms_grade_write_label" },
           {
             key: "quiz:attempt",
@@ -420,6 +426,10 @@ export const IAM_DOMAINS: IamDomainDef[] = [
           {
             key: "session:join",
             labelKey: "iam_action_live_session_join_label",
+          },
+          {
+            key: "session:observe",
+            labelKey: "iam_action_live_session_observe_label",
           },
         ],
       },
@@ -882,12 +892,18 @@ export const SYSTEM_ROLE_DEFINITIONS: SystemRoleDef[] = [
       lms: [
         "course:read",
         "course:write",
+        "course:observe",
         "grade:write",
         "quiz:attempt",
         "discussion:write",
         "analytics:read",
       ],
-      live: ["session:read", "session:manage", "session:join"],
+      live: [
+        "session:read",
+        "session:manage",
+        "session:join",
+        "session:observe",
+      ],
     },
   },
   {

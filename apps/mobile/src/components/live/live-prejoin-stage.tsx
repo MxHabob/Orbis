@@ -21,6 +21,8 @@ import {
 export interface LivePrejoinStageProps {
   title: string;
   isHost: boolean;
+  canPublishAudio?: boolean;
+  canPublishVideo?: boolean;
   initialPreferences?: MobileLivePreferences;
   onJoin: (prefs: MobileLivePreferences) => void;
   onCancel: () => void;
@@ -29,6 +31,8 @@ export interface LivePrejoinStageProps {
 export function LivePrejoinStage({
   title,
   isHost,
+  canPublishAudio = isHost,
+  canPublishVideo = isHost,
   initialPreferences,
   onJoin,
   onCancel,
@@ -37,10 +41,10 @@ export function LivePrejoinStage({
   const theme = useTheme();
 
   const [micOn, setMicOn] = useState(
-    isHost ? (initialPreferences?.joinMicOn ?? true) : false,
+    canPublishAudio ? (initialPreferences?.joinMicOn ?? true) : false,
   );
   const [camOn, setCamOn] = useState(
-    isHost ? (initialPreferences?.joinCamOn ?? true) : false,
+    canPublishVideo ? (initialPreferences?.joinCamOn ?? true) : false,
   );
   const [facingMode, setFacingMode] = useState<"user" | "environment">(
     initialPreferences?.facingMode ?? "user",
@@ -76,27 +80,28 @@ export function LivePrejoinStage({
         </View>
 
         <View className="flex-row flex-wrap items-center justify-center gap-3 py-2">
-          {isHost ? (
+          {canPublishAudio && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={micOn ? t("live_mute") : t("live_mic")}
+              onPress={() => {
+                const next = !micOn;
+                setMicOn(next);
+                persist({ joinMicOn: next });
+              }}
+              className="h-12 w-12 items-center justify-center rounded-full active:opacity-80"
+              style={{
+                backgroundColor: micOn ? theme.primary : theme.muted,
+              }}
+            >
+              <Mic
+                size={22}
+                color={micOn ? theme.primaryForeground : theme.foreground}
+              />
+            </Pressable>
+          )}
+          {canPublishVideo && (
             <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={micOn ? t("live_mute") : t("live_mic")}
-                onPress={() => {
-                  const next = !micOn;
-                  setMicOn(next);
-                  persist({ joinMicOn: next });
-                }}
-                className="h-12 w-12 items-center justify-center rounded-full active:opacity-80"
-                style={{
-                  backgroundColor: micOn ? theme.primary : theme.muted,
-                }}
-              >
-                <Mic
-                  size={22}
-                  color={micOn ? theme.primaryForeground : theme.foreground}
-                />
-              </Pressable>
-
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -142,7 +147,7 @@ export function LivePrejoinStage({
                 />
               </Pressable>
             </>
-          ) : null}
+          )}
 
           <Pressable
             accessibilityRole="button"

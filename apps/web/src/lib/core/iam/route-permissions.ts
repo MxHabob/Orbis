@@ -36,12 +36,18 @@ export const MODULE_PERMISSIONS = {
   learning: [
     "lms:course:read",
     "lms:course:write",
+    "lms:course:observe",
     "lms:grade:write",
     "lms:quiz:attempt",
     "lms:discussion:write",
     "lms:analytics:read",
   ],
-  live: ["live:session:read", "live:session:manage", "live:session:join"],
+  live: [
+    "live:session:read",
+    "live:session:manage",
+    "live:session:join",
+    "live:session:observe",
+  ],
   templates: [
     "template:read",
     "template:write",

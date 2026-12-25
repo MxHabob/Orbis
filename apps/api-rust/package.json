@@ -1,6 +1,6 @@
 {
   "name": "@orbis/api-rust",
-  "version": "1.2.51",
+  "version": "1.2.52",
   "private": true,
   "scripts": {
     "dev": "cargo run --package orbis-server --bin orbis-server",

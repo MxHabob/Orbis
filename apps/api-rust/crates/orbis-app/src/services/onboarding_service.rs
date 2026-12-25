@@ -2617,27 +2617,21 @@ impl OnboardingService {
         // 5. Provision Assessment Schemes if requested & empty
         let existing_schemes = self.assessment_scheme_repo.find_by_org(org_id).await?;
         if existing_schemes.is_empty() && req.provision_assessment_scheme.unwrap_or(true) {
+            let mut schemes_to_save: Vec<AssessmentScheme> = Vec::new();
             match inst_type {
                 InstitutionType::School => {
                     // 1. Monthly 100-point periodic scheme
-                    let monthly_scheme = AssessmentScheme::default_school_monthly(org_id);
-                    self.assessment_scheme_repo
-                        .save(ctx, &monthly_scheme)
-                        .await?;
+                    schemes_to_save.push(AssessmentScheme::default_school_monthly(org_id));
 
                     // 2. Term Exam 30-point scheme
-                    let term_exam_scheme = AssessmentScheme::default_periodic_term_exam(org_id);
-                    self.assessment_scheme_repo
-                        .save(ctx, &term_exam_scheme)
-                        .await?;
+                    schemes_to_save.push(AssessmentScheme::default_periodic_term_exam(org_id));
 
                     // 3. Country-specific term & certificate schemes from CountryProfile
                     let country_schemes = country_profile.school_assessment_schemes(org_id);
-                    for scheme in &country_schemes {
-                        self.assessment_scheme_repo.save(ctx, scheme).await?;
-                    }
+                    let country_count = country_schemes.len();
+                    schemes_to_save.extend(country_schemes);
 
-                    if country_schemes.is_empty() {
+                    if country_count == 0 {
                         created_items.push(
                             "Standard School Assessment Schemes (Monthly 100-pt & Term Exam 30-pt)"
                                 .to_string(),
@@ -2646,29 +2640,37 @@ impl OnboardingService {
                         created_items.push(format!(
                             "{} School Assessment Framework ({} schemes)",
                             country_profile.name,
-                            2 + country_schemes.len()
+                            2 + country_count
                         ));
                     }
                 }
                 InstitutionType::University => {
-                    let uni_scheme = AssessmentScheme::default_university_credit(org_id);
-                    self.assessment_scheme_repo.save(ctx, &uni_scheme).await?;
+                    schemes_to_save.push(AssessmentScheme::default_university_credit(org_id));
                     created_items
                         .push("University Credit-Hour Assessment Scheme (100-pt)".to_string());
                 }
                 InstitutionType::Institute => {
-                    let module_scheme = AssessmentScheme::default_institute_module(org_id);
-                    self.assessment_scheme_repo
-                        .save(ctx, &module_scheme)
-                        .await?;
-                    let competency_scheme = AssessmentScheme::default_competency_vocational(org_id);
-                    self.assessment_scheme_repo
-                        .save(ctx, &competency_scheme)
-                        .await?;
+                    schemes_to_save.push(AssessmentScheme::default_institute_module(org_id));
+                    schemes_to_save.push(AssessmentScheme::default_competency_vocational(org_id));
                     created_items
                         .push("Technical & Vocational Competency Assessment Schemes".to_string());
                 }
                 InstitutionType::General => {}
+            }
+
+            // Partial unique index idx_assessment_schemes_single_default allows at most one default scheme per org.
+            let mut has_default = false;
+            for scheme in &mut schemes_to_save {
+                if scheme.is_default {
+                    if has_default {
+                        scheme.is_default = false;
+                    } else {
+                        has_default = true;
+                    }
+                }
+            }
+            for scheme in &schemes_to_save {
+                self.assessment_scheme_repo.save(ctx, scheme).await?;
             }
         }
 

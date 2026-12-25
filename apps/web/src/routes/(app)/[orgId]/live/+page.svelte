@@ -34,6 +34,10 @@ const canManageLive = $derived(
   !effectiveContext.permissionsLoaded ||
     effectiveContext.hasPermission("live:session:manage"),
 );
+const canObserveLive = $derived(
+  !effectiveContext.permissionsLoaded ||
+    effectiveContext.hasPermission("live:session:observe"),
+);
 
 let sessions = $state<LiveSessionDto[]>([]);
 let isLoading = $state(true);
@@ -161,8 +165,11 @@ async function confirmDelete(session: LiveSessionDto) {
   }
 }
 
-function openSessionRoom(sessionId: string) {
-  void goto(localizeHref(`/${orgId}/live/${sessionId}`));
+function openSessionRoom(sessionId: string, mode?: "observer_hidden") {
+  const path = mode
+    ? `/${orgId}/live/${sessionId}?mode=${mode}`
+    : `/${orgId}/live/${sessionId}`;
+  void goto(localizeHref(path));
 }
 
 onMount(() => {
@@ -321,6 +328,16 @@ onMount(() => {
                 {/if}
 
                 {#if session.status !== "ended" && session.status !== "cancelled"}
+                  {#if canObserveLive && session.status === "live" && session.provider === "livekit"}
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      class="h-7 shrink-0 rounded-md px-2 text-xs"
+                      onclick={() => openSessionRoom(session.id, "observer_hidden")}
+                    >
+                      {m.live_observe_silent()}
+                    </Button>
+                  {/if}
                   <Button
                     size="xs"
                     class="h-7 shrink-0 rounded-md px-2.5 text-xs"

@@ -1,6 +1,6 @@
 <!-- @component Pre-join green room for testing camera/mic and preferences before entering a live classroom. -->
 <script lang="ts">
-import { onDestroy, onMount } from "svelte";
+import { onDestroy, onMount, untrack } from "svelte";
 import { createLocalVideoTrack, type LocalVideoTrack } from "livekit-client";
 import * as m from "#lib/paraglide/messages";
 import {
@@ -13,23 +13,27 @@ import { Button } from "@orbis/ui/button";
 let {
   roomTitle,
   isHost,
+  canPublishAudio = isHost,
+  canPublishVideo = isHost,
   onJoin,
   onCancel,
 }: {
   roomTitle: string;
   isHost: boolean;
+  canPublishAudio?: boolean;
+  canPublishVideo?: boolean;
   onJoin: (opts: { micOn: boolean; camOn: boolean }) => void;
   onCancel: () => void;
 } = $props();
 
 const prefs = loadWebLivePreferences();
-let micOn = $state(prefs.joinMicOn);
-let camOn = $state(prefs.joinCamOn);
+let micOn = $state(untrack(() => (canPublishAudio ? prefs.joinMicOn : false)));
+let camOn = $state(untrack(() => (canPublishVideo ? prefs.joinCamOn : false)));
 let previewEl = $state<HTMLDivElement>();
 let videoTrack: LocalVideoTrack | null = null;
 
 async function startPreview() {
-  if (!isHost || !camOn || !previewEl) return;
+  if (!canPublishVideo || !camOn || !previewEl) return;
   try {
     videoTrack = await createLocalVideoTrack({
       deviceId: prefs.videoInputId || undefined,
@@ -83,37 +87,43 @@ onDestroy(() => {
       <p class="text-xs text-muted-foreground">{m.live_title()}</p>
     </div>
 
-    {#if isHost}
-      <div
-        bind:this={previewEl}
-        class="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-black text-xs text-muted-foreground"
-      >
-        {#if !camOn}
-          <span>{m.live_stop_camera()}</span>
-        {/if}
-      </div>
+    {#if canPublishAudio || canPublishVideo}
+      {#if canPublishVideo}
+        <div
+          bind:this={previewEl}
+          class="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-black text-xs text-muted-foreground"
+        >
+          {#if !camOn}
+            <span>{m.live_stop_camera()}</span>
+          {/if}
+        </div>
+      {/if}
 
       <div class="flex items-center justify-center gap-3">
-        <Button
-          variant={micOn ? "default" : "outline"}
-          size="icon"
-          class="h-11 w-11 rounded-full"
-          title={micOn ? m.live_mute() : m.live_mic()}
-          aria-label={micOn ? m.live_mute() : m.live_mic()}
-          onclick={toggleMic}
-        >
-          <Mic size={18} />
-        </Button>
-        <Button
-          variant={camOn ? "default" : "outline"}
-          size="icon"
-          class="h-11 w-11 rounded-full"
-          title={camOn ? m.live_stop_camera() : m.live_camera()}
-          aria-label={camOn ? m.live_stop_camera() : m.live_camera()}
-          onclick={() => void toggleCam()}
-        >
-          <Camera size={18} />
-        </Button>
+        {#if canPublishAudio}
+          <Button
+            variant={micOn ? "default" : "outline"}
+            size="icon"
+            class="h-11 w-11 rounded-full"
+            title={micOn ? m.live_mute() : m.live_mic()}
+            aria-label={micOn ? m.live_mute() : m.live_mic()}
+            onclick={toggleMic}
+          >
+            <Mic size={18} />
+          </Button>
+        {/if}
+        {#if canPublishVideo}
+          <Button
+            variant={camOn ? "default" : "outline"}
+            size="icon"
+            class="h-11 w-11 rounded-full"
+            title={camOn ? m.live_stop_camera() : m.live_camera()}
+            aria-label={camOn ? m.live_stop_camera() : m.live_camera()}
+            onclick={() => void toggleCam()}
+          >
+            <Camera size={18} />
+          </Button>
+        {/if}
       </div>
     {/if}
 
@@ -124,7 +134,10 @@ onDestroy(() => {
       <Button
         onclick={() => {
           stopPreview();
-          onJoin({ micOn: isHost ? micOn : false, camOn: isHost ? camOn : false });
+          onJoin({
+            micOn: canPublishAudio ? micOn : false,
+            camOn: canPublishVideo ? camOn : false,
+          });
         }}
       >
         {m.live_join()}

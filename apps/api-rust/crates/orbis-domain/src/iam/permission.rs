@@ -164,6 +164,7 @@ pub enum Permission {
     // --- Learning Management (ORBIS LEARNING) ---
     LmsCourseRead,
     LmsCourseWrite,
+    LmsCourseObserve,
     LmsGradeWrite,
     LmsQuizAttempt,
     LmsDiscussionWrite,
@@ -173,6 +174,7 @@ pub enum Permission {
     LiveSessionRead,
     LiveSessionManage,
     LiveSessionJoin,
+    LiveSessionObserve,
 
     // --- Special System Roles ---
     AutopilotBypass, // System-level permission
@@ -308,6 +310,7 @@ impl Permission {
             Permission::GroupAssign => "group:assign",
             Permission::LmsCourseRead => "lms:course:read",
             Permission::LmsCourseWrite => "lms:course:write",
+            Permission::LmsCourseObserve => "lms:course:observe",
             Permission::LmsGradeWrite => "lms:grade:write",
             Permission::LmsQuizAttempt => "lms:quiz:attempt",
             Permission::LmsDiscussionWrite => "lms:discussion:write",
@@ -315,6 +318,7 @@ impl Permission {
             Permission::LiveSessionRead => "live:session:read",
             Permission::LiveSessionManage => "live:session:manage",
             Permission::LiveSessionJoin => "live:session:join",
+            Permission::LiveSessionObserve => "live:session:observe",
             Permission::AutopilotBypass => "system:autopilot",
         }
     }
@@ -449,6 +453,7 @@ impl Permission {
             Permission::GroupAssign,
             Permission::LmsCourseRead,
             Permission::LmsCourseWrite,
+            Permission::LmsCourseObserve,
             Permission::LmsGradeWrite,
             Permission::LmsQuizAttempt,
             Permission::LmsDiscussionWrite,
@@ -456,6 +461,7 @@ impl Permission {
             Permission::LiveSessionRead,
             Permission::LiveSessionManage,
             Permission::LiveSessionJoin,
+            Permission::LiveSessionObserve,
             Permission::AutopilotBypass,
         ];
 

@@ -4,9 +4,8 @@ import {
   CheckCircle,
   Search,
 } from "@orbis/icons/native";
-import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback } from "react";
 import {
   FlatList,
   type ListRenderItemInfo,
@@ -21,22 +20,18 @@ import {
   isLocalDiscoveryAvailable,
   LocalInstitutionDiscovery,
 } from "@/components/institutions/local-institution-discovery";
-import { Divider } from "@/components/layout/divider";
 import { Screen } from "@/components/layout/screen";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Text } from "@/components/ui/text";
+import { useInstitutionSelect } from "@/hooks/use-institution-select";
 import { useTheme } from "@/hooks/use-theme";
-import { useAuth } from "@/lib/api";
-import {
-  checkInstitutionConnection,
-  type DirectoryInstitution,
-  parseLocalInstitutionQr,
-  searchInstitutionDirectory,
-} from "@/lib/api/institution-discovery";
+import type { DirectoryInstitution } from "@/lib/api/institution-discovery";
 import { useI18n } from "@/lib/i18n";
+
+const CardSeparator = () => <View className="h-three" />;
 
 export default function InstitutionSelectScreen() {
   const router = useRouter();
@@ -46,120 +41,22 @@ export default function InstitutionSelectScreen() {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const { t, locale, isArabic } = useI18n();
+
+  const qrValue = typeof institutionQr === "string" ? institutionQr : null;
   const {
     isInitializing,
-    institutions: savedInstitutions,
+    search,
+    setSearch,
+    screenError,
     selectedInstitution,
-    selectInstitution,
-  } = useAuth();
-  const [search, setSearch] = useState("");
-  const [connectingId, setConnectingId] = useState<string | null>(null);
-  const connectionPending = useRef(false);
-  const [screenError, setScreenError] = useState<string | null>(null);
-  const processedQrRef = useRef<string | null>(null);
-  const qrValue = typeof institutionQr === "string" ? institutionQr : null;
-
-  const directoryQuery = useQuery({
-    queryKey: ["institution-directory"],
-    queryFn: ({ signal }: { signal: AbortSignal }) =>
-      searchInstitutionDirectory(undefined, signal),
-    staleTime: 5 * 60 * 1000,
-  });
-
-  const visibleInstitutions = useMemo(() => {
-    const institutionsByDeploymentId = new Map<string, DirectoryInstitution>();
-    for (const institution of directoryQuery.data ?? []) {
-      if (institution.is_local) continue;
-      institutionsByDeploymentId.set(institution.deployment_id, institution);
-    }
-    for (const institution of savedInstitutions) {
-      if (institution.is_local) continue;
-      institutionsByDeploymentId.set(institution.deployment_id, institution);
-    }
-
-    const query = search.trim().toLocaleLowerCase();
-    return [...institutionsByDeploymentId.values()].filter(
-      (institution) =>
-        !query ||
-        [
-          institution.name,
-          institution.name_ar ?? "",
-          institution.slug,
-          institution.deployment_name,
-        ].some((value) => value.toLocaleLowerCase().includes(query)),
-    );
-  }, [directoryQuery.data, savedInstitutions, search]);
-
-  const connectInstitution = useCallback(
-    async (institution: DirectoryInstitution) => {
-      if (connectionPending.current) return;
-      connectionPending.current = true;
-      setConnectingId(institution.deployment_id);
-      setScreenError(null);
-      try {
-        await checkInstitutionConnection(institution);
-        await selectInstitution(institution);
-        router.replace("/");
-      } catch (caught: unknown) {
-        console.error("[Institution Select] Connection failed.", caught);
-        const msg =
-          caught instanceof Error ? caught.message : String(caught ?? "");
-        const isTlsUntrusted =
-          msg.includes("SSLHandshakeException") ||
-          msg.includes("CertPathValidatorException") ||
-          msg.includes("Trust anchor");
-        setScreenError(
-          isTlsUntrusted
-            ? t("auth_institution_tls_error")
-            : t("auth_institution_connection_error"),
-        );
-      } finally {
-        connectionPending.current = false;
-        setConnectingId(null);
-      }
-    },
-    [router, selectInstitution, t],
-  );
-
-  useEffect(() => {
-    if (!qrValue || isInitializing || processedQrRef.current === qrValue) {
-      return;
-    }
-
-    processedQrRef.current = qrValue;
-    router.setParams({ institutionQr: undefined });
-    void Promise.resolve()
-      .then(() => connectInstitution(parseLocalInstitutionQr(qrValue)))
-      .catch((caught: unknown) => {
-        console.error("[Institution Select] QR code is invalid.", caught);
-        setScreenError(t("auth_institution_local_qr_error"));
-      });
-  }, [connectInstitution, isInitializing, qrValue, router, t]);
-
-  const selectedLocalInstitution = selectedInstitution?.is_local
-    ? selectedInstitution.local_source === "qr" ||
-      selectedInstitution.local_source === "discovery"
-      ? selectedInstitution
-      : null
-    : null;
-  const selectedLocalNeedsReconnect =
-    selectedInstitution?.is_local === true && !selectedLocalInstitution;
-  const selectedLocalHealthQuery = useQuery({
-    queryKey: [
-      "institution-local-health",
-      selectedLocalInstitution?.deployment_id,
-    ],
-    queryFn: async () => {
-      if (!selectedLocalInstitution) {
-        throw new Error("No local institution is selected.");
-      }
-      await checkInstitutionConnection(selectedLocalInstitution);
-      return true;
-    },
-    enabled: !isInitializing && selectedLocalInstitution !== null,
-    retry: false,
-    staleTime: 0,
-  });
+    selectedLocalInstitution,
+    selectedLocalNeedsReconnect,
+    selectedLocalHealthQuery,
+    directoryQuery,
+    visibleInstitutions,
+    connectingId,
+    connectInstitution,
+  } = useInstitutionSelect({ qrValue });
 
   const renderInstitution = useCallback(
     ({ item }: ListRenderItemInfo<DirectoryInstitution>) => (
@@ -190,10 +87,10 @@ export default function InstitutionSelectScreen() {
   const renderEmpty = useCallback(() => {
     if (isInitializing || directoryQuery.isPending) {
       return (
-        <View className="gap-three p-four">
-          <Skeleton width="100%" height={56} borderRadius={6} />
-          <Skeleton width="100%" height={56} borderRadius={6} />
-          <Skeleton width="100%" height={56} borderRadius={6} />
+        <View className="gap-three py-four">
+          <Skeleton width="100%" height={84} borderRadius={8} />
+          <Skeleton width="100%" height={84} borderRadius={8} />
+          <Skeleton width="100%" height={84} borderRadius={8} />
         </View>
       );
     }
@@ -226,7 +123,7 @@ export default function InstitutionSelectScreen() {
         onAction={search ? () => setSearch("") : undefined}
       />
     );
-  }, [directoryError, directoryQuery, isInitializing, search, t]);
+  }, [directoryError, directoryQuery, isInitializing, search, setSearch, t]);
 
   return (
     <Screen edges={["top", "left", "right"]}>
@@ -272,19 +169,21 @@ export default function InstitutionSelectScreen() {
           data={visibleInstitutions}
           keyExtractor={(institution) => institution.deployment_id}
           renderItem={renderInstitution}
-          ItemSeparatorComponent={() => <Divider />}
+          ItemSeparatorComponent={CardSeparator}
           ListHeaderComponent={
             <View>
               {Platform.OS !== "web" && isLocalDiscoveryAvailable ? (
-                <LocalInstitutionDiscovery
-                  connectingId={connectingId}
-                  selectedInstitution={selectedInstitution}
-                  onConnect={connectInstitution}
-                />
+                <View className="-mx-four">
+                  <LocalInstitutionDiscovery
+                    connectingId={connectingId}
+                    selectedInstitution={selectedInstitution}
+                    onConnect={connectInstitution}
+                  />
+                </View>
               ) : null}
 
               {visibleInstitutions.length > 0 ? (
-                <Text className="px-four pb-1.5 pt-3 text-xs font-semibold tracking-wider text-muted-foreground">
+                <Text className="pb-2 pt-3 text-xs font-semibold tracking-wider text-muted-foreground">
                   {t("auth_institution_directory_title").toLocaleUpperCase(
                     locale,
                   )}
@@ -295,7 +194,7 @@ export default function InstitutionSelectScreen() {
           ListEmptyComponent={renderEmpty}
           ListFooterComponent={
             directoryError && visibleInstitutions.length > 0 ? (
-              <View className="m-four flex-row items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2">
+              <View className="mt-four flex-row items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2">
                 <Text
                   accessibilityRole="alert"
                   className="flex-1 text-xs leading-5 text-destructive"
@@ -313,6 +212,7 @@ export default function InstitutionSelectScreen() {
           }
           contentContainerStyle={{
             flexGrow: 1,
+            paddingHorizontal: 16,
             paddingBottom: Math.max(insets.bottom, 16) + 12,
           }}
           keyboardShouldPersistTaps="handled"
@@ -331,6 +231,7 @@ export default function InstitutionSelectScreen() {
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={7}
+          removeClippedSubviews={Platform.OS === "android"}
         />
 
         {/* Calm Bottom Action Bar (shown only when an institution is selected or an error occurs) */}

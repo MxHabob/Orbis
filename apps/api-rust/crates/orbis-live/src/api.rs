@@ -21,11 +21,14 @@ pub struct LiveState {
 }
 
 /// Authenticated caller metadata injected by the host server middleware.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct LiveCaller {
     pub org_id: Uuid,
     pub user_id: Option<Uuid>,
     pub can_manage_sessions: bool,
+    pub can_observe_sessions: bool,
+    pub can_read_sessions: bool,
+    pub org_unit_scope: Option<Vec<Uuid>>,
 }
 
 #[derive(Serialize)]
@@ -127,6 +130,7 @@ pub struct LiveSessionDto {
     pub started_at: Option<DateTime<Utc>>,
     pub ended_at: Option<DateTime<Utc>>,
     pub recording_storage_key: Option<String>,
+    pub settings_json: Option<String>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -155,7 +159,16 @@ pub struct UpdateLiveSessionRequest {
     pub title_ar: Option<String>,
     pub provider: Option<String>,
     pub external_join_url: Option<String>,
+    pub section_subject_id: Option<Uuid>,
+    pub scheduled_lesson_id: Option<Uuid>,
+    pub lms_lesson_id: Option<Uuid>,
     pub scheduled_start_at: Option<DateTime<Utc>>,
+    pub settings_json: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct JoinTokenQuery {
+    pub mode: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -164,6 +177,11 @@ pub struct JoinTokenResponseDto {
     pub provider: String,
     pub room_name: String,
     pub role: String,
+    pub is_hidden: bool,
+    pub student_media_mode: String,
+    pub can_publish_audio: bool,
+    pub can_publish_video: bool,
+    pub can_publish_screen: bool,
     pub server_url: Option<String>,
     pub token: Option<String>,
     pub external_join_url: Option<String>,
@@ -176,6 +194,193 @@ const VALID_PROVIDERS: [&str; 5] = [
     "external_jitsi",
     "external_url",
 ];
+
+const VALID_STUDENT_MEDIA_MODES: [&str; 3] = ["listen_only", "audio_only", "audio_video"];
+
+fn normalize_settings_json(raw: Option<&str>) -> Result<Option<String>, LiveApiError> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let parsed: serde_json::Value = serde_json::from_str(trimmed)
+        .map_err(|_| LiveApiError::bad_request("settings_json must be valid JSON"))?;
+    let Some(obj) = parsed.as_object() else {
+        return Err(LiveApiError::bad_request(
+            "settings_json must be a JSON object",
+        ));
+    };
+    if let Some(mode) = obj.get("student_media_mode") {
+        let mode_str = mode
+            .as_str()
+            .ok_or_else(|| LiveApiError::bad_request("student_media_mode must be a string"))?;
+        if !VALID_STUDENT_MEDIA_MODES.contains(&mode_str) {
+            return Err(LiveApiError::bad_request(format!(
+                "Unsupported student_media_mode '{mode_str}'"
+            )));
+        }
+    }
+    Ok(Some(parsed.to_string()))
+}
+
+fn parse_student_media_mode(settings_json: Option<&str>) -> String {
+    let Some(raw) = settings_json.map(str::trim).filter(|s| !s.is_empty()) else {
+        return "listen_only".to_string();
+    };
+    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(raw)
+        && let Some(mode) = parsed.get("student_media_mode").and_then(|v| v.as_str())
+        && VALID_STUDENT_MEDIA_MODES.contains(&mode)
+    {
+        return mode.to_string();
+    }
+    "listen_only".to_string()
+}
+
+fn resolve_media_permissions(
+    role: &str,
+    student_media_mode: &str,
+    is_hidden: bool,
+) -> (bool, Option<Vec<String>>, bool, bool, bool, bool) {
+    match role {
+        "host" => (true, None, true, true, true, true),
+        "observer" => (false, None, false, false, false, !is_hidden),
+        _ => match student_media_mode {
+            "audio_only" => (
+                true,
+                Some(vec!["microphone".to_string()]),
+                true,
+                false,
+                false,
+                true,
+            ),
+            "audio_video" => (
+                true,
+                Some(vec!["microphone".to_string(), "camera".to_string()]),
+                true,
+                true,
+                false,
+                true,
+            ),
+            _ => (false, None, false, false, false, true),
+        },
+    }
+}
+
+async fn teacher_owns_section_subject(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+    user_id: Uuid,
+    section_subject_id: Uuid,
+) -> Result<bool, LiveApiError> {
+    let backend = db.get_database_backend();
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT 1 AS ok
+             FROM section_subjects ss
+             INNER JOIN employees e
+               ON e.org_id = ss.org_id
+              AND e.user_id = $2
+              AND e.is_deleted = false
+             WHERE ss.org_id = $1
+               AND ss.id = $3
+               AND (
+                   ss.instructor_id = e.id
+                   OR ss.assistant_instructor_id = e.id
+                   OR ss.substitute_instructor_id = e.id
+               )
+             LIMIT 1",
+            vec![org_id.into(), user_id.into(), section_subject_id.into()],
+        ))
+        .await?;
+    Ok(row.is_some())
+}
+
+async fn section_subject_in_scope(
+    db: &DatabaseConnection,
+    org_id: Uuid,
+    section_subject_id: Uuid,
+    allowed_units: &[Uuid],
+) -> Result<bool, LiveApiError> {
+    let backend = db.get_database_backend();
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT sec.org_unit_id
+             FROM section_subjects ss
+             INNER JOIN sections sec ON sec.id = ss.section_id AND sec.org_id = ss.org_id
+             WHERE ss.org_id = $1 AND ss.id = $2
+             LIMIT 1",
+            vec![org_id.into(), section_subject_id.into()],
+        ))
+        .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    let unit_id: Option<Uuid> = row.try_get("", "org_unit_id")?;
+    Ok(match unit_id {
+        Some(uid) => allowed_units.contains(&uid),
+        None => true,
+    })
+}
+
+async fn ensure_manage_session_ownership(
+    db: &DatabaseConnection,
+    caller: &LiveCaller,
+    session_id: Uuid,
+) -> Result<(), LiveApiError> {
+    if !caller.can_manage_sessions {
+        return Err(LiveApiError::forbidden(
+            "Insufficient permission to manage live sessions",
+        ));
+    }
+    if caller.can_observe_sessions {
+        if let Some(ref units) = caller.org_unit_scope {
+            let backend = db.get_database_backend();
+            let row = db
+                .query_one(Statement::from_sql_and_values(
+                    backend,
+                    "SELECT section_subject_id FROM live_sessions WHERE org_id = $1 AND id = $2",
+                    vec![caller.org_id.into(), session_id.into()],
+                ))
+                .await?
+                .ok_or_else(|| LiveApiError::not_found("Live session not found"))?;
+            let ss_id: Option<Uuid> = row.try_get("", "section_subject_id")?;
+            if let Some(ss) = ss_id
+                && !section_subject_in_scope(db, caller.org_id, ss, units).await?
+            {
+                return Err(LiveApiError::forbidden(
+                    "Session is outside your organizational unit scope",
+                ));
+            }
+        }
+        return Ok(());
+    }
+
+    let user_id = caller
+        .user_id
+        .ok_or_else(|| LiveApiError::unauthorized("User session required"))?;
+    let backend = db.get_database_backend();
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT host_user_id, section_subject_id FROM live_sessions WHERE org_id = $1 AND id = $2",
+            vec![caller.org_id.into(), session_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LiveApiError::not_found("Live session not found"))?;
+    let host_user_id: Uuid = row.try_get("", "host_user_id")?;
+    if host_user_id == user_id {
+        return Ok(());
+    }
+    let ss_id: Option<Uuid> = row.try_get("", "section_subject_id")?;
+    if let Some(ss) = ss_id
+        && teacher_owns_section_subject(db, caller.org_id, user_id, ss).await?
+    {
+        return Ok(());
+    }
+    Err(LiveApiError::forbidden(
+        "You can only manage your own live sessions or classes assigned to you",
+    ))
+}
 
 fn row_to_session_dto(row: &sea_orm::QueryResult) -> Result<LiveSessionDto, LiveApiError> {
     Ok(LiveSessionDto {
@@ -195,6 +400,7 @@ fn row_to_session_dto(row: &sea_orm::QueryResult) -> Result<LiveSessionDto, Live
         started_at: row.try_get("", "started_at")?,
         ended_at: row.try_get("", "ended_at")?,
         recording_storage_key: row.try_get("", "recording_storage_key")?,
+        settings_json: row.try_get("", "settings_json")?,
         created_at: row.try_get("", "created_at")?,
     })
 }
@@ -217,14 +423,14 @@ pub async fn list_sessions(
     State(state): State<LiveState>,
 ) -> Result<Json<LiveResponse<Vec<LiveSessionDto>>>, LiveApiError> {
     let backend = state.db.get_database_backend();
-    let rows = if caller.can_manage_sessions {
+    let rows = if caller.can_observe_sessions {
         state
             .db
             .query_all(Statement::from_sql_and_values(
                 backend,
                 "SELECT id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id,
                         host_user_id, title, title_ar, provider, room_name, external_join_url,
-                        status, scheduled_start_at, started_at, ended_at, recording_storage_key, created_at
+                        status, scheduled_start_at, started_at, ended_at, recording_storage_key, settings_json, created_at
                  FROM live_sessions
                  WHERE org_id = $1
                    AND ($2 IS NULL OR section_subject_id = $2)
@@ -238,6 +444,42 @@ pub async fn list_sessions(
                 ],
             ))
             .await?
+    } else if caller.can_manage_sessions {
+        let user_id = caller
+            .user_id
+            .ok_or_else(|| LiveApiError::unauthorized("User session required"))?;
+        state
+            .db
+            .query_all(Statement::from_sql_and_values(
+                backend,
+                "SELECT ls.id, ls.org_id, ls.section_subject_id, ls.scheduled_lesson_id, ls.lms_lesson_id,
+                        ls.host_user_id, ls.title, ls.title_ar, ls.provider, ls.room_name, ls.external_join_url,
+                        ls.status, ls.scheduled_start_at, ls.started_at, ls.ended_at, ls.recording_storage_key, ls.settings_json, ls.created_at
+                 FROM live_sessions ls
+                 WHERE ls.org_id = $1
+                   AND ($2 IS NULL OR ls.section_subject_id = $2)
+                   AND ($3 IS NULL OR ls.status = $3)
+                   AND (
+                       ls.host_user_id = $4
+                       OR ls.section_subject_id IS NULL
+                       OR EXISTS (
+                           SELECT 1
+                           FROM section_subjects ss
+                           INNER JOIN employees e ON e.org_id = ls.org_id AND e.user_id = $4 AND e.is_deleted = false
+                           WHERE ss.id = ls.section_subject_id
+                             AND (ss.instructor_id = e.id OR ss.assistant_instructor_id = e.id OR ss.substitute_instructor_id = e.id)
+                       )
+                   )
+                 ORDER BY COALESCE(ls.scheduled_start_at, ls.created_at) DESC
+                 LIMIT 100",
+                vec![
+                    caller.org_id.into(),
+                    query.section_subject_id.into(),
+                    query.status.into(),
+                    user_id.into(),
+                ],
+            ))
+            .await?
     } else {
         let user_id = caller
             .user_id
@@ -248,7 +490,7 @@ pub async fn list_sessions(
                 backend,
                 "SELECT ls.id, ls.org_id, ls.section_subject_id, ls.scheduled_lesson_id, ls.lms_lesson_id,
                         ls.host_user_id, ls.title, ls.title_ar, ls.provider, ls.room_name, ls.external_join_url,
-                        ls.status, ls.scheduled_start_at, ls.started_at, ls.ended_at, ls.recording_storage_key, ls.created_at
+                        ls.status, ls.scheduled_start_at, ls.started_at, ls.ended_at, ls.recording_storage_key, ls.settings_json, ls.created_at
                  FROM live_sessions ls
                  WHERE ls.org_id = $1
                    AND ($2 IS NULL OR ls.section_subject_id = $2)
@@ -265,6 +507,13 @@ pub async fn list_sessions(
                              AND s.is_deleted = false
                              AND LOWER(e.status) = 'active'
                        )
+                       OR EXISTS (
+                           SELECT 1
+                           FROM section_subjects ss
+                           INNER JOIN employees emp ON emp.org_id = ls.org_id AND emp.user_id = $4 AND emp.is_deleted = false
+                           WHERE ss.id = ls.section_subject_id
+                             AND (ss.instructor_id = emp.id OR ss.assistant_instructor_id = emp.id OR ss.substitute_instructor_id = emp.id)
+                       )
                    )
                  ORDER BY COALESCE(ls.scheduled_start_at, ls.created_at) DESC
                  LIMIT 100",
@@ -278,10 +527,27 @@ pub async fn list_sessions(
             .await?
     };
 
-    let sessions = rows
+    let mut sessions = rows
         .iter()
         .map(row_to_session_dto)
         .collect::<Result<Vec<_>, _>>()?;
+
+    if caller.can_observe_sessions
+        && let Some(ref units) = caller.org_unit_scope
+    {
+        let mut filtered = Vec::with_capacity(sessions.len());
+        for s in sessions {
+            if let Some(ss_id) = s.section_subject_id {
+                if section_subject_in_scope(&state.db, caller.org_id, ss_id, units).await? {
+                    filtered.push(s);
+                }
+            } else {
+                filtered.push(s);
+            }
+        }
+        sessions = filtered;
+    }
+
     Ok(LiveResponse::ok(sessions))
 }
 
@@ -299,6 +565,15 @@ pub async fn create_session(
     let host_user_id = caller
         .user_id
         .ok_or_else(|| LiveApiError::unauthorized("User session required"))?;
+
+    if let Some(ss_id) = req.section_subject_id
+        && !caller.can_observe_sessions
+        && !teacher_owns_section_subject(&state.db, caller.org_id, host_user_id, ss_id).await?
+    {
+        return Err(LiveApiError::forbidden(
+            "You can only create sessions for classes assigned to you",
+        ));
+    }
 
     let title = req.title.trim();
     if title.is_empty() {
@@ -344,6 +619,7 @@ pub async fn create_session(
             "external_join_url must start with https:// or http://",
         ));
     }
+    let settings_json = normalize_settings_json(req.settings_json.as_deref())?;
     let now = Utc::now();
 
     state
@@ -368,7 +644,7 @@ pub async fn create_session(
                 room_name.clone().into(),
                 external_join_url.clone().into(),
                 req.scheduled_start_at.into(),
-                req.settings_json.into(),
+                settings_json.clone().into(),
                 now.into(),
                 now.into(),
             ],
@@ -392,6 +668,7 @@ pub async fn create_session(
         started_at: None,
         ended_at: None,
         recording_storage_key: None,
+        settings_json,
         created_at: now,
     }))
 }
@@ -430,10 +707,18 @@ pub async fn update_session(
     State(state): State<LiveState>,
     Json(req): Json<UpdateLiveSessionRequest>,
 ) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
-    if !caller.can_manage_sessions {
-        return Err(LiveApiError::forbidden(
-            "Insufficient permission to manage live sessions",
-        ));
+    ensure_manage_session_ownership(&state.db, &caller, session_id).await?;
+    if let Some(ss_id) = req.section_subject_id
+        && !caller.can_observe_sessions
+    {
+        let user_id = caller
+            .user_id
+            .ok_or_else(|| LiveApiError::unauthorized("User session required"))?;
+        if !teacher_owns_section_subject(&state.db, caller.org_id, user_id, ss_id).await? {
+            return Err(LiveApiError::forbidden(
+                "You can only assign sessions to classes assigned to you",
+            ));
+        }
     }
 
     let title = req.title.trim().to_string();
@@ -464,6 +749,7 @@ pub async fn update_session(
         ));
     }
 
+    let settings_json = normalize_settings_json(req.settings_json.as_deref())?;
     let now = Utc::now();
     let backend = state.db.get_database_backend();
     let res = state
@@ -471,7 +757,9 @@ pub async fn update_session(
         .execute(Statement::from_sql_and_values(
             backend,
             "UPDATE live_sessions
-             SET title = $3, title_ar = $4, provider = $5, external_join_url = $6, scheduled_start_at = $7, updated_at = $8
+             SET title = $3, title_ar = $4, provider = $5, external_join_url = $6,
+                 section_subject_id = $7, scheduled_lesson_id = $8, lms_lesson_id = $9,
+                 scheduled_start_at = $10, settings_json = $11, updated_at = $12
              WHERE org_id = $1 AND id = $2",
             vec![
                 caller.org_id.into(),
@@ -485,7 +773,11 @@ pub async fn update_session(
                     .into(),
                 provider.into(),
                 external_join_url.into(),
+                req.section_subject_id.into(),
+                req.scheduled_lesson_id.into(),
+                req.lms_lesson_id.into(),
                 req.scheduled_start_at.into(),
+                settings_json.into(),
                 now.into(),
             ],
         ))
@@ -500,7 +792,7 @@ pub async fn update_session(
             backend,
             "SELECT id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id,
                     host_user_id, title, title_ar, provider, room_name, external_join_url,
-                    status, scheduled_start_at, started_at, ended_at, recording_storage_key, created_at
+                    status, scheduled_start_at, started_at, ended_at, recording_storage_key, settings_json, created_at
              FROM live_sessions WHERE org_id = $1 AND id = $2",
             vec![caller.org_id.into(), session_id.into()],
         ))
@@ -516,11 +808,7 @@ pub async fn delete_session(
     Path(session_id): Path<Uuid>,
     State(state): State<LiveState>,
 ) -> Result<Json<LiveResponse<()>>, LiveApiError> {
-    if !caller.can_manage_sessions {
-        return Err(LiveApiError::forbidden(
-            "Insufficient permission to manage live sessions",
-        ));
-    }
+    ensure_manage_session_ownership(&state.db, &caller, session_id).await?;
 
     let backend = state.db.get_database_backend();
     state
@@ -553,11 +841,7 @@ async fn update_session_status(
     db: &DatabaseConnection,
     next_status: &str,
 ) -> Result<Json<LiveResponse<LiveSessionDto>>, LiveApiError> {
-    if !caller.can_manage_sessions {
-        return Err(LiveApiError::forbidden(
-            "Insufficient permission to manage live sessions",
-        ));
-    }
+    ensure_manage_session_ownership(db, &caller, session_id).await?;
 
     let now = Utc::now();
     let backend = db.get_database_backend();
@@ -588,7 +872,7 @@ async fn update_session_status(
             backend,
             "SELECT id, org_id, section_subject_id, scheduled_lesson_id, lms_lesson_id,
                     host_user_id, title, title_ar, provider, room_name, external_join_url,
-                    status, scheduled_start_at, started_at, ended_at, recording_storage_key, created_at
+                    status, scheduled_start_at, started_at, ended_at, recording_storage_key, settings_json, created_at
              FROM live_sessions WHERE org_id = $1 AND id = $2",
             vec![caller.org_id.into(), session_id.into()],
         ))
@@ -644,6 +928,7 @@ fn resolve_livekit_client_url(configured_url: &str, headers: &HeaderMap) -> Stri
 pub async fn join_token(
     Extension(caller): Extension<LiveCaller>,
     headers: HeaderMap,
+    Query(query): Query<JoinTokenQuery>,
     Path(session_id): Path<Uuid>,
     State(state): State<LiveState>,
 ) -> Result<Json<LiveResponse<JoinTokenResponseDto>>, LiveApiError> {
@@ -657,7 +942,7 @@ pub async fn join_token(
         .query_one(Statement::from_sql_and_values(
             backend,
             "SELECT id, section_subject_id, scheduled_lesson_id, host_user_id, provider,
-                    room_name, external_join_url, status, started_at
+                    room_name, external_join_url, status, started_at, settings_json
              FROM live_sessions WHERE org_id = $1 AND id = $2",
             vec![caller.org_id.into(), session_id.into()],
         ))
@@ -672,32 +957,70 @@ pub async fn join_token(
     }
 
     let host_user_id: Uuid = session_row.try_get("", "host_user_id")?;
-    let is_host = caller.can_manage_sessions || host_user_id == user_id;
-    if !is_host && status != "live" {
-        return Err(LiveApiError::bad_request(
-            "This live session has not started yet",
-        ));
-    }
-
     let section_subject_id: Option<Uuid> = session_row.try_get("", "section_subject_id")?;
     let scheduled_lesson_id: Option<Uuid> = session_row.try_get("", "scheduled_lesson_id")?;
     let started_at: Option<DateTime<Utc>> = session_row.try_get("", "started_at")?;
 
-    // Resolve student_id if caller is a student, and enforce section enrollment when section_subject_id is set.
-    let student_id = resolve_and_authorize_student(
-        &state.db,
-        caller.org_id,
-        user_id,
-        section_subject_id,
-        is_host,
-    )
-    .await?;
+    let is_assigned_teacher = match section_subject_id {
+        Some(ss_id) => {
+            teacher_owns_section_subject(&state.db, caller.org_id, user_id, ss_id).await?
+        }
+        None => false,
+    };
+    let is_session_host = host_user_id == user_id || is_assigned_teacher;
+    let requested_mode = query.mode.as_deref().unwrap_or("auto");
 
-    let role = if is_host { "host" } else { "student" };
+    let (role, is_hidden) = if caller.can_observe_sessions
+        && (requested_mode == "observer_hidden"
+            || requested_mode == "observer_visible"
+            || !is_session_host)
+    {
+        if let (Some(units), Some(ss_id)) = (caller.org_unit_scope.as_deref(), section_subject_id)
+            && !section_subject_in_scope(&state.db, caller.org_id, ss_id, units).await?
+        {
+            return Err(LiveApiError::forbidden(
+                "Session is outside your organizational unit scope",
+            ));
+        }
+        if status != "live" && !is_session_host {
+            return Err(LiveApiError::bad_request(
+                "This live session has not started yet",
+            ));
+        }
+        ("observer", requested_mode == "observer_hidden")
+    } else if is_session_host {
+        ("host", false)
+    } else {
+        if status != "live" {
+            return Err(LiveApiError::bad_request(
+                "This live session has not started yet",
+            ));
+        }
+        ("student", false)
+    };
+
+    // Only enforce student enrollment & record student_id when joining as a student.
+    let student_id = if role == "student" {
+        resolve_and_authorize_student(&state.db, caller.org_id, user_id, section_subject_id, false)
+            .await?
+    } else {
+        None
+    };
+
     let now = Utc::now();
     let provider: String = session_row.try_get("", "provider")?;
     let room_name: String = session_row.try_get("", "room_name")?;
     let external_join_url: Option<String> = session_row.try_get("", "external_join_url")?;
+    let settings_json: Option<String> = session_row.try_get("", "settings_json")?;
+    let student_media_mode = parse_student_media_mode(settings_json.as_deref());
+    let (
+        can_publish,
+        can_publish_sources,
+        can_publish_audio,
+        can_publish_video,
+        can_publish_screen,
+        can_publish_data,
+    ) = resolve_media_permissions(role, &student_media_mode, is_hidden);
 
     // Upsert participant record
     let participant_id = Uuid::new_v4();
@@ -745,10 +1068,12 @@ pub async fn join_token(
             VideoGrant {
                 room_join: true,
                 room: room_name.clone(),
-                room_admin: is_host,
-                can_publish: is_host,
+                room_admin: role == "host",
+                can_publish,
+                can_publish_sources,
                 can_subscribe: true,
-                can_publish_data: true,
+                can_publish_data,
+                hidden: if is_hidden { Some(true) } else { None },
             },
             900,
         )
@@ -761,6 +1086,11 @@ pub async fn join_token(
             provider,
             room_name,
             role: role.to_string(),
+            is_hidden,
+            student_media_mode,
+            can_publish_audio,
+            can_publish_video,
+            can_publish_screen,
             server_url: Some(resolved_url),
             token: Some(token),
             external_join_url: None,
@@ -785,6 +1115,11 @@ pub async fn join_token(
             provider,
             room_name,
             role: role.to_string(),
+            is_hidden,
+            student_media_mode,
+            can_publish_audio,
+            can_publish_video,
+            can_publish_screen,
             server_url: None,
             token: None,
             external_join_url,
@@ -1143,4 +1478,62 @@ async fn record_lms_live_completion(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn student_media_mode_parsing_and_permissions() {
+        assert_eq!(parse_student_media_mode(None), "listen_only");
+        assert_eq!(parse_student_media_mode(Some("{}")), "listen_only");
+        assert_eq!(
+            parse_student_media_mode(Some(r#"{"student_media_mode":"audio_only"}"#)),
+            "audio_only"
+        );
+        assert_eq!(
+            parse_student_media_mode(Some(r#"{"student_media_mode":"audio_video"}"#)),
+            "audio_video"
+        );
+
+        assert_eq!(
+            resolve_media_permissions("host", "listen_only", false),
+            (true, None, true, true, true, true)
+        );
+        assert_eq!(
+            resolve_media_permissions("observer", "audio_video", true),
+            (false, None, false, false, false, false)
+        );
+        assert_eq!(
+            resolve_media_permissions("observer", "audio_video", false),
+            (false, None, false, false, false, true)
+        );
+        assert_eq!(
+            resolve_media_permissions("student", "listen_only", false),
+            (false, None, false, false, false, true)
+        );
+        assert_eq!(
+            resolve_media_permissions("student", "audio_only", false),
+            (
+                true,
+                Some(vec!["microphone".to_string()]),
+                true,
+                false,
+                false,
+                true
+            )
+        );
+        assert_eq!(
+            resolve_media_permissions("student", "audio_video", false),
+            (
+                true,
+                Some(vec!["microphone".to_string(), "camera".to_string()]),
+                true,
+                true,
+                false,
+                true
+            )
+        );
+    }
 }

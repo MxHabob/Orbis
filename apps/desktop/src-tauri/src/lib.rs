@@ -197,6 +197,7 @@ pub fn run() {
                 })
                 .build()
                 .unwrap();
+            configure_webview_media_permissions(&window);
             let window_for_close = window.clone();
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -409,3 +410,33 @@ pub fn run() {
             _ => {}
         });
 }
+
+#[cfg(target_os = "linux")]
+fn configure_webview_media_permissions(window: &tauri::WebviewWindow) {
+    use webkit2gtk::glib::ObjectExt;
+    use webkit2gtk::{
+        DeviceInfoPermissionRequest, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
+        WebViewExt,
+    };
+
+    let _ = window.with_webview(|webview| {
+        let wk = webview.inner();
+        if let Some(settings) = WebViewExt::settings(&wk) {
+            settings.set_enable_webrtc(true);
+            settings.set_enable_media_stream(true);
+            settings.set_enable_mediasource(true);
+        }
+        wk.connect_permission_request(|_, request| {
+            if request.is::<UserMediaPermissionRequest>()
+                || request.is::<DeviceInfoPermissionRequest>()
+            {
+                request.allow();
+                return true;
+            }
+            false
+        });
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn configure_webview_media_permissions(_window: &tauri::WebviewWindow) {}

@@ -5,7 +5,7 @@ import { page } from "$app/state";
 import * as m from "#lib/paraglide/messages";
 import { localizeHref } from "#lib/paraglide/runtime";
 import { api } from "#lib/api";
-import type { JoinTokenResponseDto } from "#lib/api/domains/live";
+import type { JoinTokenResponseDto, LiveJoinMode } from "#lib/api/domains/live";
 import { localizedTitle } from "#lib/features/learning/queries";
 import LivePrejoin from "#lib/features/live/components/live-prejoin.svelte";
 import LiveRoomStage from "#lib/features/live/components/live-room-stage.svelte";
@@ -38,8 +38,13 @@ async function initSession() {
   errorMessage = null;
 
   try {
+    const modeParam = page.url.searchParams.get("mode");
+    const joinMode: LiveJoinMode | undefined =
+      modeParam === "observer_hidden" || modeParam === "observer_visible"
+        ? modeParam
+        : undefined;
     const [tokenRes, sessions] = await Promise.all([
-      api.getLiveJoinToken(sessionId),
+      api.getLiveJoinToken(sessionId, joinMode),
       api.listLiveSessions().catch(() => []),
     ]);
 
@@ -103,6 +108,8 @@ onMount(() => {
   <LivePrejoin
     {roomTitle}
     isHost={activeRoom.role === "host"}
+    canPublishAudio={activeRoom.can_publish_audio ?? activeRoom.role === "host"}
+    canPublishVideo={activeRoom.can_publish_video ?? activeRoom.role === "host"}
     onCancel={backToSessions}
     onJoin={(opts) => {
       joinMicOn = opts.micOn;
@@ -116,6 +123,9 @@ onMount(() => {
     token={activeRoom.token}
     {roomTitle}
     role={activeRoom.role}
+    canPublishAudio={activeRoom.can_publish_audio ?? activeRoom.role === "host"}
+    canPublishVideo={activeRoom.can_publish_video ?? activeRoom.role === "host"}
+    canPublishScreen={activeRoom.can_publish_screen ?? activeRoom.role === "host"}
     initialMicOn={joinMicOn}
     initialCamOn={joinCamOn}
     onLeave={backToSessions}
