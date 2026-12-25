@@ -268,6 +268,16 @@ export function createSectionSubjectsQuery(
   }));
 }
 
+/** All active section-subject assignments across the organization. */
+export function createAllSectionSubjectsQuery(orgId: () => string) {
+  return createQuery<SectionSubjectDto[]>(() => ({
+    queryKey: queryKeys.academic.SectionSubjects(orgId(), "all"),
+    queryFn: () => api.listSectionSubjects(),
+    enabled: !!orgId(),
+    staleTime: 5 * 60 * 1000,
+  }));
+}
+
 /** All rooms available in the organization. */
 export function createRoomsQuery(orgId: () => string) {
   return createQuery<RoomDto[]>(() => ({

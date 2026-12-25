@@ -2,10 +2,28 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.53",
+      "releaseDate": "2026-12-25",
+      "title": "Orbis v1.2.53",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "cascading section-subject selectors, translations, and WebRTC guard (web,desktop)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.52",
       "releaseDate": "2026-12-25",
       "title": "Orbis v1.2.52",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Added teacher/supervisor role scoping and silent observer mode across Orbis Live and Orbis Learning, granular student audio/video permissions, Desktop WebRTC/CSP production fixes, and Mobile institution selector & Orbis Live UX improvements.",
       "sections": [
         {
           "type": "feature",

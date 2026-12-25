@@ -415,12 +415,18 @@ pub fn run() {
 fn configure_webview_media_permissions(window: &tauri::WebviewWindow) {
     use webkit2gtk::glib::ObjectExt;
     use webkit2gtk::{
-        DeviceInfoPermissionRequest, PermissionRequestExt, SettingsExt, UserMediaPermissionRequest,
-        WebViewExt,
+        DeviceInfoPermissionRequest, PermissionRequestExt, SecurityManagerExt, SettingsExt,
+        UserMediaPermissionRequest, WebContextExt, WebViewExt,
     };
 
     let _ = window.with_webview(|webview| {
         let wk = webview.inner();
+        if let Some(ctx) = WebViewExt::context(&wk)
+            && let Some(sec) = ctx.security_manager()
+        {
+            sec.register_uri_scheme_as_secure("tauri");
+            sec.register_uri_scheme_as_cors_enabled("tauri");
+        }
         if let Some(settings) = WebViewExt::settings(&wk) {
             settings.set_enable_webrtc(true);
             settings.set_enable_media_stream(true);

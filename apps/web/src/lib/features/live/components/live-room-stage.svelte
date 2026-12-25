@@ -336,8 +336,22 @@ async function connectRoom() {
     room = lkRoom;
   } catch (err) {
     isConnecting = false;
-    toast.error(m.live_connect_failed());
-    console.error("LiveKit connect error:", err);
+    const rawDetail = err instanceof Error ? err.message : String(err ?? "");
+    const lower = rawDetail.toLowerCase();
+    if (
+      lower.includes("doesn't seem to be supported") ||
+      lower.includes("webrtc")
+    ) {
+      toast.error(m.live_webrtc_unsupported());
+    } else {
+      const sanitized = rawDetail.replace(/livekit/gi, "Orbis Live").trim();
+      toast.error(
+        sanitized
+          ? `${m.live_connect_failed()}: ${sanitized}`
+          : m.live_connect_failed(),
+      );
+    }
+    console.error("Orbis Live connect error:", serverUrl, err);
   }
 }
 
@@ -593,7 +607,7 @@ onDestroy(() => {
 
         {#if sidebarTab === "participants"}
           <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-xs">
-            {#each participantList as p (p.identity)}
+            {#each participantList as p, idx (`${p.identity}-${p.isLocal ? "local" : "remote"}-${idx}`)}
               <div class="flex items-center justify-between rounded-md border border-border/60 bg-muted/20 px-3 py-2">
                 <div class="flex min-w-0 items-center gap-2">
                   <span
@@ -731,8 +745,8 @@ onDestroy(() => {
           variant={layoutMode === "speaker" ? "secondary" : "outline"}
           size="icon"
           class="h-9 w-9 rounded-full"
-          title={layoutMode === "speaker" ? "Speaker View" : "Grid View"}
-          aria-label={layoutMode === "speaker" ? "Speaker View" : "Grid View"}
+          title={layoutMode === "speaker" ? m.live_speaker_view() : m.live_grid_view()}
+          aria-label={layoutMode === "speaker" ? m.live_speaker_view() : m.live_grid_view()}
           onclick={() => {
             layoutMode = layoutMode === "grid" ? "speaker" : "grid";
             saveWebLivePreferences({
@@ -751,8 +765,8 @@ onDestroy(() => {
             variant={deviceMenuOpen ? "secondary" : "outline"}
             size="icon"
             class="h-9 w-9 rounded-full"
-            title="Devices"
-            aria-label="Devices"
+            title={m.live_devices()}
+            aria-label={m.live_devices()}
             onclick={() => {
               deviceMenuOpen = !deviceMenuOpen;
               if (deviceMenuOpen) void loadDevices();
