@@ -70,6 +70,21 @@ const form = new FormController<
 
 const moduleById = $derived(new Map(modules.map((mod) => [mod.id, mod])));
 
+function lessonTypeLabel(type: LessonType): string {
+  switch (type) {
+    case "article":
+      return m.learning_lesson_type_article();
+    case "video":
+      return m.learning_lesson_type_video();
+    case "scorm":
+      return m.learning_lesson_type_scorm();
+    case "h5p":
+      return m.learning_lesson_type_h5p();
+    case "quiz":
+      return m.learning_lesson_type_quiz();
+  }
+}
+
 function fieldError(field: string): string | undefined {
   return form.errors[field]?.[0];
 }
@@ -147,8 +162,8 @@ async function handleSubmit(e: SubmitEvent) {
     <BilingualNameFields
       arId="lesson_title_ar"
       enId="lesson_title_en"
-      arLabel={m.learning_course_title_ar()}
-      enLabel={m.learning_course_title_en()}
+      arLabel={m.learning_lesson_title_ar()}
+      enLabel={m.learning_lesson_title_en()}
       bind:arValue={form.values.title_ar}
       bind:enValue={form.values.title}
       arError={fieldError("title_ar")}
@@ -171,14 +186,14 @@ async function handleSubmit(e: SubmitEvent) {
           onValueChange={(v) => form.setField("lesson_type", v as LessonType)}
         >
           <SelectTrigger class="w-full">
-            <span>{form.values.lesson_type.toUpperCase()}</span>
+            <span>{lessonTypeLabel(form.values.lesson_type)}</span>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="article">Article</SelectItem>
-            <SelectItem value="video">Video</SelectItem>
-            <SelectItem value="scorm">SCORM 1.2 / 2004</SelectItem>
-            <SelectItem value="h5p">H5P Interactive</SelectItem>
-            <SelectItem value="quiz">Quiz</SelectItem>
+            <SelectItem value="article">{m.learning_lesson_type_article()}</SelectItem>
+            <SelectItem value="video">{m.learning_lesson_type_video()}</SelectItem>
+            <SelectItem value="scorm">{m.learning_lesson_type_scorm()}</SelectItem>
+            <SelectItem value="h5p">{m.learning_lesson_type_h5p()}</SelectItem>
+            <SelectItem value="quiz">{m.learning_lesson_type_quiz()}</SelectItem>
           </SelectContent>
         </Select>
       {/snippet}

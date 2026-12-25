@@ -23,6 +23,9 @@ let roomTitle = $state<string>("");
 let prejoinConfirmed = $state(false);
 let joinMicOn = $state(false);
 let joinCamOn = $state(false);
+const webrtcSupported =
+  typeof window !== "undefined" &&
+  typeof window.RTCPeerConnection !== "undefined";
 
 function backToSessions() {
   void goto(localizeHref(`/${orgId}/live`));
@@ -103,6 +106,22 @@ onMount(() => {
     <Button variant="outline" size="sm" onclick={backToSessions}>
       {m.live_leave()}
     </Button>
+  </div>
+{:else if !webrtcSupported}
+  <div class="flex h-full w-full items-center justify-center bg-background p-6">
+    <div class="w-full max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-center shadow-sm">
+      <h1 class="text-lg font-semibold text-foreground">
+        {roomTitle || m.live_room_title()}
+      </h1>
+      <p class="text-sm leading-relaxed text-muted-foreground">
+        {m.live_webrtc_unsupported()}
+      </p>
+      <div class="flex items-center justify-center pt-2">
+        <Button variant="outline" onclick={backToSessions}>
+          {m.live_leave()}
+        </Button>
+      </div>
+    </div>
   </div>
 {:else if !prejoinConfirmed}
   <LivePrejoin

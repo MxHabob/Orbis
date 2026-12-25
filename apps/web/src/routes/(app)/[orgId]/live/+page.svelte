@@ -234,7 +234,7 @@ onMount(() => {
       </div>
     {:else}
       <div class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-5">
-        {#each filteredSessions as session (session.id)}
+        {#each filteredSessions as session, idx (`${session.id}-${idx}`)}
           <Card class="group flex h-full min-w-0 flex-col justify-between transition-all hover:border-border-hover">
             <CardHeader class="px-4 py-3">
               <div class="flex w-full min-w-0 items-center justify-between gap-2">

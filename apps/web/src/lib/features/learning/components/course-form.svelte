@@ -1,23 +1,22 @@
 <script lang="ts">
 import { untrack } from "svelte";
+import { page } from "$app/state";
 import { z } from "zod";
 import * as m from "#lib/paraglide/messages";
 import type { SectionSubjectDto, SubjectDto } from "#lib/api";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
+import SubjectSelect from "#lib/features/academics/components/subject-select.svelte";
 import {
-  createLearningMutations,
-  localizedTitle,
-} from "#lib/features/learning/queries";
+  createAllSectionSubjectsQuery,
+  createSubjectsQuery,
+} from "#lib/features/academics/queries";
+import { createLearningMutations } from "#lib/features/learning/queries";
 import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
+import { authStore } from "#lib/stores";
 import { FormField, toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Button } from "@orbis/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 
 const courseSchema = z
@@ -56,6 +55,41 @@ let {
 } = $props();
 
 const { createCourse } = createLearningMutations();
+const resolvedOrgId = $derived(
+  page.params.orgId || authStore.orgId || "default",
+);
+const allSectionSubjectsQuery = createAllSectionSubjectsQuery(() => resolvedOrgId);
+const allSubjectsQuery = createSubjectsQuery(() => resolvedOrgId);
+
+const effectiveSectionSubjects = $derived(
+  sectionSubjects.length > 0
+    ? sectionSubjects
+    : (allSectionSubjectsQuery.data ?? []),
+);
+const effectiveSubjects = $derived(
+  subjects.length > 0 ? subjects : (allSubjectsQuery.data ?? []),
+);
+
+const initialSectionId = untrack(() => {
+  if (!initialSectionSubjectId) return "";
+  return (
+    effectiveSectionSubjects.find((ss) => ss.id === initialSectionSubjectId)
+      ?.section_id ?? ""
+  );
+});
+
+let selectedSectionId = $state(initialSectionId);
+
+const filteredSubjects = $derived.by(() => {
+  if (!selectedSectionId) return effectiveSubjects;
+  const assignedIds = new Set(
+    effectiveSectionSubjects
+      .filter((ss) => ss.section_id === selectedSectionId && ss.is_active)
+      .map((ss) => ss.subject_id),
+  );
+  if (assignedIds.size === 0) return effectiveSubjects;
+  return effectiveSubjects.filter((s) => assignedIds.has(s.id));
+});
 
 const form = new FormController<CourseDraft, z.infer<typeof courseSchema>>({
   initialValues: untrack(() => ({
@@ -67,7 +101,19 @@ const form = new FormController<CourseDraft, z.infer<typeof courseSchema>>({
   schema: courseSchema,
 });
 
-const subjectById = $derived(new Map(subjects.map((s) => [s.id, s])));
+function syncSectionSubject(sectionId: string, subjectId: string) {
+  if (!sectionId || !subjectId) {
+    form.setField("section_subject_id", "");
+    return;
+  }
+  const match = effectiveSectionSubjects.find(
+    (ss) =>
+      ss.section_id === sectionId &&
+      ss.subject_id === subjectId &&
+      ss.is_active,
+  );
+  form.setField("section_subject_id", match?.id ?? "");
+}
 
 function fieldError(field: string): string | undefined {
   return form.errors[field]?.[0];
@@ -131,63 +177,35 @@ async function handleSubmit(e: SubmitEvent) {
       failureMessage={m.bilingual_entry_failure()}
     />
 
-    <FormField id="course_subject" label={m.learning_subject_label()}>
+    <FormField id="course_section" label={m.learning_section_subject_label()}>
       {#snippet children()}
-        <Select
-          type="single"
-          value={form.values.subject_id}
-          onValueChange={(v) => form.setField("subject_id", v)}
-        >
-          <SelectTrigger class="w-full">
-            <span>
-              {form.values.subject_id
-                ? localizedTitle(
-                    subjectById.get(form.values.subject_id)?.name,
-                    subjectById.get(form.values.subject_id)?.name_ar,
-                  )
-                : "—"}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            {#each subjects as subject (subject.id)}
-              <SelectItem value={subject.id}>
-                {localizedTitle(subject.name, subject.name_ar)}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <SectionSelect
+          id="course_section"
+          value={selectedSectionId || null}
+          showAllOption
+          onchange={(v) => {
+            const nextSectionId = v ?? "";
+            selectedSectionId = nextSectionId;
+            syncSectionSubject(nextSectionId, form.values.subject_id);
+          }}
+        />
       {/snippet}
     </FormField>
 
-    {#if sectionSubjects.length > 0}
-      <FormField id="course_section_subject" label={m.learning_section_subject_label()}>
-        {#snippet children()}
-          <Select
-            type="single"
-            value={form.values.section_subject_id}
-            onValueChange={(v) => form.setField("section_subject_id", v)}
-          >
-            <SelectTrigger class="w-full">
-              <span>
-                {form.values.section_subject_id
-                  ? form.values.section_subject_id.slice(0, 8)
-                  : "—"}
-              </span>
-            </SelectTrigger>
-            <SelectContent>
-              {#each sectionSubjects as ss (ss.id)}
-                {@const subj = subjectById.get(ss.subject_id)}
-                <SelectItem value={ss.id}>
-                  {subj
-                    ? localizedTitle(subj.name, subj.name_ar)
-                    : ss.id.slice(0, 8)}
-                </SelectItem>
-              {/each}
-            </SelectContent>
-          </Select>
-        {/snippet}
-      </FormField>
-    {/if}
+    <FormField id="course_subject" label={m.learning_subject_label()}>
+      {#snippet children()}
+        <SubjectSelect
+          id="course_subject"
+          items={filteredSubjects}
+          value={form.values.subject_id || null}
+          onchange={(v) => {
+            const nextSubjectId = v ?? "";
+            form.setField("subject_id", nextSubjectId);
+            syncSectionSubject(selectedSectionId, nextSubjectId);
+          }}
+        />
+      {/snippet}
+    </FormField>
   </div>
 
   <div class="px-6 py-3 border-t border-border/40 flex gap-2 justify-end shrink-0 bg-background/50">

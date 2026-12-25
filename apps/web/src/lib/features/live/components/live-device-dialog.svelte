@@ -38,7 +38,7 @@ let {
         <div class="space-y-1.5">
           <p class="font-semibold text-muted-foreground">{m.live_mic()}</p>
           <div class="space-y-1">
-            {#each audioInputs as dev (dev.deviceId)}
+            {#each audioInputs as dev, idx (dev.deviceId || `audio-${idx}`)}
               <Button
                 variant={selectedAudioId === dev.deviceId ? "default" : "outline"}
                 size="sm"
@@ -58,7 +58,7 @@ let {
         <div class="space-y-1.5">
           <p class="font-semibold text-muted-foreground">{m.live_camera()}</p>
           <div class="space-y-1">
-            {#each videoInputs as dev (dev.deviceId)}
+            {#each videoInputs as dev, idx (dev.deviceId || `video-${idx}`)}
               <Button
                 variant={selectedVideoId === dev.deviceId ? "default" : "outline"}
                 size="sm"

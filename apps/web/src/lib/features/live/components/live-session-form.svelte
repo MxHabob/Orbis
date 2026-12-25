@@ -1,14 +1,19 @@
 <script lang="ts">
-import { onMount, untrack } from "svelte";
+import { untrack } from "svelte";
 import { z } from "zod";
 import * as m from "#lib/paraglide/messages";
 import { api } from "#lib/api";
+import SectionSelect from "#lib/features/academics/components/section-select.svelte";
+import SubjectSelect from "#lib/features/academics/components/subject-select.svelte";
+import {
+  createAllSectionSubjectsQuery,
+  createSubjectsQuery,
+} from "#lib/features/academics/queries";
 import type {
   LiveProvider,
   LiveSessionDto,
   StudentMediaMode,
 } from "#lib/api/domains/live";
-import { localizedTitle } from "#lib/features/learning/queries";
 import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { FormField, toast } from "@orbis/ui";
@@ -91,11 +96,6 @@ type LiveSessionDraft = {
   scheduled_start_at: string;
 };
 
-type SectionSubjectOption = {
-  id: string;
-  label: string;
-};
-
 let {
   orgId,
   session = null,
@@ -109,35 +109,77 @@ let {
 } = $props();
 
 const isEdit = $derived(Boolean(session?.id));
-let sectionSubjectOptions = $state<SectionSubjectOption[]>([]);
 
-onMount(async () => {
-  try {
-    const [sectionSubjects, sections, subjects] = await Promise.all([
-      api.listSectionSubjects().catch(() => []),
-      api.listSections().catch(() => []),
-      api.listSubjects().catch(() => []),
-    ]);
-    const sectionMap = new Map(
-      sections.map((s) => [s.id, localizedTitle(s.name, s.name_ar)]),
+const allSectionSubjectsQuery = createAllSectionSubjectsQuery(() => orgId);
+const allSubjectsQuery = createSubjectsQuery(() => orgId);
+
+const allSectionSubjects = $derived(allSectionSubjectsQuery.data ?? []);
+const allSubjects = $derived(allSubjectsQuery.data ?? []);
+
+let selectedSectionId = $state(
+  untrack(() => {
+    if (!session?.section_subject_id) return "";
+    return (
+      allSectionSubjects.find((ss) => ss.id === session.section_subject_id)
+        ?.section_id ?? ""
     );
-    const subjectMap = new Map(
-      subjects.map((s) => [s.id, localizedTitle(s.name, s.name_ar)]),
+  }),
+);
+let selectedSubjectId = $state(
+  untrack(() => {
+    if (!session?.section_subject_id) return "";
+    return (
+      allSectionSubjects.find((ss) => ss.id === session.section_subject_id)
+        ?.subject_id ?? ""
     );
-    sectionSubjectOptions = sectionSubjects
-      .filter((ss) => ss.is_active)
-      .map((ss) => {
-        const sec = sectionMap.get(ss.section_id) ?? ss.section_id;
-        const sub = subjectMap.get(ss.subject_id) ?? ss.subject_id;
-        return {
-          id: ss.id,
-          label: `${sec} — ${sub}`,
-        };
-      });
-  } catch {
-    sectionSubjectOptions = [];
+  }),
+);
+
+$effect(() => {
+  if (
+    session?.section_subject_id &&
+    !selectedSectionId &&
+    allSectionSubjects.length > 0
+  ) {
+    const matched = allSectionSubjects.find(
+      (ss) => ss.id === session.section_subject_id,
+    );
+    if (matched) {
+      selectedSectionId = matched.section_id;
+      selectedSubjectId = matched.subject_id;
+    }
   }
 });
+
+const sectionSubjectsForSelectedSection = $derived(
+  selectedSectionId
+    ? allSectionSubjects.filter(
+        (ss) => ss.section_id === selectedSectionId && ss.is_active,
+      )
+    : [],
+);
+
+const filteredSubjects = $derived.by(() => {
+  if (!selectedSectionId) return allSubjects;
+  const ids = new Set(
+    sectionSubjectsForSelectedSection.map((ss) => ss.subject_id),
+  );
+  return allSubjects.filter((s) => ids.has(s.id));
+});
+
+function syncSectionSubject(sectionId: string, subjectId: string) {
+  if (!sectionId || !subjectId) {
+    form.values.section_subject_id = "";
+    return;
+  }
+  const match = allSectionSubjects.find(
+    (ss) =>
+      ss.section_id === sectionId &&
+      ss.subject_id === subjectId &&
+      ss.is_active,
+  );
+  form.values.section_subject_id = match?.id ?? "";
+}
 
 const form = new FormController<
   LiveSessionDraft,
@@ -184,14 +226,6 @@ function studentMediaModeLabel(mode: StudentMediaMode): string {
     default:
       return m.live_student_media_listen_only();
   }
-}
-
-function sectionSubjectLabel(id: string): string {
-  if (!id) return m.live_section_subject_all();
-  return (
-    sectionSubjectOptions.find((opt) => opt.id === id)?.label ??
-    m.live_section_subject_all()
-  );
 }
 
 async function handleSubmit(e: SubmitEvent) {
@@ -322,28 +356,46 @@ async function handleSubmit(e: SubmitEvent) {
 
     <FormField
       label={m.live_section_subject_label()}
-      id="live_section_subject_id"
+      id="live_section_id"
     >
       {#snippet children()}
-        <Select
-          type="single"
-          value={form.values.section_subject_id}
-          onValueChange={(value) => {
-            form.values.section_subject_id = value;
+        <SectionSelect
+          id="live_section_id"
+          {orgId}
+          value={selectedSectionId || null}
+          showAllOption
+          allOptionLabel={m.live_section_subject_all()}
+          placeholder={m.live_section_subject_all()}
+          onchange={(val) => {
+            const nextSectionId = val ?? "";
+            selectedSectionId = nextSectionId;
+            selectedSubjectId = "";
+            syncSectionSubject(nextSectionId, "");
           }}
-        >
-          <SelectTrigger class="w-full">
-            <span>{sectionSubjectLabel(form.values.section_subject_id)}</span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="">{m.live_section_subject_all()}</SelectItem>
-            {#each sectionSubjectOptions as opt (opt.id)}
-              <SelectItem value={opt.id}>{opt.label}</SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        />
       {/snippet}
     </FormField>
+
+    {#if selectedSectionId}
+      <FormField
+        label={m.learning_subject_label()}
+        id="live_subject_id"
+      >
+        {#snippet children()}
+          <SubjectSelect
+            id="live_subject_id"
+            {orgId}
+            items={filteredSubjects}
+            value={selectedSubjectId || null}
+            onchange={(val) => {
+              const nextSubjectId = val ?? "";
+              selectedSubjectId = nextSubjectId;
+              syncSectionSubject(selectedSectionId, nextSubjectId);
+            }}
+          />
+        {/snippet}
+      </FormField>
+    {/if}
 
     {#if form.values.provider === "livekit"}
       <FormField

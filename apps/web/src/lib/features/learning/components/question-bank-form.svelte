@@ -3,21 +3,13 @@ import { z } from "zod";
 import * as m from "#lib/paraglide/messages";
 import type { SubjectDto } from "#lib/api";
 import type { LmsQuestionBankDto } from "#lib/api/domains/learning";
-import {
-  createLearningMutations,
-  localizedTitle,
-} from "#lib/features/learning/queries";
+import SubjectSelect from "#lib/features/academics/components/subject-select.svelte";
+import { createLearningMutations } from "#lib/features/learning/queries";
 import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { FormField, toast } from "@orbis/ui";
 import { BilingualNameFields } from "@orbis/ui/bilingual-name-fields";
 import { Button } from "@orbis/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@orbis/ui/select";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 
 const bankSchema = z
@@ -50,8 +42,6 @@ const form = new FormController<
   initialValues: { title: "", title_ar: "", subject_id: "" },
   schema: bankSchema,
 });
-
-const subjectById = $derived(new Map(subjects.map((s) => [s.id, s])));
 
 function fieldError(field: string): string | undefined {
   return form.errors[field]?.[0];
@@ -115,29 +105,12 @@ async function handleSubmit(e: SubmitEvent) {
 
     <FormField id="bank_subject" label={m.learning_subject_label()}>
       {#snippet children()}
-        <Select
-          type="single"
-          value={form.values.subject_id}
-          onValueChange={(v) => form.setField("subject_id", v)}
-        >
-          <SelectTrigger class="w-full">
-            <span>
-              {form.values.subject_id
-                ? localizedTitle(
-                    subjectById.get(form.values.subject_id)?.name,
-                    subjectById.get(form.values.subject_id)?.name_ar,
-                  )
-                : "—"}
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            {#each subjects as subject (subject.id)}
-              <SelectItem value={subject.id}>
-                {localizedTitle(subject.name, subject.name_ar)}
-              </SelectItem>
-            {/each}
-          </SelectContent>
-        </Select>
+        <SubjectSelect
+          id="bank_subject"
+          items={subjects.length > 0 ? subjects : undefined}
+          value={form.values.subject_id || null}
+          onchange={(v) => form.setField("subject_id", v ?? "")}
+        />
       {/snippet}
     </FormField>
   </div>
