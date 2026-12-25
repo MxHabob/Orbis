@@ -2,18 +2,48 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.2.50",
-      "releaseDate": "2026-12-24",
-      "title": "Orbis v1.2.50",
+      "version": "1.2.51",
+      "releaseDate": "2026-12-25",
+      "title": "Orbis v1.2.51",
       "subtitle": "Discover what's new in this release.",
       "sections": [
         {
-          "type": "improvement",
-          "title": "Performance",
+          "type": "fix",
+          "title": "Fixed",
           "items": [
             {
-              "title": "Performance",
-              "description": "parallelize auth, readiness, and currency queries; fix(api,web): mulverse route params, bootstrap progress, and client error hook (api)"
+              "title": "Fixed",
+              "description": "apply WebKit route guard in production builds, LTR direction on url/email/tel inputs, and fix corrupted i18n example (web,ui,i18n)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.50",
+      "releaseDate": "2026-12-24",
+      "title": "Orbis v1.2.50",
+      "subtitle": "Major backend latency reductions for remote PostgreSQL deployments, fixed Mulverse deployment/endpoint routes in Axum 0.7, real bootstrap progress tracking, and client error diagnostics.",
+      "sections": [
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Parallelized `authenticated_session` DB queries (`tokio::join!`) and moved `touch_last_active` to a background task, eliminated the N+1 exchange-rate loop in `GET /api/v1/currencies`, and parallelized `system_service::get_readiness()`."
+            },
+            {
+              "title": "Fixed",
+              "description": "Fixed Axum 0.7 path parameter syntax (`:id` instead of `{id}`) on `/api/v1/orbis-mobile/deployments/:id` and `/api/v1/orbis-mobile/deployments/:id/endpoints`."
+            },
+            {
+              "title": "Fixed",
+              "description": "Replaced timer-driven bootstrap status rotation and artificial delay with real request-phase tracking (`bootstrapOrganization` -> `authStore.login`)."
+            },
+            {
+              "title": "Fixed",
+              "description": "Added `apps/web/src/hooks.client.ts` to log and surface real client error messages, and isolated `/connection` from unrelated `#lib/features/auth` exports."
             }
           ]
         }

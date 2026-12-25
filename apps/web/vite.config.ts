@@ -27,11 +27,9 @@ export default defineConfig(() => {
           const nodesStart = "export const nodes = [";
           const cleanId = id.split("?")[0].replace(/\\/g, "/");
           if (
-            (!cleanId.endsWith("/.svelte-kit/generated/dev/client/app.js") &&
-              !cleanId.endsWith("/.svelte-kit/generated/client/app.js") &&
-              !cleanId.endsWith(
-                "/.svelte-kit/generated/client-optimized/app.js",
-              )) ||
+            !/\/\.svelte-kit\/generated\/(?:(?:dev|build)\/)?client(?:-optimized)?\/app\.js$/.test(
+              cleanId,
+            ) ||
             !code.includes(nodesStart)
           )
             return;

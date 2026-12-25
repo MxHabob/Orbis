@@ -37,6 +37,10 @@ function handleKeyDown(
   onkeydown?.(e);
   handleEditableShortcutsKeydown(e, ref ?? e.currentTarget);
 }
+
+const resolvedDir = $derived(
+  dir ?? (type === "url" || type === "email" || type === "tel" ? "ltr" : undefined),
+);
 </script>
 
 {#if type === "file"}
@@ -63,7 +67,7 @@ function handleKeyDown(
 			className
 		)}
 		{type}
-		{dir}
+		dir={resolvedDir}
 		bind:value
 		onkeydown={handleKeyDown}
 		{...restProps}
