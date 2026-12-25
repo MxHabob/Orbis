@@ -54,6 +54,10 @@ function ControlCircleButton({
 
 export interface LiveControlsBarProps {
   isHost: boolean;
+  isObserver?: boolean;
+  canPublishAudio?: boolean;
+  canPublishVideo?: boolean;
+  canPublishScreen?: boolean;
   micActive: boolean;
   camActive: boolean;
   facingMode: "user" | "environment";
@@ -74,6 +78,10 @@ export interface LiveControlsBarProps {
 
 export function LiveControlsBar({
   isHost,
+  isObserver = false,
+  canPublishAudio = isHost,
+  canPublishVideo = isHost,
+  canPublishScreen = isHost,
   micActive,
   camActive,
   facingMode,
@@ -105,19 +113,21 @@ export function LiveControlsBar({
       }}
     >
       <View className="flex-row flex-wrap items-center justify-center gap-2 rounded-full border border-border bg-card/95 px-3 py-2 shadow-lg">
-        {isHost ? (
-          <>
-            <ControlCircleButton
-              label={micActive ? t("live_mute") : t("live_mic")}
-              onPress={onToggleMic}
-              backgroundColor={micActive ? theme.primary : theme.muted}
-            >
-              <Mic
-                size={20}
-                color={micActive ? theme.primaryForeground : theme.foreground}
-              />
-            </ControlCircleButton>
+        {canPublishAudio && (
+          <ControlCircleButton
+            label={micActive ? t("live_mute") : t("live_mic")}
+            onPress={onToggleMic}
+            backgroundColor={micActive ? theme.primary : theme.muted}
+          >
+            <Mic
+              size={20}
+              color={micActive ? theme.primaryForeground : theme.foreground}
+            />
+          </ControlCircleButton>
+        )}
 
+        {canPublishVideo && (
+          <>
             <ControlCircleButton
               label={camActive ? t("live_stop_camera") : t("live_camera")}
               onPress={onToggleCam}
@@ -145,29 +155,31 @@ export function LiveControlsBar({
                 }
               />
             </ControlCircleButton>
-
-            <ControlCircleButton
-              label={
-                isScreenShareEnabled
-                  ? t("live_stop_screen_share")
-                  : t("live_screen_share")
-              }
-              onPress={onToggleScreenShare}
-              backgroundColor={
-                isScreenShareEnabled ? theme.primary : theme.muted
-              }
-            >
-              <Computer
-                size={20}
-                color={
-                  isScreenShareEnabled
-                    ? theme.primaryForeground
-                    : theme.foreground
-                }
-              />
-            </ControlCircleButton>
           </>
-        ) : (
+        )}
+
+        {canPublishScreen && (
+          <ControlCircleButton
+            label={
+              isScreenShareEnabled
+                ? t("live_stop_screen_share")
+                : t("live_screen_share")
+            }
+            onPress={onToggleScreenShare}
+            backgroundColor={isScreenShareEnabled ? theme.primary : theme.muted}
+          >
+            <Computer
+              size={20}
+              color={
+                isScreenShareEnabled
+                  ? theme.primaryForeground
+                  : theme.foreground
+              }
+            />
+          </ControlCircleButton>
+        )}
+
+        {!isHost && !isObserver && (
           <ControlCircleButton
             label={handRaised ? t("live_lower_hand") : t("live_raise_hand")}
             onPress={onToggleHand}

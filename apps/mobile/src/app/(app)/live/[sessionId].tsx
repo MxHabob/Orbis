@@ -65,12 +65,18 @@ function ensureWebRtcGlobals() {
 function LiveClassroomStage({
   title,
   role,
+  canPublishAudio,
+  canPublishVideo,
+  canPublishScreen,
   initialPreferences,
   onLeave,
   onReconnect,
 }: {
   title: string;
   role: string;
+  canPublishAudio: boolean;
+  canPublishVideo: boolean;
+  canPublishScreen: boolean;
   initialPreferences?: MobileLivePreferences;
   onLeave: () => void;
   onReconnect: () => void;
@@ -106,10 +112,10 @@ function LiveClassroomStage({
     initialPreferences?.facingMode ?? "user",
   );
   const [micWanted, setMicWanted] = useState(
-    isHost ? (initialPreferences?.joinMicOn ?? true) : false,
+    canPublishAudio ? (initialPreferences?.joinMicOn ?? true) : false,
   );
   const [camWanted, setCamWanted] = useState(
-    isHost ? (initialPreferences?.joinCamOn ?? true) : false,
+    canPublishVideo ? (initialPreferences?.joinCamOn ?? true) : false,
   );
   const [speakerOn, setSpeakerOn] = useState(
     initialPreferences?.speakerOn ?? true,
@@ -575,6 +581,10 @@ function LiveClassroomStage({
       {controlsVisible && (
         <LiveControlsBar
           isHost={isHost}
+          isObserver={role === "observer"}
+          canPublishAudio={canPublishAudio}
+          canPublishVideo={canPublishVideo}
+          canPublishScreen={canPublishScreen}
           micActive={micActive}
           camActive={camActive}
           facingMode={facingMode}
@@ -719,6 +729,12 @@ export default function LiveSessionRoomScreen() {
         <LivePrejoinStage
           title={title || t("live_room_title")}
           isHost={activeRoom.role === "host"}
+          canPublishAudio={
+            activeRoom.can_publish_audio ?? activeRoom.role === "host"
+          }
+          canPublishVideo={
+            activeRoom.can_publish_video ?? activeRoom.role === "host"
+          }
           initialPreferences={prefsQuery.data}
           onCancel={() => router.back()}
           onJoin={(prefs) => setJoinedPrefs(prefs)}
@@ -763,6 +779,15 @@ export default function LiveSessionRoomScreen() {
         <LiveClassroomStage
           title={title || t("live_room_title")}
           role={activeRoom.role}
+          canPublishAudio={
+            activeRoom.can_publish_audio ?? activeRoom.role === "host"
+          }
+          canPublishVideo={
+            activeRoom.can_publish_video ?? activeRoom.role === "host"
+          }
+          canPublishScreen={
+            activeRoom.can_publish_screen ?? activeRoom.role === "host"
+          }
           initialPreferences={joinedPrefs}
           onReconnect={() => {
             void tokenQuery.refetch();

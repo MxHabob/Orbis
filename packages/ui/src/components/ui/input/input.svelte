@@ -39,7 +39,8 @@ function handleKeyDown(
 }
 
 const resolvedDir = $derived(
-  dir ?? (type === "url" || type === "email" || type === "tel" ? "ltr" : undefined),
+  dir ??
+    (type === "url" || type === "email" || type === "tel" ? "ltr" : undefined),
 );
 </script>
 

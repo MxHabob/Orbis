@@ -1698,3 +1698,39 @@ export function useAiChatMutation() {
     },
   });
 }
+
+export interface LiveSectionSubjectOption {
+  value: string;
+  label: string;
+}
+
+export function useLiveSectionSubjectsQuery(isArabic: boolean, enabled = true) {
+  return useQuery({
+    queryKey: ["live", "form-section-subjects", isArabic],
+    queryFn: async ({ signal }): Promise<LiveSectionSubjectOption[]> => {
+      const [ssRes, secRes, subRes] = await Promise.all([
+        api.listSectionSubjects({ signal }).catch(() => null),
+        api.listSections({ signal }).catch(() => null),
+        api.listSubjects({ signal }).catch(() => null),
+      ]);
+      const sectionSubjects = extractData<SectionSubjectDto[]>(ssRes) ?? [];
+      const sections = extractData<SectionDto[]>(secRes) ?? [];
+      const subjects = extractData<SubjectDto[]>(subRes) ?? [];
+      const secMap = new Map(
+        sections.map((s) => [s.id, isArabic && s.name_ar ? s.name_ar : s.name]),
+      );
+      const subMap = new Map(
+        subjects.map((s) => [s.id, isArabic && s.name_ar ? s.name_ar : s.name]),
+      );
+      return sectionSubjects
+        .filter((ss) => ss.is_active)
+        .map((ss) => ({
+          value: ss.id,
+          label: `${secMap.get(ss.section_id) ?? ss.section_id} — ${subMap.get(ss.subject_id) ?? ss.subject_id}`,
+        }));
+    },
+    enabled,
+    staleTime: STALE_TIME,
+    gcTime: GC_TIME,
+  });
+}

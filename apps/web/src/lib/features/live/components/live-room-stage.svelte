@@ -37,6 +37,9 @@ let {
   token,
   roomTitle,
   role,
+  canPublishAudio = role === "host",
+  canPublishVideo = role === "host",
+  canPublishScreen = role === "host",
   initialMicOn = false,
   initialCamOn = false,
   onLeave,
@@ -45,6 +48,9 @@ let {
   token: string;
   roomTitle: string;
   role: string;
+  canPublishAudio?: boolean;
+  canPublishVideo?: boolean;
+  canPublishScreen?: boolean;
   initialMicOn?: boolean;
   initialCamOn?: boolean;
   onLeave: () => void;
@@ -179,24 +185,24 @@ async function connectRoom() {
     isConnected = true;
     isConnecting = false;
     syncParticipants(lkRoom);
-    if (isHost) {
-      if (selectedAudioId) {
+    if (canPublishAudio || canPublishVideo) {
+      if (canPublishAudio && selectedAudioId) {
         await lkRoom
           .switchActiveDevice("audioinput", selectedAudioId)
           .catch(() => {});
       }
-      if (selectedVideoId) {
+      if (canPublishVideo && selectedVideoId) {
         await lkRoom
           .switchActiveDevice("videoinput", selectedVideoId)
           .catch(() => {});
       }
-      if (initialMicOn) {
+      if (canPublishAudio && initialMicOn) {
         await lkRoom.localParticipant
           .setMicrophoneEnabled(true)
           .catch(() => {});
         micEnabled = lkRoom.localParticipant.isMicrophoneEnabled;
       }
-      if (initialCamOn) {
+      if (canPublishVideo && initialCamOn) {
         const pub = await lkRoom.localParticipant
           .setCameraEnabled(true)
           .catch(() => undefined);
@@ -672,7 +678,7 @@ onDestroy(() => {
           : m.live_disconnected()}
     >
       {#snippet actions()}
-        {#if isHost}
+        {#if canPublishAudio}
           <Button
             variant={micEnabled ? "default" : "outline"}
             size="icon"
@@ -683,6 +689,8 @@ onDestroy(() => {
           >
             <Mic size={16} />
           </Button>
+        {/if}
+        {#if canPublishVideo}
           <Button
             variant={camEnabled ? "default" : "outline"}
             size="icon"
@@ -693,6 +701,8 @@ onDestroy(() => {
           >
             <Camera size={16} />
           </Button>
+        {/if}
+        {#if canPublishScreen}
           <Button
             variant={screenEnabled ? "default" : "outline"}
             size="icon"
@@ -703,7 +713,8 @@ onDestroy(() => {
           >
             <Computer size={16} />
           </Button>
-        {:else}
+        {/if}
+        {#if !isHost && role !== "observer"}
           <Button
             variant={handRaised ? "default" : "outline"}
             size="icon"
@@ -735,7 +746,7 @@ onDestroy(() => {
           <Computer size={16} />
         </Button>
 
-        {#if isHost && (audioInputs.length > 0 || videoInputs.length > 0)}
+        {#if (canPublishAudio || canPublishVideo) && (audioInputs.length > 0 || videoInputs.length > 0)}
           <Button
             variant={deviceMenuOpen ? "secondary" : "outline"}
             size="icon"

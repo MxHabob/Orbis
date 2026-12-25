@@ -122,12 +122,28 @@ pub async fn enforce_module_entitlement(
             .check(&ctx, Permission::LmsCourseWrite)
             .await
             .is_ok();
+        let can_observe_courses = state
+            .permission_checker
+            .check(&ctx, Permission::LmsCourseObserve)
+            .await
+            .is_ok();
+        let org_unit_scope = match ctx.user_id() {
+            Some(uid) => state
+                .permission_checker
+                .get_org_unit_scope(uid, ctx.tenant_id)
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
         request
             .extensions_mut()
             .insert(orbis_learning::api::LearningCaller {
                 org_id: ctx.tenant_id,
                 user_id: ctx.user_id(),
                 can_manage_courses,
+                can_observe_courses,
+                org_unit_scope,
             });
     }
     #[cfg(feature = "live")]
@@ -137,12 +153,36 @@ pub async fn enforce_module_entitlement(
             .check(&ctx, Permission::LiveSessionManage)
             .await
             .is_ok();
+        let can_observe_sessions = state
+            .permission_checker
+            .check(&ctx, Permission::LiveSessionObserve)
+            .await
+            .is_ok();
+        let can_read_sessions = can_manage_sessions
+            || can_observe_sessions
+            || state
+                .permission_checker
+                .check(&ctx, Permission::LiveSessionRead)
+                .await
+                .is_ok();
+        let org_unit_scope = match ctx.user_id() {
+            Some(uid) => state
+                .permission_checker
+                .get_org_unit_scope(uid, ctx.tenant_id)
+                .await
+                .ok()
+                .flatten(),
+            None => None,
+        };
         request
             .extensions_mut()
             .insert(orbis_live::api::LiveCaller {
                 org_id: ctx.tenant_id,
                 user_id: ctx.user_id(),
                 can_manage_sessions,
+                can_observe_sessions,
+                can_read_sessions,
+                org_unit_scope,
             });
     }
     Ok(next.run(request).await)

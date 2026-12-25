@@ -10,8 +10,23 @@ import {
 } from "@orbis/sdk";
 import { api } from "@/lib/api/client";
 
+export type MobileLiveProvider =
+  | "livekit"
+  | "external_zoom"
+  | "external_meet"
+  | "external_jitsi"
+  | "external_url";
+
+export type MobileStudentMediaMode =
+  | "listen_only"
+  | "audio_only"
+  | "audio_video";
+
 export interface MobileLiveSession {
   id: string;
+  section_subject_id?: string | null;
+  scheduled_lesson_id?: string | null;
+  lms_lesson_id?: string | null;
   title: string;
   title_ar?: string | null;
   provider: string;
@@ -19,6 +34,7 @@ export interface MobileLiveSession {
   external_join_url?: string | null;
   status: string;
   scheduled_start_at?: string | null;
+  settings_json?: string | null;
 }
 
 export interface MobileJoinTokenResponse {
@@ -26,6 +42,11 @@ export interface MobileJoinTokenResponse {
   provider: string;
   room_name: string;
   role: string;
+  is_hidden?: boolean;
+  student_media_mode?: string;
+  can_publish_audio?: boolean;
+  can_publish_video?: boolean;
+  can_publish_screen?: boolean;
   server_url?: string | null;
   token?: string | null;
   external_join_url?: string | null;
@@ -59,6 +80,12 @@ export async function createLiveSession(body: {
   title: string;
   title_ar?: string;
   provider?: string;
+  external_join_url?: string | null;
+  section_subject_id?: string | null;
+  scheduled_lesson_id?: string | null;
+  lms_lesson_id?: string | null;
+  scheduled_start_at?: string | null;
+  settings_json?: string | null;
 }): Promise<MobileLiveSession> {
   const res = await sdkCreateLiveSession({
     client: api.client,
@@ -78,6 +105,13 @@ export async function updateLiveSession(
   body: {
     title: string;
     title_ar?: string;
+    provider?: string;
+    external_join_url?: string | null;
+    section_subject_id?: string | null;
+    scheduled_lesson_id?: string | null;
+    lms_lesson_id?: string | null;
+    scheduled_start_at?: string | null;
+    settings_json?: string | null;
   },
 ): Promise<MobileLiveSession> {
   const res = await sdkUpdateLiveSession({

@@ -40,8 +40,12 @@ pub struct VideoGrant {
     pub room: String,
     pub room_admin: bool,
     pub can_publish: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can_publish_sources: Option<Vec<String>>,
     pub can_subscribe: bool,
     pub can_publish_data: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -148,8 +152,10 @@ mod tests {
                 room: "orbis-room-1".to_string(),
                 room_admin: false,
                 can_publish: false,
+                can_publish_sources: None,
                 can_subscribe: true,
                 can_publish_data: true,
+                hidden: None,
             },
             900,
         )

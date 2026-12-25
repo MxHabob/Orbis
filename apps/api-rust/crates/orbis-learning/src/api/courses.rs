@@ -7,7 +7,10 @@ use sea_orm::{ConnectionTrait, Statement};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{LearningApiError, LearningCaller, LearningResponse, LearningState};
+use super::{
+    LearningApiError, LearningCaller, LearningResponse, LearningState,
+    ensure_manage_course_ownership, section_subject_in_scope, teacher_owns_section_subject,
+};
 
 #[derive(Deserialize)]
 pub struct ListCoursesQuery {
@@ -101,7 +104,7 @@ pub async fn list_courses(
     Query(query): Query<ListCoursesQuery>,
     State(state): State<LearningState>,
 ) -> Result<Json<LearningResponse<Vec<CourseDto>>>, LearningApiError> {
-    let stmt = if !caller.can_manage_courses {
+    let stmt = if !caller.can_manage_courses && !caller.can_observe_courses {
         let Some(user_id) = caller.user_id else {
             return Ok(LearningResponse::ok(Vec::new()));
         };
@@ -124,6 +127,46 @@ pub async fn list_courses(
              WHERE c.org_id = $1 AND s.user_id = $2 AND c.status = 'published'
              ORDER BY c.created_at DESC",
             vec![caller.org_id.into(), user_id.into()],
+        )
+    } else if !caller.can_observe_courses {
+        let Some(user_id) = caller.user_id else {
+            return Ok(LearningResponse::ok(Vec::new()));
+        };
+        Statement::from_sql_and_values(
+            state.db.get_database_backend(),
+            "SELECT DISTINCT c.id, c.org_id, COALESCE(c.subject_id, ss.subject_id) AS subject_id, c.section_subject_id,
+                    sub.name AS subject_name, sub.name_ar AS subject_name_ar, sub.color AS subject_color,
+                    (SELECT COUNT(*) FROM lms_modules m WHERE m.course_id = c.id AND m.org_id = c.org_id) AS module_count,
+                    (SELECT COUNT(*) FROM lms_lessons l INNER JOIN lms_modules m ON m.id = l.module_id WHERE m.course_id = c.id AND m.org_id = c.org_id) AS lesson_count,
+                    0::bigint AS completed_lesson_count,
+                    (SELECT COUNT(*) FROM lms_assignments a WHERE a.course_id = c.id AND a.org_id = c.org_id) AS assignment_count,
+                    (SELECT COUNT(*) FROM lms_quizzes q WHERE q.course_id = c.id AND q.org_id = c.org_id) AS quiz_count,
+                    c.title, c.title_ar, c.description, c.status, c.created_at
+             FROM lms_courses c
+             LEFT JOIN section_subjects ss ON ss.id = c.section_subject_id AND ss.org_id = c.org_id
+             LEFT JOIN subjects sub ON sub.id = COALESCE(c.subject_id, ss.subject_id) AND sub.org_id = c.org_id
+             WHERE c.org_id = $1
+               AND ($2 IS NULL OR c.section_subject_id = $2)
+               AND (
+                   c.created_by = $3
+                   OR EXISTS (
+                       SELECT 1
+                       FROM section_subjects ss2
+                       INNER JOIN employees emp ON emp.org_id = c.org_id AND emp.user_id = $3 AND emp.is_deleted = false
+                       WHERE ss2.org_id = c.org_id
+                         AND (ss2.instructor_id = emp.id OR ss2.assistant_instructor_id = emp.id OR ss2.substitute_instructor_id = emp.id)
+                         AND (
+                             ss2.id = c.section_subject_id
+                             OR (c.section_subject_id IS NULL AND c.subject_id = ss2.subject_id)
+                         )
+                   )
+               )
+             ORDER BY c.created_at DESC",
+            vec![
+                caller.org_id.into(),
+                query.section_subject_id.into(),
+                user_id.into(),
+            ],
         )
     } else if let Some(ss_id) = query.section_subject_id {
         Statement::from_sql_and_values(
@@ -193,6 +236,22 @@ pub async fn list_courses(
             status: row.try_get("", "status")?,
         });
     }
+    if caller.can_observe_courses
+        && let Some(ref units) = caller.org_unit_scope
+    {
+        let mut filtered = Vec::with_capacity(courses.len());
+        for c in courses {
+            if let Some(ss_id) = c.section_subject_id {
+                if section_subject_in_scope(&state.db, caller.org_id, ss_id, units).await? {
+                    filtered.push(c);
+                }
+            } else {
+                filtered.push(c);
+            }
+        }
+        courses = filtered;
+    }
+
     Ok(LearningResponse::ok(courses))
 }
 
@@ -201,8 +260,25 @@ pub async fn create_course(
     State(state): State<LearningState>,
     Json(req): Json<CreateCourseRequest>,
 ) -> Result<Json<LearningResponse<CourseDto>>, LearningApiError> {
+    if !caller.can_manage_courses {
+        return Err(LearningApiError::forbidden(
+            "Course management permission required",
+        ));
+    }
     if req.title.trim().is_empty() {
         return Err(LearningApiError::bad_request("Course title is required"));
+    }
+    if let Some(ss_id) = req.section_subject_id
+        && !caller.can_observe_courses
+    {
+        let Some(user_id) = caller.user_id else {
+            return Err(LearningApiError::forbidden("User session required"));
+        };
+        if !teacher_owns_section_subject(&state.db, caller.org_id, user_id, ss_id).await? {
+            return Err(LearningApiError::forbidden(
+                "You can only create courses for classes assigned to you",
+            ));
+        }
     }
     let id = Uuid::new_v4();
     let now = Utc::now();
@@ -255,6 +331,7 @@ pub async fn create_module(
     State(state): State<LearningState>,
     Json(req): Json<CreateModuleRequest>,
 ) -> Result<Json<LearningResponse<ModuleDto>>, LearningApiError> {
+    ensure_manage_course_ownership(&state.db, &caller, course_id).await?;
     if req.title.trim().is_empty() {
         return Err(LearningApiError::bad_request("Module title is required"));
     }
@@ -608,11 +685,7 @@ pub async fn update_course(
     State(state): State<LearningState>,
     Json(req): Json<UpdateCourseRequest>,
 ) -> Result<Json<LearningResponse<CourseDto>>, LearningApiError> {
-    if !caller.can_manage_courses {
-        return Err(LearningApiError::forbidden(
-            "Course management permission required",
-        ));
-    }
+    ensure_manage_course_ownership(&state.db, &caller, course_id).await?;
     let backend = state.db.get_database_backend();
     let existing = state
         .db
@@ -708,11 +781,7 @@ pub async fn delete_course(
     Path(course_id): Path<Uuid>,
     State(state): State<LearningState>,
 ) -> Result<Json<LearningResponse<DeleteResultDto>>, LearningApiError> {
-    if !caller.can_manage_courses {
-        return Err(LearningApiError::forbidden(
-            "Course management permission required",
-        ));
-    }
+    ensure_manage_course_ownership(&state.db, &caller, course_id).await?;
     let res = state
         .db
         .execute(Statement::from_sql_and_values(

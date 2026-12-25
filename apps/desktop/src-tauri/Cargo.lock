@@ -4210,6 +4210,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "webkit2gtk",
 ]
 
 [[package]]

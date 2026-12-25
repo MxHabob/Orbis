@@ -222,11 +222,15 @@ mod tests {
             org_id: Uuid::new_v4(),
             user_id: Some(Uuid::new_v4()),
             can_manage_courses: true,
+            can_observe_courses: true,
+            org_unit_scope: None,
         };
         let org_b = api::LearningCaller {
             org_id: Uuid::new_v4(),
             user_id: Some(Uuid::new_v4()),
             can_manage_courses: true,
+            can_observe_courses: true,
+            org_unit_scope: None,
         };
         let student_id = Uuid::new_v4();
         let section_subject_id = Uuid::new_v4();
@@ -236,7 +240,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/learning/courses",
-            org_a,
+            org_a.clone(),
             Some(json!({
                 "section_subject_id": section_subject_id,
                 "title": "Physics 101",
@@ -252,7 +256,7 @@ mod tests {
             &app,
             "GET",
             &format!("/api/v1/learning/courses/{course_id}/tree"),
-            org_b,
+            org_b.clone(),
             None,
         )
         .await;
@@ -263,7 +267,7 @@ mod tests {
             &app,
             "POST",
             &format!("/api/v1/learning/courses/{course_id}/modules"),
-            org_a,
+            org_a.clone(),
             Some(json!({ "title": "Unit 1", "sort_order": 1, "is_published": true })),
         )
         .await;
@@ -274,7 +278,7 @@ mod tests {
             &app,
             "POST",
             &format!("/api/v1/learning/modules/{module_id}/lessons"),
-            org_a,
+            org_a.clone(),
             Some(json!({ "title": "Intro Video", "lesson_type": "video", "duration_secs": 300 })),
         )
         .await;
@@ -285,7 +289,7 @@ mod tests {
             &app,
             "PUT",
             &format!("/api/v1/learning/lessons/{lesson_id}/progress"),
-            org_a,
+            org_a.clone(),
             Some(json!({
                 "student_id": student_id,
                 "course_id": course_id,
@@ -300,7 +304,7 @@ mod tests {
             &app,
             "GET",
             &format!("/api/v1/learning/courses/{course_id}/analytics"),
-            org_a,
+            org_a.clone(),
             None,
         )
         .await;
@@ -312,7 +316,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/learning/question-banks",
-            org_a,
+            org_a.clone(),
             Some(json!({ "title": "Mechanics Bank" })),
         )
         .await;
@@ -323,7 +327,7 @@ mod tests {
             &app,
             "POST",
             &format!("/api/v1/learning/question-banks/{bank_id}/questions"),
-            org_a,
+            org_a.clone(),
             Some(json!({
                 "question_type": "mcq_single",
                 "prompt": { "text": "Unit of force?" },
@@ -339,7 +343,7 @@ mod tests {
             &app,
             "POST",
             &format!("/api/v1/learning/courses/{course_id}/quizzes"),
-            org_a,
+            org_a.clone(),
             Some(json!({ "title": "Quiz 1", "max_attempts": 2 })),
         )
         .await;
@@ -350,7 +354,7 @@ mod tests {
             &app,
             "POST",
             &format!("/api/v1/learning/quizzes/{quiz_id}/questions"),
-            org_a,
+            org_a.clone(),
             Some(json!({ "question_id": question_id, "points": "10", "sort_order": 1 })),
         )
         .await;
@@ -360,7 +364,7 @@ mod tests {
             &app,
             "POST",
             &format!("/api/v1/learning/quizzes/{quiz_id}/attempts"),
-            org_a,
+            org_a.clone(),
             Some(json!({ "student_id": student_id })),
         )
         .await;
@@ -371,7 +375,7 @@ mod tests {
             &app,
             "POST",
             &format!("/api/v1/learning/attempts/{attempt_id}/submit"),
-            org_a,
+            org_a.clone(),
             Some(json!({
                 "answers": [{ "question_id": question_id, "answer": { "selected": "N" } }]
             })),
@@ -386,7 +390,7 @@ mod tests {
             &app,
             "PUT",
             &format!("/api/v1/learning/lessons/{lesson_id}/scorm-state"),
-            org_a,
+            org_a.clone(),
             Some(json!({
                 "student_id": student_id,
                 "course_id": course_id,
@@ -403,7 +407,7 @@ mod tests {
             &app,
             "GET",
             &format!("/api/v1/learning/lessons/{lesson_id}/scorm-state?student_id={student_id}"),
-            org_a,
+            org_a.clone(),
             None,
         )
         .await;
@@ -417,15 +421,21 @@ mod tests {
             &app,
             "GET",
             &format!("/api/v1/learning/courses/{course_id}/caliper-events"),
-            org_a,
+            org_a.clone(),
             None,
         )
         .await;
         assert_eq!(st, StatusCode::OK);
         assert!(caliper_res["data"]["data"].as_array().unwrap().len() >= 2);
 
-        let (st, lti_res) =
-            json_request(&app, "GET", "/api/v1/learning/lti/config", org_a, None).await;
+        let (st, lti_res) = json_request(
+            &app,
+            "GET",
+            "/api/v1/learning/lti/config",
+            org_a.clone(),
+            None,
+        )
+        .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(lti_res["data"]["protocol"], "LTI-1.3-Advantage");
 

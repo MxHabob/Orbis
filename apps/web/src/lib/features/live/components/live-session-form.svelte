@@ -1,9 +1,14 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { onMount, untrack } from "svelte";
 import { z } from "zod";
 import * as m from "#lib/paraglide/messages";
 import { api } from "#lib/api";
-import type { LiveProvider, LiveSessionDto } from "#lib/api/domains/live";
+import type {
+  LiveProvider,
+  LiveSessionDto,
+  StudentMediaMode,
+} from "#lib/api/domains/live";
+import { localizedTitle } from "#lib/features/learning/queries";
 import { FormController } from "#lib/shared/forms/form-controller.svelte";
 import { suggestLocalTranslation } from "#lib/shared/translation/local-engine";
 import { FormField, toast } from "@orbis/ui";
@@ -18,6 +23,32 @@ import {
 } from "@orbis/ui/select";
 import { SheetHeader, SheetTitle } from "@orbis/ui/sheet";
 
+function parseStudentMediaMode(settingsJson?: string | null): StudentMediaMode {
+  if (!settingsJson) return "listen_only";
+  try {
+    const parsed = JSON.parse(settingsJson) as {
+      student_media_mode?: string;
+    };
+    if (
+      parsed.student_media_mode === "audio_only" ||
+      parsed.student_media_mode === "audio_video"
+    ) {
+      return parsed.student_media_mode;
+    }
+  } catch {
+    // ignore invalid JSON
+  }
+  return "listen_only";
+}
+
+function toDatetimeLocalValue(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 const liveSessionSchema = z
   .object({
     title: z.string().trim().optional(),
@@ -30,6 +61,9 @@ const liveSessionSchema = z
       "external_url",
     ]),
     external_join_url: z.string().trim().optional(),
+    section_subject_id: z.string().optional(),
+    student_media_mode: z.enum(["listen_only", "audio_only", "audio_video"]),
+    scheduled_start_at: z.string().optional(),
   })
   .refine((d) => Boolean(d.title?.trim() || d.title_ar?.trim()), {
     path: ["title_ar"],
@@ -52,6 +86,14 @@ type LiveSessionDraft = {
   title_ar: string;
   provider: LiveProvider;
   external_join_url: string;
+  section_subject_id: string;
+  student_media_mode: StudentMediaMode;
+  scheduled_start_at: string;
+};
+
+type SectionSubjectOption = {
+  id: string;
+  label: string;
 };
 
 let {
@@ -67,6 +109,35 @@ let {
 } = $props();
 
 const isEdit = $derived(Boolean(session?.id));
+let sectionSubjectOptions = $state<SectionSubjectOption[]>([]);
+
+onMount(async () => {
+  try {
+    const [sectionSubjects, sections, subjects] = await Promise.all([
+      api.listSectionSubjects().catch(() => []),
+      api.listSections().catch(() => []),
+      api.listSubjects().catch(() => []),
+    ]);
+    const sectionMap = new Map(
+      sections.map((s) => [s.id, localizedTitle(s.name, s.name_ar)]),
+    );
+    const subjectMap = new Map(
+      subjects.map((s) => [s.id, localizedTitle(s.name, s.name_ar)]),
+    );
+    sectionSubjectOptions = sectionSubjects
+      .filter((ss) => ss.is_active)
+      .map((ss) => {
+        const sec = sectionMap.get(ss.section_id) ?? ss.section_id;
+        const sub = subjectMap.get(ss.subject_id) ?? ss.subject_id;
+        return {
+          id: ss.id,
+          label: `${sec} — ${sub}`,
+        };
+      });
+  } catch {
+    sectionSubjectOptions = [];
+  }
+});
 
 const form = new FormController<
   LiveSessionDraft,
@@ -78,6 +149,9 @@ const form = new FormController<
     provider:
       (session?.provider as LiveProvider) ?? ("livekit" as LiveProvider),
     external_join_url: session?.external_join_url ?? "",
+    section_subject_id: session?.section_subject_id ?? "",
+    student_media_mode: parseStudentMediaMode(session?.settings_json),
+    scheduled_start_at: toDatetimeLocalValue(session?.scheduled_start_at),
   })),
   schema: liveSessionSchema,
 });
@@ -101,6 +175,25 @@ function providerLabel(provider: LiveProvider): string {
   }
 }
 
+function studentMediaModeLabel(mode: StudentMediaMode): string {
+  switch (mode) {
+    case "audio_only":
+      return m.live_student_media_audio_only();
+    case "audio_video":
+      return m.live_student_media_audio_video();
+    default:
+      return m.live_student_media_listen_only();
+  }
+}
+
+function sectionSubjectLabel(id: string): string {
+  if (!id) return m.live_section_subject_all();
+  return (
+    sectionSubjectOptions.find((opt) => opt.id === id)?.label ??
+    m.live_section_subject_all()
+  );
+}
+
 async function handleSubmit(e: SubmitEvent) {
   e.preventDefault();
   const submitted = await form.submit(async (draft) => {
@@ -111,6 +204,13 @@ async function handleSubmit(e: SubmitEvent) {
         draft.provider === "livekit"
           ? null
           : draft.external_join_url?.trim() || null;
+      const sectionSubjectId = draft.section_subject_id?.trim() || null;
+      const scheduledStartAt = draft.scheduled_start_at?.trim()
+        ? new Date(draft.scheduled_start_at).toISOString()
+        : null;
+      const settingsJson = JSON.stringify({
+        student_media_mode: draft.student_media_mode,
+      });
 
       if (session?.id) {
         await api.updateLiveSession(session.id, {
@@ -118,6 +218,9 @@ async function handleSubmit(e: SubmitEvent) {
           title_ar: ar || en || null,
           provider: draft.provider,
           external_join_url: externalUrl,
+          section_subject_id: sectionSubjectId,
+          scheduled_start_at: scheduledStartAt,
+          settings_json: settingsJson,
         });
       } else {
         await api.createLiveSession({
@@ -125,6 +228,9 @@ async function handleSubmit(e: SubmitEvent) {
           title_ar: ar || en || null,
           provider: draft.provider,
           external_join_url: externalUrl,
+          section_subject_id: sectionSubjectId,
+          scheduled_start_at: scheduledStartAt,
+          settings_json: settingsJson,
         });
       }
     } catch (err) {
@@ -213,6 +319,76 @@ async function handleSubmit(e: SubmitEvent) {
         {/snippet}
       </FormField>
     {/if}
+
+    <FormField
+      label={m.live_section_subject_label()}
+      id="live_section_subject_id"
+    >
+      {#snippet children()}
+        <Select
+          type="single"
+          value={form.values.section_subject_id}
+          onValueChange={(value) => {
+            form.values.section_subject_id = value;
+          }}
+        >
+          <SelectTrigger class="w-full">
+            <span>{sectionSubjectLabel(form.values.section_subject_id)}</span>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="">{m.live_section_subject_all()}</SelectItem>
+            {#each sectionSubjectOptions as opt (opt.id)}
+              <SelectItem value={opt.id}>{opt.label}</SelectItem>
+            {/each}
+          </SelectContent>
+        </Select>
+      {/snippet}
+    </FormField>
+
+    {#if form.values.provider === "livekit"}
+      <FormField
+        label={m.live_student_media_label()}
+        id="live_student_media_mode"
+      >
+        {#snippet children()}
+          <Select
+            type="single"
+            value={form.values.student_media_mode}
+            onValueChange={(value) => {
+              form.values.student_media_mode = value as StudentMediaMode;
+            }}
+          >
+            <SelectTrigger class="w-full">
+              <span>{studentMediaModeLabel(form.values.student_media_mode)}</span>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="listen_only">
+                {m.live_student_media_listen_only()}
+              </SelectItem>
+              <SelectItem value="audio_only">
+                {m.live_student_media_audio_only()}
+              </SelectItem>
+              <SelectItem value="audio_video">
+                {m.live_student_media_audio_video()}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        {/snippet}
+      </FormField>
+    {/if}
+
+    <FormField
+      label={m.live_scheduled_start_label()}
+      id="live_scheduled_start_at"
+    >
+      {#snippet children()}
+        <Input
+          id="live_scheduled_start_at"
+          type="datetime-local"
+          bind:value={form.values.scheduled_start_at}
+        />
+      {/snippet}
+    </FormField>
   </div>
 
   <div class="px-6 py-3 border-t border-border/40 flex gap-2 justify-end shrink-0 bg-background/50">
