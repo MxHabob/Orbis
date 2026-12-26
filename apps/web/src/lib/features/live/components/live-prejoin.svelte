@@ -8,6 +8,7 @@ import {
   saveWebLivePreferences,
 } from "#lib/features/live/preferences";
 import { Camera, Mic } from "@orbis/icons";
+import { toast } from "@orbis/ui";
 import { Button } from "@orbis/ui/button";
 
 let {
@@ -29,41 +30,51 @@ let {
 const prefs = loadWebLivePreferences();
 let micOn = $state(untrack(() => (canPublishAudio ? prefs.joinMicOn : false)));
 let camOn = $state(untrack(() => (canPublishVideo ? prefs.joinCamOn : false)));
-let previewEl = $state<HTMLDivElement>();
-let videoTrack: LocalVideoTrack | null = null;
+let videoTrack = $state.raw<LocalVideoTrack | null>(null);
+let previewGeneration = 0;
+
+function attachPreview(element: HTMLVideoElement) {
+  const track = videoTrack;
+  if (!track) return;
+  track.attach(element);
+  return () => {
+    track.detach(element);
+  };
+}
 
 async function startPreview() {
-  if (!canPublishVideo || !camOn || !previewEl) return;
+  if (!canPublishVideo || !camOn) return;
+  const generation = ++previewGeneration;
   try {
-    videoTrack = await createLocalVideoTrack({
+    const track = await createLocalVideoTrack({
       deviceId: prefs.videoInputId || undefined,
     });
-    const el = videoTrack.attach();
-    el.className = "h-full w-full object-cover";
-    previewEl.innerHTML = "";
-    previewEl.appendChild(el);
+    if (generation !== previewGeneration || !camOn) {
+      track.stop();
+      return;
+    }
+    videoTrack = track;
   } catch {
+    if (generation !== previewGeneration) return;
     camOn = false;
+    toast.error(m.live_device_error());
   }
 }
 
 function stopPreview() {
-  if (videoTrack) {
-    videoTrack.stop();
-    videoTrack.detach().forEach((el) => el.remove());
-    videoTrack = null;
-  }
-  if (previewEl) previewEl.innerHTML = "";
+  previewGeneration++;
+  videoTrack?.stop();
+  videoTrack = null;
 }
 
 async function toggleCam() {
   camOn = !camOn;
-  saveWebLivePreferences({ ...loadWebLivePreferences(), joinCamOn: camOn });
   if (camOn) {
     await startPreview();
   } else {
     stopPreview();
   }
+  saveWebLivePreferences({ ...loadWebLivePreferences(), joinCamOn: camOn });
 }
 
 function toggleMic() {
@@ -80,8 +91,8 @@ onDestroy(() => {
 });
 </script>
 
-<div class="flex h-full w-full items-center justify-center bg-background p-6">
-  <div class="w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 shadow-sm">
+<div class="flex h-full min-h-0 w-full items-center justify-center overflow-y-auto bg-background p-4">
+  <div class="my-auto w-full max-w-lg space-y-5 rounded-xl border border-border bg-card p-6 shadow-sm">
     <div class="space-y-1 text-center">
       <h1 class="text-lg font-semibold text-foreground">{roomTitle}</h1>
       <p class="text-xs text-muted-foreground">{m.live_title()}</p>
@@ -90,11 +101,12 @@ onDestroy(() => {
     {#if canPublishAudio || canPublishVideo}
       {#if canPublishVideo}
         <div
-          bind:this={previewEl}
-          class="flex aspect-video w-full items-center justify-center overflow-hidden rounded-lg bg-black text-xs text-muted-foreground"
+          class="flex aspect-video max-h-[42dvh] w-full items-center justify-center overflow-hidden rounded-lg bg-black text-xs text-muted-foreground"
         >
-          {#if !camOn}
-            <span>{m.live_stop_camera()}</span>
+          {#if videoTrack}
+            <video {@attach attachPreview} class="h-full w-full object-cover -scale-x-100" autoplay muted playsinline></video>
+          {:else if !camOn}
+            <span>{m.live_camera_off()}</span>
           {/if}
         </div>
       {/if}
@@ -103,6 +115,7 @@ onDestroy(() => {
         {#if canPublishAudio}
           <Button
             variant={micOn ? "default" : "outline"}
+            aria-pressed={micOn}
             size="icon"
             class="h-11 w-11 rounded-full"
             title={micOn ? m.live_mute() : m.live_mic()}
@@ -115,6 +128,7 @@ onDestroy(() => {
         {#if canPublishVideo}
           <Button
             variant={camOn ? "default" : "outline"}
+            aria-pressed={camOn}
             size="icon"
             class="h-11 w-11 rounded-full"
             title={camOn ? m.live_stop_camera() : m.live_camera()}

@@ -24,6 +24,7 @@ export interface LivePrejoinStageProps {
   canPublishAudio?: boolean;
   canPublishVideo?: boolean;
   initialPreferences?: MobileLivePreferences;
+  joining: boolean;
   onJoin: (prefs: MobileLivePreferences) => void;
   onCancel: () => void;
 }
@@ -34,6 +35,7 @@ export function LivePrejoinStage({
   canPublishAudio = isHost,
   canPublishVideo = isHost,
   initialPreferences,
+  joining,
   onJoin,
   onCancel,
 }: LivePrejoinStageProps) {
@@ -174,6 +176,8 @@ export function LivePrejoinStage({
           </Button>
           <Button
             size="sm"
+            loading={joining}
+            disabled={joining}
             onPress={() =>
               onJoin({
                 facingMode,
@@ -196,13 +200,16 @@ export function LivePrejoinStage({
           setSpeakerOn(next);
           persist({ speakerOn: next });
         }}
-        isHost={isHost}
         facingMode={facingMode}
-        onFlipCamera={() => {
-          const next = facingMode === "user" ? "environment" : "user";
-          setFacingMode(next);
-          persist({ facingMode: next });
-        }}
+        onFlipCamera={
+          canPublishVideo
+            ? () => {
+                const next = facingMode === "user" ? "environment" : "user";
+                setFacingMode(next);
+                persist({ facingMode: next });
+              }
+            : undefined
+        }
       />
     </View>
   );

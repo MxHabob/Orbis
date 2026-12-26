@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "live-window",
+  "description": "Resize, pin and restore classroom windows during a live session.",
+  "windows": ["main", "orbis-page-*"],
+  "permissions": [
+    "core:window:allow-is-always-on-top",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-min-size",
+    "core:window:allow-set-size",
+    "core:window:allow-unmaximize",
+    "core:window:allow-maximize"
+  ],
+  "platforms": ["linux", "macOS", "windows"]
+}

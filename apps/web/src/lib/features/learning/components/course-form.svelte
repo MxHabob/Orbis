@@ -58,7 +58,9 @@ const { createCourse } = createLearningMutations();
 const resolvedOrgId = $derived(
   page.params.orgId || authStore.orgId || "default",
 );
-const allSectionSubjectsQuery = createAllSectionSubjectsQuery(() => resolvedOrgId);
+const allSectionSubjectsQuery = createAllSectionSubjectsQuery(
+  () => resolvedOrgId,
+);
 const allSubjectsQuery = createSubjectsQuery(() => resolvedOrgId);
 
 const effectiveSectionSubjects = $derived(
