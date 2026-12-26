@@ -20,6 +20,7 @@ export const en: Record<TranslationKey, string> = {
   network_offline_description:
     "Some data and actions may be unavailable until you reconnect.",
   header_back: "Back",
+  header_open_menu: "Open navigation menu",
   header_profile: "Profile",
   header_premium: "PRIME",
   badge_new: "New",
@@ -651,6 +652,7 @@ export const en: Record<TranslationKey, string> = {
   common_retry: "Retry",
   common_save: "Save Changes",
 
+  common_close: "Close",
   common_cancel: "Cancel",
   common_confirm: "Confirm",
   common_search: "Search...",
@@ -852,6 +854,19 @@ export const en: Record<TranslationKey, string> = {
   live_reconnecting: "Reconnecting...",
   live_disconnected: "Disconnected",
   live_participants: "Participants",
+  live_share_failed: "Could not change screen sharing. Please try again.",
+  live_share_notice:
+    "Participants will see everything on your screen, including notifications.",
+  live_sharing_now: "You are sharing your screen",
+  live_send_failed: "Could not send. Try again.",
+  live_audio_failed:
+    "Could not set up call audio. Check your audio device and try again.",
+  live_media_denied: "Devices without permission will stay off when you join.",
+  live_background_failed:
+    "Background audio is unavailable. Keep the app open to stay connected.",
+  live_pip_failed:
+    "Could not minimize. Check picture-in-picture access in your device settings.",
+  live_minimize: "Minimize call",
   live_screen_share: "Share screen",
   live_stop_screen_share: "Stop sharing",
   live_speaker: "Speaker",

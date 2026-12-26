@@ -1,6 +1,5 @@
 import {
   ArrowUpCircle,
-  ArrowsRightLeft,
   Camera,
   ChatBubble,
   Computer,
@@ -19,6 +18,8 @@ interface ControlCircleButtonProps {
   onPress: () => void;
   backgroundColor: string;
   wide?: boolean;
+  inactive?: boolean;
+  disabled?: boolean;
   badgeDot?: boolean;
   badgeColor?: string;
   children: React.ReactNode;
@@ -29,6 +30,8 @@ function ControlCircleButton({
   onPress,
   backgroundColor,
   wide = false,
+  inactive = false,
+  disabled = false,
   badgeDot = false,
   badgeColor,
   children,
@@ -37,11 +40,24 @@ function ControlCircleButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
       onPress={onPress}
       className={`relative h-11 ${wide ? "w-14" : "w-11"} items-center justify-center rounded-full active:opacity-80`}
-      style={{ backgroundColor }}
+      style={{ backgroundColor, opacity: disabled ? 0.5 : 1 }}
     >
       {children}
+      {inactive && (
+        <View
+          style={{
+            position: "absolute",
+            width: 26,
+            height: 2,
+            backgroundColor: badgeColor,
+            transform: [{ rotate: "-45deg" }],
+          }}
+        />
+      )}
       {badgeDot && badgeColor ? (
         <View
           className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full"
@@ -60,15 +76,13 @@ export interface LiveControlsBarProps {
   canPublishScreen?: boolean;
   micActive: boolean;
   camActive: boolean;
-  facingMode: "user" | "environment";
   isScreenShareEnabled: boolean;
   handRaised: boolean;
   speakerOn: boolean;
   unreadCount: number;
-  bottomInset: number;
+  sharingBusy: boolean;
   onToggleMic: () => void;
   onToggleCam: () => void;
-  onFlipCamera: () => void;
   onToggleScreenShare: () => void;
   onToggleHand: () => void;
   onOpenDevices: () => void;
@@ -84,15 +98,13 @@ export function LiveControlsBar({
   canPublishScreen = isHost,
   micActive,
   camActive,
-  facingMode,
   isScreenShareEnabled,
   handRaised,
   speakerOn,
   unreadCount,
-  bottomInset,
+  sharingBusy,
   onToggleMic,
   onToggleCam,
-  onFlipCamera,
   onToggleScreenShare,
   onToggleHand,
   onOpenDevices,
@@ -103,19 +115,13 @@ export function LiveControlsBar({
   const theme = useTheme();
 
   return (
-    <View
-      style={{
-        position: "absolute",
-        left: 12,
-        right: 12,
-        bottom: Math.max(bottomInset, 12) + 8,
-        alignItems: "center",
-      }}
-    >
-      <View className="flex-row flex-wrap items-center justify-center gap-2 rounded-full border border-border bg-card/95 px-3 py-2 shadow-lg">
+    <View className="items-center px-2 py-2">
+      <View className="max-w-full flex-row flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-2">
         {canPublishAudio && (
           <ControlCircleButton
             label={micActive ? t("live_mute") : t("live_mic")}
+            inactive={!micActive}
+            badgeColor={theme.foreground}
             onPress={onToggleMic}
             backgroundColor={micActive ? theme.primary : theme.muted}
           >
@@ -127,55 +133,28 @@ export function LiveControlsBar({
         )}
 
         {canPublishVideo && (
-          <>
-            <ControlCircleButton
-              label={camActive ? t("live_stop_camera") : t("live_camera")}
-              onPress={onToggleCam}
-              backgroundColor={camActive ? theme.primary : theme.muted}
-            >
-              <Camera
-                size={20}
-                color={camActive ? theme.primaryForeground : theme.foreground}
-              />
-            </ControlCircleButton>
-
-            <ControlCircleButton
-              label={t("live_flip_camera")}
-              onPress={onFlipCamera}
-              backgroundColor={
-                facingMode === "environment" ? theme.primary : theme.muted
-              }
-            >
-              <ArrowsRightLeft
-                size={20}
-                color={
-                  facingMode === "environment"
-                    ? theme.primaryForeground
-                    : theme.foreground
-                }
-              />
-            </ControlCircleButton>
-          </>
+          <ControlCircleButton
+            label={camActive ? t("live_stop_camera") : t("live_camera")}
+            inactive={!camActive}
+            badgeColor={theme.foreground}
+            onPress={onToggleCam}
+            backgroundColor={camActive ? theme.primary : theme.muted}
+          >
+            <Camera
+              size={20}
+              color={camActive ? theme.primaryForeground : theme.foreground}
+            />
+          </ControlCircleButton>
         )}
 
-        {canPublishScreen && (
+        {canPublishScreen && !isScreenShareEnabled && (
           <ControlCircleButton
-            label={
-              isScreenShareEnabled
-                ? t("live_stop_screen_share")
-                : t("live_screen_share")
-            }
+            label={t("live_screen_share")}
+            disabled={sharingBusy}
             onPress={onToggleScreenShare}
-            backgroundColor={isScreenShareEnabled ? theme.primary : theme.muted}
+            backgroundColor={theme.muted}
           >
-            <Computer
-              size={20}
-              color={
-                isScreenShareEnabled
-                  ? theme.primaryForeground
-                  : theme.foreground
-              }
-            />
+            <Computer size={22} color={theme.foreground} />
           </ControlCircleButton>
         )}
 
@@ -220,7 +199,11 @@ export function LiveControlsBar({
           backgroundColor={theme.destructive}
           wide
         >
-          <Phone size={20} color={theme.destructiveForeground} />
+          <Phone
+            style={{ transform: [{ rotate: "135deg" }] }}
+            size={22}
+            color={theme.destructiveForeground}
+          />
         </ControlCircleButton>
       </View>
     </View>

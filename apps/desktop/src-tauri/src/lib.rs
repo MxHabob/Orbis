@@ -4,7 +4,7 @@ use tauri::TitleBarStyle;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog;
 use tauri_plugin_process;
@@ -24,6 +24,7 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
         if let Some(main_window) = app.get_webview_window("main") {
             let _ = main_window.show();
+            let _ = main_window.unminimize();
             let _ = main_window.set_focus();
         }
 
@@ -241,6 +242,13 @@ pub fn run() {
             };
 
             let open_item = MenuItem::with_id(app, "show_main", "Open Orbis", true, None::<&str>)?;
+            let stop_sharing_item = MenuItem::with_id(
+                app,
+                "tray_stop_sharing",
+                "Stop Screen Sharing / إيقاف مشاركة الشاشة",
+                false,
+                None::<&str>,
+            )?;
             let search_item = MenuItem::with_id(
                 app,
                 "tray_search",
@@ -285,6 +293,7 @@ pub fn run() {
                 app,
                 &[
                     &open_item,
+                    &stop_sharing_item,
                     &sep1,
                     &search_item,
                     &ai_item,
@@ -296,6 +305,28 @@ pub fn run() {
                 ],
             )?;
 
+            // A lesson can run in the main window or in a standalone page.
+            let stop_control = stop_sharing_item.clone();
+            let sharing_windows = std::sync::Mutex::new(std::collections::HashSet::new());
+            app.listen("live-sharing-state", move |event| {
+                let Ok((label, sharing)) = serde_json::from_str::<(String, bool)>(event.payload())
+                else {
+                    return;
+                };
+                let Ok(mut active) = sharing_windows.lock() else {
+                    return;
+                };
+                if sharing {
+                    active.insert(label);
+                } else {
+                    active.remove(&label);
+                }
+                let enabled = !active.is_empty();
+                drop(active);
+                if let Err(error) = stop_control.set_enabled(enabled) {
+                    tracing::warn!("Failed to update screen sharing control: {error}");
+                }
+            });
             let _tray = TrayIconBuilder::new()
                 .icon(tray_icon)
                 .menu(&tray_menu)
@@ -304,12 +335,18 @@ pub fn run() {
                     let focus_main = || {
                         if let Some(main_window) = app.get_webview_window("main") {
                             let _ = main_window.show();
+                            let _ = main_window.unminimize();
                             let _ = main_window.set_focus();
                         }
                     };
 
                     match event.id.as_ref() {
                         "show_main" => focus_main(),
+                        "tray_stop_sharing" => {
+                            if let Err(error) = app.emit("live-stop-sharing", ()) {
+                                tracing::warn!("Cannot stop presentation from tray: {error}");
+                            }
+                        }
                         "tray_search" => {
                             focus_main();
                             let _ = app.emit("tray-open-search", ());
@@ -369,10 +406,13 @@ pub fn run() {
                     } => {
                         let app_handle = tray.app_handle();
                         if let Some(main_window) = app_handle.get_webview_window("main") {
-                            if main_window.is_visible().unwrap_or(false) {
+                            if main_window.is_visible().unwrap_or(false)
+                                && !main_window.is_minimized().unwrap_or(false)
+                            {
                                 let _ = main_window.hide();
                             } else {
                                 let _ = main_window.show();
+                                let _ = main_window.unminimize();
                                 let _ = main_window.set_focus();
                             }
                         }
@@ -389,6 +429,7 @@ pub fn run() {
             tauri::RunEvent::Reopen { .. } => {
                 if let Some(main_window) = app_handle.get_webview_window("main") {
                     let _ = main_window.show();
+                    let _ = main_window.unminimize();
                     let _ = main_window.set_focus();
                 }
             }

@@ -3,25 +3,30 @@ import {
   AudioSession,
   LiveKitRoom,
   VideoTrack,
-  isTrackReference,
   registerGlobals,
-  useChat,
   useConnectionState,
   useDataChannel,
   useLocalParticipant,
   useParticipants,
   useTracks,
 } from "@livekit/react-native";
-import { Users } from "@orbis/icons/native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Collapse, Users } from "@orbis/icons/native";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ConnectionQuality,
   ConnectionState,
   type LocalVideoTrack,
   Track,
 } from "livekit-client";
-import React, { useCallback, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
+  Alert,
   Linking,
   PermissionsAndroid,
   Platform,
@@ -30,7 +35,8 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { selectStageTracks } from "@/lib/live/stage-tracks";
+import { useLiveBackground } from "@/lib/live/use-live-background";
 import { Screen } from "@/components/layout/screen";
 import { LiveChatDrawer } from "@/components/live/live-chat-drawer";
 import { LiveControlsBar } from "@/components/live/live-controls-bar";
@@ -54,12 +60,44 @@ import {
   type MobileLivePreferences,
 } from "@/lib/live/preferences";
 
+const STAGE_SOURCES = [Track.Source.Camera, Track.Source.ScreenShare];
+const LIVE_ROOM_OPTIONS = { adaptiveStream: true };
+const IOS_PIP_OPTIONS = {
+  enabled: true,
+  startAutomatically: true,
+  preferredSize: { width: 320, height: 180 },
+};
+
 let globalsRegistered = false;
 function ensureWebRtcGlobals() {
   if (!globalsRegistered) {
     registerGlobals();
     globalsRegistered = true;
   }
+}
+
+async function ensureMediaPermission(kind: "mic" | "camera"): Promise<boolean> {
+  if (Platform.OS !== "android") return true;
+  const permission =
+    kind === "camera"
+      ? PermissionsAndroid.PERMISSIONS.CAMERA
+      : PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+  return (
+    (await PermissionsAndroid.request(permission)) ===
+    PermissionsAndroid.RESULTS.GRANTED
+  );
+}
+
+async function routeAudio(speaker: boolean) {
+  const route =
+    Platform.OS === "ios"
+      ? speaker
+        ? "force_speaker"
+        : "default"
+      : speaker
+        ? "speaker"
+        : "earpiece";
+  await AudioSession.selectAudioOutput(route);
 }
 
 function LiveClassroomStage({
@@ -84,10 +122,10 @@ function LiveClassroomStage({
   const { t, formatNumber } = useI18n();
   const theme = useTheme();
   const toast = useToast();
-  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
   const { width, height } = useWindowDimensions();
   const isLandscape = width > height;
-  const isTablet = width >= 600;
+  const isTablet = Math.min(width, height) >= 600;
   const isCompact = width < 380;
   const {
     localParticipant,
@@ -97,15 +135,8 @@ function LiveClassroomStage({
   } = useLocalParticipant();
   const participants = useParticipants();
   const connectionState = useConnectionState();
-  const { chatMessages, send, isSending } = useChat();
 
-  const tracks = useTracks(
-    [
-      { source: Track.Source.Camera, withPlaceholder: false },
-      { source: Track.Source.ScreenShare, withPlaceholder: false },
-    ],
-    { onlySubscribed: false },
-  );
+  const tracks = useTracks(STAGE_SOURCES);
 
   const isHost = role === "host";
   const [facingMode, setFacingMode] = useState<"user" | "environment">(
@@ -126,12 +157,12 @@ function LiveClassroomStage({
   const [chatOpen, setChatOpen] = useState(false);
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const [deviceDialogOpen, setDeviceDialogOpen] = useState(false);
-  const [seenMessages, setSeenMessages] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [sharingBusy, setSharingBusy] = useState(false);
+  const sharePending = useRef(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [togglingCam, setTogglingCam] = useState(false);
   const [togglingMic, setTogglingMic] = useState(false);
-  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   useDataChannel((msg) => {
     try {
       const parsed = JSON.parse(new TextDecoder().decode(msg.payload)) as {
@@ -150,43 +181,14 @@ function LiveClassroomStage({
     }
   });
 
-  const scheduleAutoHide = useCallback(() => {
-    if (idleTimerRef.current) {
-      clearTimeout(idleTimerRef.current);
-    }
-    idleTimerRef.current = setTimeout(() => {
-      setControlsVisible(false);
-    }, 5000);
-  }, []);
-
-  const wakeControls = useCallback(() => {
-    setControlsVisible(true);
-    scheduleAutoHide();
-  }, [scheduleAutoHide]);
-
-  async function ensureMediaPermissions(): Promise<boolean> {
-    if (Platform.OS !== "android") return true;
-    const result = await PermissionsAndroid.requestMultiple([
-      PermissionsAndroid.PERMISSIONS.CAMERA,
-      PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-    ]);
-    return (
-      result[PermissionsAndroid.PERMISSIONS.CAMERA] ===
-        PermissionsAndroid.RESULTS.GRANTED &&
-      result[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] ===
-        PermissionsAndroid.RESULTS.GRANTED
-    );
-  }
-
   async function toggleMic() {
-    wakeControls();
     if (togglingMic) return;
-    const next = !micWanted;
+    const next = !micActive;
     setMicWanted(next);
     setTogglingMic(true);
     try {
       if (next) {
-        const granted = await ensureMediaPermissions();
+        const granted = await ensureMediaPermission("mic");
         if (!granted) {
           setMicWanted(false);
           toast.error(t("common_error"));
@@ -207,14 +209,13 @@ function LiveClassroomStage({
   }
 
   async function toggleCam() {
-    wakeControls();
     if (togglingCam) return;
-    const next = !camWanted;
+    const next = !camActive;
     setCamWanted(next);
     setTogglingCam(true);
     try {
       if (next) {
-        const granted = await ensureMediaPermissions();
+        const granted = await ensureMediaPermission("camera");
         if (!granted) {
           setCamWanted(false);
           toast.error(t("common_error"));
@@ -239,7 +240,6 @@ function LiveClassroomStage({
   }
 
   async function flipCamera() {
-    wakeControls();
     const nextFacing = facingMode === "user" ? "environment" : "user";
     setFacingMode(nextFacing);
     void saveMobileLivePreferences({
@@ -276,30 +276,68 @@ function LiveClassroomStage({
     }
   }
 
-  async function toggleScreenShare() {
-    if (connectionState !== ConnectionState.Connected) return;
-    wakeControls();
+  async function changeSharing(enabled: boolean) {
+    if (sharePending.current) return;
+    if (
+      enabled &&
+      (!canPublishScreen || connectionState !== ConnectionState.Connected)
+    )
+      return;
+    sharePending.current = true;
+    setSharingBusy(true);
     try {
-      await localParticipant.setScreenShareEnabled(!isScreenShareEnabled);
+      await localParticipant.setScreenShareEnabled(enabled);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t("common_error"));
+      if (
+        enabled &&
+        err instanceof Error &&
+        (err.name === "NotAllowedError" ||
+          err.name === "AbortError" ||
+          err.message === "NotAllowedError" ||
+          err.message === "Permission denied")
+      )
+        return;
+      toast.error(t("live_share_failed"));
+    } finally {
+      sharePending.current = false;
+      setSharingBusy(false);
+      setControlsVisible(true);
     }
   }
 
+  function startSharing() {
+    if (sharePending.current || isScreenShareEnabled || !canPublishScreen)
+      return;
+    Alert.alert(
+      t("live_screen_share"),
+      t("live_share_notice"),
+      [
+        { text: t("common_cancel"), style: "cancel" },
+        {
+          text: t("live_screen_share"),
+          onPress: () => void changeSharing(true),
+        },
+      ],
+      { cancelable: true },
+    );
+  }
+
   async function selectSpeaker(next: boolean) {
-    wakeControls();
-    setSpeakerOn(next);
-    void saveMobileLivePreferences({
-      facingMode,
-      speakerOn: next,
-      joinMicOn: micWanted,
-      joinCamOn: camWanted,
-    });
-    await AudioSession.selectAudioOutput(next ? "speaker" : "earpiece");
+    try {
+      await routeAudio(next);
+      setSpeakerOn(next);
+      await saveMobileLivePreferences({
+        facingMode,
+        speakerOn: next,
+        joinMicOn: micWanted,
+        joinCamOn: camWanted,
+      });
+    } catch {
+      toast.error(t("live_audio_failed"));
+    }
   }
 
   async function toggleHand() {
-    wakeControls();
     const next = !handRaised;
     setHandRaised(next);
     setRaisedHands((prev) => ({
@@ -312,11 +350,7 @@ function LiveClassroomStage({
     await localParticipant.publishData(bytes, { reliable: true });
   }
 
-  function openChat() {
-    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-    setSeenMessages(chatMessages.length);
-    setChatOpen(true);
-  }
+  const closeChat = useCallback(() => setChatOpen(false), []);
 
   const micActive = togglingMic
     ? micWanted
@@ -328,31 +362,68 @@ function LiveClassroomStage({
     : connectionState === ConnectionState.Connected
       ? isCameraEnabled
       : camWanted;
-  const unreadCount = Math.max(0, chatMessages.length - seenMessages);
   const raisedCount = Object.values(raisedHands).filter(Boolean).length;
   const isReconnecting = connectionState === ConnectionState.Reconnecting;
   const isDisconnected = connectionState === ConnectionState.Disconnected;
 
-  const validTracks = tracks
-    .filter(isTrackReference)
-    .filter(
-      (tr) =>
-        !(
-          tr.participant.isLocal &&
-          tr.source === Track.Source.Camera &&
-          !camWanted
-        ),
+  const { orderedTracks, pipTrack } = useMemo(
+    () => selectStageTracks(tracks, pinnedKey, camActive),
+    [tracks, pinnedKey, camActive],
+  );
+
+  const allowPip =
+    focused &&
+    !sharingBusy &&
+    !chatOpen &&
+    !participantsOpen &&
+    !deviceDialogOpen;
+  const iosPip =
+    Platform.OS === "ios" &&
+    allowPip &&
+    orderedTracks[0] &&
+    !orderedTracks[0].participant.isLocal
+      ? IOS_PIP_OPTIONS
+      : undefined;
+  const { inPip, canMinimize, minimize } = useLiveBackground({
+    connected: connectionState === ConnectionState.Connected || isReconnecting,
+    allowPip,
+    mic: isMicrophoneEnabled,
+    camera: isCameraEnabled,
+    title: t("live_room_title"),
+    stopLabel: isScreenShareEnabled ? t("live_stop_screen_share") : "",
+    stopSharing: () => {
+      if (isScreenShareEnabled) void changeSharing(false);
+    },
+    onBackgroundError: () => toast.warning(t("live_background_failed")),
+  });
+
+  const chatDrawer = (
+    <LiveChatDrawer
+      key="live-chat"
+      visible={chatOpen && !inPip}
+      onUnreadChange={setUnreadCount}
+      onClose={closeChat}
+    />
+  );
+
+  if (inPip && !isDisconnected) {
+    return (
+      <View className="flex-1 items-center justify-center bg-black">
+        {chatDrawer}
+        {pipTrack ? (
+          <VideoTrack
+            trackRef={pipTrack}
+            objectFit="contain"
+            style={{ width: "100%", height: "100%" }}
+          />
+        ) : (
+          <Text numberOfLines={1} className="text-sm text-white">
+            {isScreenShareEnabled ? t("live_sharing_now") : title}
+          </Text>
+        )}
+      </View>
     );
-  const orderedTracks = pinnedKey
-    ? [
-        ...validTracks.filter(
-          (tr) => `${tr.participant.identity}-${tr.source}` === pinnedKey,
-        ),
-        ...validTracks.filter(
-          (tr) => `${tr.participant.identity}-${tr.source}` !== pinnedKey,
-        ),
-      ]
-    : validTracks;
+  }
 
   return (
     <View className="flex-1 bg-background">
@@ -384,6 +455,18 @@ function LiveClassroomStage({
         </View>
 
         <View className="flex-row items-center gap-2">
+          {canMinimize && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("live_minimize")}
+              className="h-11 w-11 items-center justify-center rounded-full bg-muted"
+              onPress={async () => {
+                if (!(await minimize())) toast.error(t("live_pip_failed"));
+              }}
+            >
+              <Collapse size={22} color={theme.foreground} />
+            </Pressable>
+          )}
           {isDisconnected ? (
             <Button size="xs" variant="outline" onPress={onReconnect}>
               {t("common_retry")}
@@ -393,7 +476,7 @@ function LiveClassroomStage({
             accessibilityRole="button"
             accessibilityLabel={t("live_participants")}
             onPress={() => setParticipantsOpen(true)}
-            className="flex-row items-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1"
+            className="min-h-11 min-w-11 flex-row items-center justify-center gap-1.5 rounded-full bg-muted/60 px-2.5 py-1"
           >
             {isHost && raisedCount > 0 ? (
               <Badge size="sm" variant="warning">
@@ -412,14 +495,7 @@ function LiveClassroomStage({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={title}
-        onPress={() => {
-          if (controlsVisible) {
-            if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
-            setControlsVisible(false);
-          } else {
-            wakeControls();
-          }
-        }}
+        onPress={() => setControlsVisible((visible) => !visible)}
         className="flex-1 p-2.5 sm:p-3"
       >
         {orderedTracks.length === 0 ? (
@@ -440,14 +516,18 @@ function LiveClassroomStage({
                 key={key}
                 className="flex-1 overflow-hidden rounded-xl bg-black"
                 style={{
-                  minHeight: isCompact ? 180 : 220,
                   borderWidth: isSpeaking ? 2 : 1,
                   borderColor: isSpeaking ? theme.success : theme.border,
                 }}
               >
                 <VideoTrack
                   trackRef={trackRef}
-                  objectFit="cover"
+                  iosPIP={iosPip}
+                  objectFit={
+                    trackRef.source === Track.Source.ScreenShare
+                      ? "contain"
+                      : "cover"
+                  }
                   mirror={
                     trackRef.participant.isLocal &&
                     trackRef.source === Track.Source.Camera &&
@@ -484,14 +564,18 @@ function LiveClassroomStage({
                   }
                   className="flex-1 overflow-hidden rounded-xl bg-black"
                   style={{
-                    minHeight: isCompact ? 180 : 220,
                     borderWidth: isSpeaking ? 2 : 1,
                     borderColor: isSpeaking ? theme.success : theme.border,
                   }}
                 >
                   <VideoTrack
                     trackRef={primary}
-                    objectFit="cover"
+                    iosPIP={iosPip}
+                    objectFit={
+                      primary.source === Track.Source.ScreenShare
+                        ? "contain"
+                        : "cover"
+                    }
                     mirror={
                       primary.participant.isLocal &&
                       primary.source === Track.Source.Camera &&
@@ -551,7 +635,11 @@ function LiveClassroomStage({
                   >
                     <VideoTrack
                       trackRef={trackRef}
-                      objectFit="cover"
+                      objectFit={
+                        trackRef.source === Track.Source.ScreenShare
+                          ? "contain"
+                          : "cover"
+                      }
                       mirror={
                         trackRef.participant.isLocal &&
                         trackRef.source === Track.Source.Camera &&
@@ -577,8 +665,25 @@ function LiveClassroomStage({
         )}
       </Pressable>
 
-      {/* Google Meet Style Floating Icon-Only Control Bar */}
-      {controlsVisible && (
+      {isScreenShareEnabled && (
+        <View className="flex-row items-center justify-between gap-2 bg-muted px-3 py-1">
+          <Text
+            numberOfLines={2}
+            className="min-w-0 flex-1 text-sm font-medium text-foreground"
+          >
+            {t("live_sharing_now")}
+          </Text>
+          <Button
+            variant="destructive"
+            loading={sharingBusy}
+            disabled={sharingBusy}
+            onPress={() => void changeSharing(false)}
+          >
+            {t("live_stop_screen_share")}
+          </Button>
+        </View>
+      )}
+      {(controlsVisible || orderedTracks.length === 0) && (
         <LiveControlsBar
           isHost={isHost}
           isObserver={role === "observer"}
@@ -587,59 +692,39 @@ function LiveClassroomStage({
           canPublishScreen={canPublishScreen}
           micActive={micActive}
           camActive={camActive}
-          facingMode={facingMode}
           isScreenShareEnabled={isScreenShareEnabled}
           handRaised={handRaised}
           speakerOn={speakerOn}
           unreadCount={unreadCount}
-          bottomInset={insets.bottom}
+          sharingBusy={
+            sharingBusy || connectionState !== ConnectionState.Connected
+          }
           onToggleMic={() => void toggleMic()}
           onToggleCam={() => void toggleCam()}
-          onFlipCamera={() => void flipCamera()}
-          onToggleScreenShare={() => void toggleScreenShare()}
+          onToggleScreenShare={startSharing}
           onToggleHand={() => void toggleHand()}
-          onOpenDevices={() => {
-            wakeControls();
-            setDeviceDialogOpen(true);
-          }}
-          onOpenChat={openChat}
+          onOpenDevices={() => setDeviceDialogOpen(true)}
+          onOpenChat={() => setChatOpen(true)}
           onLeave={onLeave}
         />
       )}
 
       <LiveDeviceDialog
         visible={deviceDialogOpen}
-        onClose={() => {
-          setDeviceDialogOpen(false);
-          wakeControls();
-        }}
+        onClose={() => setDeviceDialogOpen(false)}
         speakerOn={speakerOn}
         onSelectSpeaker={(next) => void selectSpeaker(next)}
-        isHost={isHost}
         facingMode={facingMode}
-        onFlipCamera={() => void flipCamera()}
+        onFlipCamera={canPublishVideo ? () => void flipCamera() : undefined}
       />
 
-      <LiveChatDrawer
-        visible={chatOpen}
-        messages={chatMessages}
-        isSending={isSending}
-        onClose={() => {
-          setSeenMessages(chatMessages.length);
-          setChatOpen(false);
-          wakeControls();
-        }}
-        onSend={send}
-      />
+      {chatDrawer}
 
       <LiveParticipantsDrawer
         visible={participantsOpen}
         participants={participants}
         raisedHands={raisedHands}
-        onClose={() => {
-          setParticipantsOpen(false);
-          wakeControls();
-        }}
+        onClose={() => setParticipantsOpen(false)}
       />
     </View>
   );
@@ -658,9 +743,72 @@ export default function LiveSessionRoomScreen() {
   const [joinedPrefs, setJoinedPrefs] = useState<MobileLivePreferences | null>(
     null,
   );
+  const toast = useToast();
+  const [joining, setJoining] = useState(false);
+  const joiningRef = useRef(false);
+  const mounted = useRef(true);
+  const audioStarted = useRef(false);
+
+  const releaseAudio = useCallback(() => {
+    if (!audioStarted.current) return;
+    audioStarted.current = false;
+    void AudioSession.stopAudioSession().catch((error: unknown) =>
+      console.warn("Could not release live audio", error),
+    );
+  }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      releaseAudio();
+    };
+  }, [releaseAudio]);
+
+  async function join(prefs: MobileLivePreferences) {
+    if (joiningRef.current) return;
+    joiningRef.current = true;
+    setJoining(true);
+    try {
+      const joinMicOn = prefs.joinMicOn && (await ensureMediaPermission("mic"));
+      if (!mounted.current) return;
+      const joinCamOn =
+        prefs.joinCamOn && (await ensureMediaPermission("camera"));
+      if (!mounted.current) return;
+      if (joinMicOn !== prefs.joinMicOn || joinCamOn !== prefs.joinCamOn) {
+        toast.warning(t("live_media_denied"));
+      }
+
+      // LiveKit reads the audio policy when connecting to the room.
+      await AudioSession.configureAudio({
+        android: {
+          preferredOutputList: prefs.speakerOn
+            ? ["bluetooth", "headset", "speaker", "earpiece"]
+            : ["bluetooth", "headset", "earpiece", "speaker"],
+          audioTypeOptions: AndroidAudioTypePresets.communication,
+        },
+        ios: { defaultOutput: prefs.speakerOn ? "speaker" : "earpiece" },
+      });
+      if (!mounted.current) return;
+      await AudioSession.startAudioSession();
+      audioStarted.current = true;
+      if (!mounted.current) {
+        releaseAudio();
+        return;
+      }
+      setJoinedPrefs({ ...prefs, joinMicOn, joinCamOn });
+    } catch {
+      releaseAudio();
+      if (mounted.current) toast.error(t("live_audio_failed"));
+    } finally {
+      joiningRef.current = false;
+      if (mounted.current) setJoining(false);
+    }
+  }
+
   const activeRoom = tokenQuery.data;
 
-  if (tokenQuery.isLoading) {
+  if (tokenQuery.isLoading || prefsQuery.isLoading) {
     return (
       <Screen edges={["top", "bottom", "left", "right"]}>
         <View className="flex-1 justify-between p-four">
@@ -672,7 +820,7 @@ export default function LiveSessionRoomScreen() {
     );
   }
 
-  if (tokenQuery.isError || !activeRoom) {
+  if (!activeRoom || (tokenQuery.isError && !joinedPrefs)) {
     return (
       <Screen edges={["top", "bottom", "left", "right"]}>
         <View className="flex-1 items-center justify-center p-four">
@@ -737,7 +885,8 @@ export default function LiveSessionRoomScreen() {
           }
           initialPreferences={prefsQuery.data}
           onCancel={() => router.back()}
-          onJoin={(prefs) => setJoinedPrefs(prefs)}
+          joining={joining}
+          onJoin={(prefs) => void join(prefs)}
         />
       </Screen>
     );
@@ -752,28 +901,14 @@ export default function LiveSessionRoomScreen() {
         token={activeRoom.token}
         connect
         audio={joinedPrefs.joinMicOn}
-        video={joinedPrefs.joinCamOn}
-        options={{ adaptiveStream: true }}
-        onConnected={() => {
-          void AudioSession.configureAudio({
-            android: {
-              preferredOutputList: [
-                "bluetooth",
-                "headset",
-                "speaker",
-                "earpiece",
-              ],
-              audioTypeOptions: AndroidAudioTypePresets.communication,
-            },
-            ios: { defaultOutput: "speaker" },
-          });
-          void AudioSession.startAudioSession();
-          void AudioSession.selectAudioOutput(
-            joinedPrefs.speakerOn ? "speaker" : "earpiece",
-          );
-        }}
+        video={
+          joinedPrefs.joinCamOn ? { facingMode: joinedPrefs.facingMode } : false
+        }
+        options={LIVE_ROOM_OPTIONS}
         onDisconnected={() => {
-          void AudioSession.stopAudioSession();
+          if (!mounted.current) return;
+          setJoinedPrefs(null);
+          releaseAudio();
         }}
       >
         <LiveClassroomStage
@@ -793,7 +928,7 @@ export default function LiveSessionRoomScreen() {
             void tokenQuery.refetch();
           }}
           onLeave={() => {
-            void AudioSession.stopAudioSession();
+            releaseAudio();
             router.back();
           }}
         />

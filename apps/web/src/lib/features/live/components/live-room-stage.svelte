@@ -1,6 +1,7 @@
-<!-- @component Educational virtual classroom stage with bottom control bar and toggleable chat panel. -->
+<!-- @component Live classroom. Session and device state stay here while the media stage and sidebar manage their own rendering. -->
 <script lang="ts">
 import { onDestroy, onMount } from "svelte";
+import { isDesktopApp, extractErrorMessage } from "#lib/api";
 import {
   ConnectionQuality,
   Room,
@@ -16,21 +17,34 @@ import {
   loadWebLivePreferences,
   saveWebLivePreferences,
 } from "#lib/features/live/preferences";
-import LiveDeviceDialog from "#lib/features/live/components/live-device-dialog.svelte";
-import SettingsBottomBar from "#lib/shared/components/settings-bottom-bar.svelte";
+import LiveSidebar from "./live-sidebar.svelte";
+import LiveMediaStage from "./live-media-stage.svelte";
+import { createLiveWindow } from "../live-window.svelte";
+import { registerTrayStop } from "../tray-sharing";
+import { formatDate } from "#lib/core/i18n/format";
 import {
   ArrowUpCircle,
   Camera,
   ChatBubble,
   Computer,
+  Grid,
+  Settings,
+  Collapse,
+  Expand,
   Mic,
   Phone,
   Users,
 } from "@orbis/icons";
 import { toast } from "@orbis/ui";
-import { Badge } from "@orbis/ui/badge";
 import { Button } from "@orbis/ui/button";
-import { Input } from "@orbis/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from "@orbis/ui/dialog";
 
 let {
   serverUrl,
@@ -61,9 +75,10 @@ interface ChatMessage {
   sender: string;
   text: string;
   at: string;
+  mine: boolean;
 }
 
-let room = $state<Room | null>(null);
+let room = $state.raw<Room | null>(null);
 let isConnected = $state(false);
 let isConnecting = $state(true);
 let micEnabled = $state(false);
@@ -71,11 +86,11 @@ let camEnabled = $state(false);
 let screenEnabled = $state(false);
 const initialWebPrefs = loadWebLivePreferences();
 let handRaised = $state(false);
+let handPending = $state(false);
 let chatOpen = $state(initialWebPrefs.chatOpen);
-let controlsAwake = $state(true);
-let barHovered = $state(false);
-let barFocused = $state(false);
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let classroomWidth = $state(0);
+let openedByUser = $state(false);
+let audioBlocked = $state(false);
 let participantCount = $state(1);
 let participantList = $state<
   {
@@ -97,8 +112,67 @@ let selectedAudioId = $state(initialWebPrefs.audioInputId ?? "");
 let selectedVideoId = $state(initialWebPrefs.videoInputId ?? "");
 let raisedHands = $state<string[]>([]);
 let chatMessages = $state<ChatMessage[]>([]);
+let published = $state.raw<
+  { track: Track; identity: string; name: string; local: boolean }[]
+>([]);
+let micBusy = $state(false);
+let camBusy = $state(false);
+let sharingBusy = $state(false);
+let sharingPrompt = $state(false);
+let leavePrompt = $state(false);
+let pendingSend = $state(false);
+let canCapture = $state(false);
+let unread = $state(0);
+let disposed = false;
+let tray: ReturnType<typeof registerTrayStop>;
+const liveWindow = createLiveWindow();
+const sidebarVisible = $derived(
+  chatOpen && !liveWindow.compact && (openedByUser || classroomWidth >= 688),
+);
 let chatInput = $state("");
-let videoStageEl = $state<HTMLDivElement>();
+let stageEl = $state<HTMLDivElement>();
+let pipSupported = $state(false);
+
+function showSidebar(tab: "chat" | "participants") {
+  if (sidebarTab !== tab) togglePanel(tab);
+}
+
+function setLayout() {
+  layoutMode = layoutMode === "grid" ? "speaker" : "grid";
+  saveWebLivePreferences({ ...loadWebLivePreferences(), layoutMode });
+}
+
+function handleShare() {
+  if (screenEnabled) stopSharing();
+  else if (!canCapture) toast.info(m.live_share_unavailable());
+  else sharingPrompt = true;
+}
+
+function togglePanel(tab: "participants" | "chat", close = false) {
+  chatOpen = !close && (!sidebarVisible || sidebarTab !== tab);
+  openedByUser = chatOpen;
+  sidebarTab = tab;
+  if (chatOpen && tab === "chat") unread = 0;
+  saveWebLivePreferences({
+    ...loadWebLivePreferences(),
+    chatOpen,
+    sidebarTab,
+    layoutMode,
+  });
+}
+
+function addMessage(sender: string, text: string, mine = false) {
+  if (!text.trim() || disposed || !room) return;
+  const participant = room.remoteParticipants.get(sender);
+  chatMessages.push({
+    id: crypto.randomUUID(),
+    sender: mine ? m.live_me() : participant?.name || sender,
+    text,
+    mine,
+    at: formatDate(new Date(), "time"),
+  });
+  if (!mine && !isChat) unread++;
+}
 
 function syncParticipants(lkRoom: Room) {
   const local = lkRoom.localParticipant;
@@ -123,55 +197,75 @@ function syncParticipants(lkRoom: Room) {
 }
 
 const isHost = $derived(role === "host");
-const showBottomBar = $derived(
-  !isConnected || isConnecting || controlsAwake || barHovered || barFocused,
+const ready = $derived(isConnected && !isConnecting);
+const isChat = $derived(sidebarVisible && sidebarTab === "chat");
+const showingPeople = $derived(sidebarVisible && sidebarTab === "participants");
+const windowLabel = $derived(
+  liveWindow.compact ? m.live_restore_window() : m.live_floating_window(),
 );
-
-function wakeControls() {
-  controlsAwake = true;
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
-    controlsAwake = false;
-  }, 3500);
+const status = $derived(
+  isConnecting
+    ? m.live_connecting()
+    : isConnected
+      ? m.live_connected({ count: String(participantCount) })
+      : m.live_disconnected(),
+);
+function publishTrack(track: Track, participant: Participant) {
+  if (
+    disposed ||
+    !room ||
+    track.isMuted ||
+    published.some((entry) => entry.track === track)
+  )
+    return;
+  if (
+    participant.isLocal &&
+    (track.kind === Track.Kind.Audio ||
+      track.source === Track.Source.ScreenShare)
+  )
+    return;
+  published = [
+    ...published,
+    {
+      track,
+      identity: participant.identity,
+      name: participant.name || participant.identity,
+      local: participant.isLocal,
+    },
+  ];
 }
 
-function attachMediaTrack(track: Track, participantIdentity: string) {
-  if (!videoStageEl) return;
-  const el = track.attach();
-  el.dataset.lkParticipant = participantIdentity;
-  el.dataset.lkKind = track.kind;
-  if (track.kind === Track.Kind.Video) {
-    el.className = "h-full w-full object-contain bg-black";
-    const wrapper = document.createElement("div");
-    wrapper.className =
-      "relative aspect-video cursor-pointer overflow-hidden rounded-md border border-border bg-black transition-all";
-    wrapper.dataset.lkTrackSid = track.sid ?? participantIdentity;
-    wrapper.dataset.lkParticipantWrapper = participantIdentity;
-    wrapper.onclick = () => {
-      wrapper.classList.toggle("col-span-full");
-    };
-    const badge = document.createElement("span");
-    badge.className =
-      "absolute bottom-2 start-2 rounded bg-black/70 px-2 py-0.5 text-xs text-white";
-    badge.textContent = participantIdentity;
-    wrapper.appendChild(el);
-    wrapper.appendChild(badge);
-    videoStageEl.appendChild(wrapper);
-  } else {
-    el.className = "hidden";
-    videoStageEl.appendChild(el);
-  }
+function removeTrack(track: Track) {
+  published = published.filter((entry) => entry.track !== track);
 }
 
-function detachMediaTrack(track: Track) {
-  const elements = track.detach();
-  for (const el of elements) {
-    const parent = el.parentElement;
-    el.remove();
-    if (parent && parent.dataset.lkTrackSid) {
-      parent.remove();
-    }
+function syncLocal(lkRoom: Room) {
+  if (disposed || room !== lkRoom) return;
+  const local = lkRoom.localParticipant;
+  const capture = local.getTrackPublication(Track.Source.ScreenShare)?.track;
+  screenEnabled =
+    local.isScreenShareEnabled &&
+    capture?.mediaStreamTrack.readyState === "live";
+  void tray?.report(screenEnabled);
+  camEnabled = local.isCameraEnabled;
+  micEnabled = local.isMicrophoneEnabled;
+  const camera = local.getTrackPublication(Track.Source.Camera)?.track;
+  const previousCamera = published.find((entry) => entry.local)?.track;
+  if ((camEnabled ? camera : undefined) === previousCamera) {
+    syncParticipants(lkRoom);
+    return;
   }
+  const rest = published.filter((entry) => !entry.local);
+  if (camEnabled && camera) {
+    rest.push({
+      track: camera,
+      identity: local.identity,
+      name: m.live_me(),
+      local: true,
+    });
+  }
+  published = rest;
+  syncParticipants(lkRoom);
 }
 
 async function connectRoom() {
@@ -179,41 +273,24 @@ async function connectRoom() {
   const lkRoom = new Room({
     adaptiveStream: true,
     dynacast: true,
+    audioCaptureDefaults: { deviceId: selectedAudioId || undefined },
+    videoCaptureDefaults: { deviceId: selectedVideoId || undefined },
   });
 
+  room = lkRoom;
   lkRoom.on(RoomEvent.Connected, async () => {
+    if (disposed || room !== lkRoom) return;
     isConnected = true;
     isConnecting = false;
-    syncParticipants(lkRoom);
-    if (canPublishAudio || canPublishVideo) {
-      if (canPublishAudio && selectedAudioId) {
-        await lkRoom
-          .switchActiveDevice("audioinput", selectedAudioId)
-          .catch(() => {});
-      }
-      if (canPublishVideo && selectedVideoId) {
-        await lkRoom
-          .switchActiveDevice("videoinput", selectedVideoId)
-          .catch(() => {});
-      }
-      if (canPublishAudio && initialMicOn) {
-        await lkRoom.localParticipant
-          .setMicrophoneEnabled(true)
-          .catch(() => {});
-        micEnabled = lkRoom.localParticipant.isMicrophoneEnabled;
-      }
-      if (canPublishVideo && initialCamOn) {
-        const pub = await lkRoom.localParticipant
-          .setCameraEnabled(true)
-          .catch(() => undefined);
-        camEnabled = lkRoom.localParticipant.isCameraEnabled;
-        if (pub?.track) {
-          attachMediaTrack(pub.track, lkRoom.localParticipant.identity);
-        }
-      }
-    }
+    syncLocal(lkRoom);
+    await Promise.all([
+      canPublishAudio && initialMicOn && toggleMic(),
+      canPublishVideo && initialCamOn && toggleCam(),
+    ]);
   });
 
+  lkRoom.on(RoomEvent.LocalTrackPublished, () => syncLocal(lkRoom));
+  lkRoom.on(RoomEvent.LocalTrackUnpublished, () => syncLocal(lkRoom));
   lkRoom.on(RoomEvent.ConnectionQualityChanged, (quality, participant) => {
     if (participant.isLocal) {
       connectionQuality = quality;
@@ -227,17 +304,33 @@ async function connectRoom() {
     }
   });
 
+  lkRoom.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+    audioBlocked = !lkRoom.canPlaybackAudio;
+  });
+
   lkRoom.on(RoomEvent.Reconnecting, () => {
     isConnecting = true;
+    isConnected = false;
   });
 
   lkRoom.on(RoomEvent.Reconnected, () => {
     isConnecting = false;
     isConnected = true;
+    syncLocal(lkRoom);
   });
 
   lkRoom.on(RoomEvent.Disconnected, () => {
     isConnected = false;
+    isConnecting = false;
+    screenEnabled = false;
+    void tray?.report(false);
+    published = [];
+    audioBlocked = false;
+    void liveWindow
+      .restore()
+      .catch((error: unknown) =>
+        console.warn("Cannot restore classroom", error),
+      );
   });
 
   lkRoom.on(RoomEvent.ParticipantConnected, () => {
@@ -249,39 +342,32 @@ async function connectRoom() {
     syncParticipants(lkRoom);
   });
 
-  lkRoom.on(RoomEvent.TrackMuted, () => syncParticipants(lkRoom));
-  lkRoom.on(RoomEvent.TrackUnmuted, () => syncParticipants(lkRoom));
-
-  lkRoom.on(RoomEvent.ActiveSpeakersChanged, (speakers: Participant[]) => {
-    syncParticipants(lkRoom);
-    if (!videoStageEl) return;
-    const speakerIds = new Set(speakers.map((s) => s.identity));
-    for (const el of videoStageEl.querySelectorAll<HTMLElement>(
-      "[data-lk-participant-wrapper]",
-    )) {
-      const id = el.dataset.lkParticipantWrapper ?? "";
-      if (speakerIds.has(id)) {
-        el.classList.add("ring-2", "ring-success");
-      } else {
-        el.classList.remove("ring-2", "ring-success");
-      }
+  lkRoom.on(RoomEvent.TrackMuted, (publication, participant) => {
+    if (participant.isLocal) syncLocal(lkRoom);
+    else {
+      if (publication.track) removeTrack(publication.track);
+      syncParticipants(lkRoom);
     }
   });
+  lkRoom.on(RoomEvent.TrackUnmuted, (publication, participant) => {
+    if (participant.isLocal) syncLocal(lkRoom);
+    else {
+      if (publication.track) publishTrack(publication.track, participant);
+      syncParticipants(lkRoom);
+    }
+  });
+  lkRoom.on(RoomEvent.ActiveSpeakersChanged, () => syncParticipants(lkRoom));
 
   lkRoom.registerTextStreamHandler(
     "lk.chat",
     async (reader, participantInfo) => {
-      const text = await reader.readAll();
-      if (!text.trim()) return;
-      chatMessages = [
-        ...chatMessages,
-        {
-          id: crypto.randomUUID(),
-          sender: participantInfo.identity,
-          text,
-          at: new Date().toLocaleTimeString(),
-        },
-      ];
+      try {
+        const text = await reader.readAll();
+        if (room === lkRoom) addMessage(participantInfo.identity, text);
+      } catch (error) {
+        if (!disposed)
+          console.warn("Chat stream interrupted", extractErrorMessage(error));
+      }
     },
   );
 
@@ -292,30 +378,21 @@ async function connectRoom() {
       _pub: RemoteTrackPublication,
       participant: RemoteParticipant,
     ) => {
-      attachMediaTrack(track, participant.identity);
+      publishTrack(track, participant);
     },
   );
 
-  lkRoom.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
-    detachMediaTrack(track);
-  });
+  lkRoom.on(RoomEvent.TrackUnsubscribed, removeTrack);
 
   lkRoom.on(
     RoomEvent.DataReceived,
     (payload: Uint8Array, participant?: RemoteParticipant) => {
       try {
         const msg = JSON.parse(new TextDecoder().decode(payload));
-        const sender = participant?.identity ?? "System";
+        const sender = participant?.identity;
+        if (!sender || room !== lkRoom) return;
         if (msg.type === "chat" && typeof msg.text === "string") {
-          chatMessages = [
-            ...chatMessages,
-            {
-              id: crypto.randomUUID(),
-              sender,
-              text: msg.text,
-              at: new Date().toLocaleTimeString(),
-            },
-          ];
+          addMessage(sender, msg.text);
         } else if (msg.type === "hand") {
           if (msg.raised) {
             if (!raisedHands.includes(sender)) {
@@ -333,10 +410,12 @@ async function connectRoom() {
 
   try {
     await lkRoom.connect(serverUrl, token);
-    room = lkRoom;
+    if (disposed || room !== lkRoom) await lkRoom.disconnect();
   } catch (err) {
+    if (disposed || room !== lkRoom) return;
+    isConnected = false;
     isConnecting = false;
-    const rawDetail = err instanceof Error ? err.message : String(err ?? "");
+    const rawDetail = extractErrorMessage(err);
     const lower = rawDetail.toLowerCase();
     if (
       lower.includes("doesn't seem to be supported") ||
@@ -351,498 +430,416 @@ async function connectRoom() {
           : m.live_connect_failed(),
       );
     }
-    console.error("Orbis Live connect error:", serverUrl, err);
+    console.warn("Live classroom connection failed", extractErrorMessage(err));
+  }
+}
+
+async function resumeAudio() {
+  if (!room || !isConnected) return;
+  try {
+    await room.startAudio();
+    audioBlocked = !room.canPlaybackAudio;
+  } catch (error) {
+    console.warn("Playback blocked", extractErrorMessage(error));
+    toast.error(m.live_device_error());
   }
 }
 
 async function toggleMic() {
-  if (!room || !isConnected) {
-    toast.info(m.live_connecting());
-    return;
-  }
+  if (!room || !canPublishAudio || !isConnected || micBusy) return;
+  micBusy = true;
   try {
-    const next = !micEnabled;
-    await room.localParticipant.setMicrophoneEnabled(next);
-    micEnabled = next;
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : m.live_connect_failed());
+    await room.localParticipant.setMicrophoneEnabled(!micEnabled);
+  } catch (error) {
+    console.error("Microphone change failed", extractErrorMessage(error));
+    toast.error(m.live_device_error());
+  } finally {
+    micBusy = false;
   }
 }
 
 async function toggleCam() {
-  if (!room || !isConnected) {
-    toast.info(m.live_connecting());
-    return;
-  }
+  if (!room || !canPublishVideo || !isConnected || camBusy) return;
+  camBusy = true;
   try {
-    const next = !camEnabled;
-    const pub = await room.localParticipant.setCameraEnabled(next);
-    camEnabled = next;
-    if (next && pub?.track) {
-      attachMediaTrack(pub.track, room.localParticipant.identity);
-    } else if (!next && pub?.track) {
-      detachMediaTrack(pub.track);
-    }
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : m.live_connect_failed());
+    await room.localParticipant.setCameraEnabled(!camEnabled);
+  } catch (error) {
+    console.error("Camera change failed", extractErrorMessage(error));
+    toast.error(m.live_device_error());
+  } finally {
+    camBusy = false;
   }
 }
 
-async function toggleScreen() {
-  if (!room || !isConnected) {
-    toast.info(m.live_connecting());
+async function changeScreen(enabled: boolean) {
+  const current = room;
+  if (
+    !current ||
+    sharingBusy ||
+    (enabled && (!canPublishScreen || !isConnected))
+  )
     return;
-  }
+  sharingPrompt = false;
+  sharingBusy = true;
   try {
-    const next = !screenEnabled;
-    const pub = await room.localParticipant.setScreenShareEnabled(next);
-    screenEnabled = next;
-    if (next && pub?.track) {
-      attachMediaTrack(pub.track, room.localParticipant.identity);
-    } else if (!next && pub?.track) {
-      detachMediaTrack(pub.track);
+    const publication =
+      await current.localParticipant.setScreenShareEnabled(enabled);
+    if (disposed || room !== current) {
+      publication?.track?.stop();
+      return;
     }
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : m.live_connect_failed());
+    syncLocal(current);
+  } catch (error) {
+    if (
+      disposed ||
+      room !== current ||
+      (enabled &&
+        error instanceof Error &&
+        (error.name === "NotAllowedError" || error.name === "AbortError"))
+    )
+      return;
+    if (!enabled) {
+      // Stopping capture must not depend on a successful signaling round trip.
+      current.localParticipant
+        .getTrackPublication(Track.Source.ScreenShare)
+        ?.track?.stop();
+      current.localParticipant
+        .getTrackPublication(Track.Source.ScreenShareAudio)
+        ?.track?.stop();
+      syncLocal(current);
+    }
+    toast.error(m.live_share_error());
+  } finally {
+    sharingBusy = false;
   }
+}
+
+function stopSharing() {
+  if (screenEnabled) void changeScreen(false);
 }
 
 async function toggleHand() {
-  if (!room) return;
+  if (!room || !ready || handPending) return;
+  handPending = true;
   const next = !handRaised;
-  handRaised = next;
-  const bytes = new TextEncoder().encode(
-    JSON.stringify({ type: "hand", raised: next }),
-  );
-  await room.localParticipant.publishData(bytes, { reliable: true });
+  try {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ type: "hand", raised: next }),
+    );
+    await room.localParticipant.publishData(bytes, { reliable: true });
+    handRaised = next;
+  } catch (error) {
+    console.warn("Hand signal failed", extractErrorMessage(error));
+    toast.error(m.live_send_error());
+  } finally {
+    handPending = false;
+  }
 }
 
-async function sendChat() {
-  if (!room) return;
-  const text = chatInput.trim();
-  if (!text) return;
-  await room.localParticipant.sendText(text, { topic: "lk.chat" });
-  chatMessages = [
-    ...chatMessages,
-    {
-      id: crypto.randomUUID(),
-      sender: m.live_me(),
-      text,
-      at: new Date().toLocaleTimeString(),
-    },
-  ];
-  chatInput = "";
+async function sendChat(text: string) {
+  if (!room || !ready || pendingSend || !text.trim()) return false;
+  pendingSend = true;
+  try {
+    const local = room.localParticipant;
+    await local.sendText(text, { topic: "lk.chat" });
+    addMessage(local.identity, text, true);
+    return true;
+  } catch (error) {
+    console.error("Message delivery failed", extractErrorMessage(error));
+    toast.error(m.live_send_error());
+    return false;
+  } finally {
+    pendingSend = false;
+  }
+}
+
+async function disconnect() {
+  const current = room;
+  room = null;
+  isConnected = false;
+  screenEnabled = false;
+  void tray?.report(false);
+  published = [];
+  if (!current) return;
+  current.unregisterTextStreamHandler("lk.chat");
+  for (const publication of current.localParticipant.trackPublications.values()) {
+    publication.track?.stop();
+  }
+  try {
+    await current.disconnect();
+  } finally {
+    current.removeAllListeners();
+  }
 }
 
 async function leaveRoom() {
-  if (room) {
-    await room.disconnect();
-    room = null;
+  leavePrompt = false;
+  try {
+    await disconnect();
+  } catch (error) {
+    console.warn("Live disconnect failed", extractErrorMessage(error));
+  } finally {
+    onLeave();
   }
-  onLeave();
 }
 
 async function loadDevices() {
   try {
-    audioInputs = await Room.getLocalDevices("audioinput");
-    videoInputs = await Room.getLocalDevices("videoinput");
-  } catch {
-    // Device enumeration unsupported or permission not granted yet
+    const devices = await Room.getLocalDevices(undefined, false);
+    audioInputs = devices.filter(
+      (device) =>
+        canPublishAudio && device.kind === "audioinput" && device.deviceId,
+    );
+    videoInputs = devices.filter(
+      (device) =>
+        canPublishVideo && device.kind === "videoinput" && device.deviceId,
+    );
+    if (!audioInputs.length && !videoInputs.length) {
+      toast.info(m.live_no_devices());
+      return;
+    }
+    deviceMenuOpen = true;
+  } catch (error) {
+    console.warn("Device enumeration failed", extractErrorMessage(error));
+    toast.error(m.live_device_error());
   }
 }
 
-async function selectAudioInput(deviceId: string) {
-  selectedAudioId = deviceId;
-  saveWebLivePreferences({
-    ...loadWebLivePreferences(),
-    chatOpen,
-    sidebarTab,
-    layoutMode,
-    audioInputId: deviceId,
-    videoInputId: selectedVideoId || undefined,
-  });
-  if (room) {
-    await room.switchActiveDevice("audioinput", deviceId).catch(() => {});
+async function selectDevice(kind: "audioinput" | "videoinput", id: string) {
+  if (!room || !isConnected) return;
+  try {
+    if (!(await room.switchActiveDevice(kind, id)))
+      throw new Error("Device unavailable");
+    if (kind === "audioinput") selectedAudioId = id;
+    else selectedVideoId = id;
+    saveWebLivePreferences({
+      ...loadWebLivePreferences(),
+      audioInputId: selectedAudioId || undefined,
+      videoInputId: selectedVideoId || undefined,
+    });
+  } catch (error) {
+    console.warn("Device selection failed", extractErrorMessage(error));
+    toast.error(m.live_device_error());
   }
 }
 
-async function selectVideoInput(deviceId: string) {
-  selectedVideoId = deviceId;
-  saveWebLivePreferences({
-    ...loadWebLivePreferences(),
-    chatOpen,
-    sidebarTab,
-    layoutMode,
-    audioInputId: selectedAudioId || undefined,
-    videoInputId: deviceId,
+function toggleWindow() {
+  void liveWindow.toggle(stageEl).catch((error: unknown) => {
+    console.warn("Cannot change live window", extractErrorMessage(error));
+    toast.error(m.live_floating_error());
   });
-  if (room) {
-    await room.switchActiveDevice("videoinput", deviceId).catch(() => {});
-  }
 }
 
 function handleWindowKeydown(e: KeyboardEvent) {
-  wakeControls();
-  const target = e.target as HTMLElement | null;
+  if (e.defaultPrevented || e.repeat || e.isComposing) return;
   if (
-    target &&
-    (target.tagName === "INPUT" ||
-      target.tagName === "TEXTAREA" ||
-      target.isContentEditable)
+    (e.ctrlKey || e.metaKey) &&
+    e.shiftKey &&
+    e.code === "KeyS" &&
+    screenEnabled
   ) {
+    e.preventDefault();
+    stopSharing();
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && isHost) {
+  if (deviceMenuOpen || leavePrompt || sharingPrompt) return;
+  if (e.key === "Escape" && liveWindow.compact) {
+    e.preventDefault();
+    toggleWindow();
+    return;
+  }
+  if (e.key === "Escape" && sidebarVisible) {
+    e.preventDefault();
+    togglePanel(sidebarTab, true);
+    return;
+  }
+  const target = e.target;
+  if (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.closest("input, textarea, select"))
+  )
+    return;
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.code === "KeyD" && canPublishAudio) {
     e.preventDefault();
     void toggleMic();
-  } else if (
-    (e.ctrlKey || e.metaKey) &&
-    e.key.toLowerCase() === "e" &&
-    isHost
-  ) {
+  } else if (e.code === "KeyE" && canPublishVideo) {
     e.preventDefault();
     void toggleCam();
   }
 }
 
 onMount(() => {
-  wakeControls();
-  void loadDevices();
+  canCapture = typeof navigator.mediaDevices?.getDisplayMedia === "function";
+  pipSupported = isDesktopApp || document.pictureInPictureEnabled;
+  tray = registerTrayStop(stopSharing);
   void connectRoom();
 });
 
 onDestroy(() => {
-  if (idleTimer) clearTimeout(idleTimer);
-  if (room) {
-    void room.disconnect();
-  }
+  disposed = true;
+  tray?.destroy();
+  void liveWindow
+    .restore()
+    .catch((err: unknown) => console.warn("Restore failed", err));
+  void disconnect().catch((err: unknown) =>
+    console.warn("Live disconnect failed", err),
+  );
 });
 </script>
 
-<svelte:window
-  onpointermove={wakeControls}
-  ontouchstart={wakeControls}
-  onkeydown={handleWindowKeydown}
-/>
+<svelte:window onkeydown={handleWindowKeydown} />
 
-<div class="flex h-full w-full flex-col overflow-hidden bg-background">
-  <header class="flex shrink-0 items-center justify-between gap-3 px-5 py-2.5">
-    <div class="flex min-w-0 items-center gap-2">
-      <span
-        class="h-2 w-2 shrink-0 rounded-full {isConnected
-          ? 'bg-success'
-          : isConnecting
-            ? 'bg-warning'
-            : 'bg-muted-foreground'}"
-      ></span>
-      <h1 class="truncate text-sm font-medium text-foreground/90">{roomTitle}</h1>
+{#snippet shareButton()}
+  <Button
+    variant={screenEnabled ? "destructive" : "outline"}
+    size="sm"
+    class="min-h-9 shrink-0 gap-2 rounded-full px-3"
+    aria-label={screenEnabled ? m.live_stop_share() : m.live_share_screen()}
+    title={screenEnabled ? m.live_stop_share() : m.live_share_screen()}
+    disabled={sharingBusy || (!screenEnabled && !ready)}
+    onclick={handleShare}
+  >
+    <Computer size={17}/>
+    <span>{screenEnabled ? m.live_stop_share() : m.live_share_screen()}</span>
+  </Button>
+{/snippet}
+
+<section bind:clientWidth={classroomWidth} class="classroom flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background" aria-label={roomTitle}>
+  <header class="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+    <div class="min-w-0 flex-1">
+      <h1 class="truncate text-sm font-semibold" title={roomTitle}>{roomTitle}</h1>
+      <p role="status" class="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+        <span class="size-2 shrink-0 rounded-full {!ready ? 'bg-muted-foreground' : connectionQuality === ConnectionQuality.Poor ? 'bg-warning' : 'bg-success'}"></span>
+        <span class="truncate">{status}</span>
+      </p>
     </div>
-
-    <div class="flex items-center gap-2">
-      <span
-        class="h-2 w-2 shrink-0 rounded-full {connectionQuality === ConnectionQuality.Poor
-          ? 'bg-destructive'
-          : connectionQuality === ConnectionQuality.Good
-            ? 'bg-warning'
-            : 'bg-success'}"
-        title={String(connectionQuality)}
-      ></span>
-      <span class="shrink-0 rounded-full bg-muted/60 px-2.5 py-0.5 text-xs text-muted-foreground">
-        {#if isConnecting}
-          {m.live_connecting()}
-        {:else if isConnected}
-          {m.live_connected({ count: String(participantCount) })}
-        {:else}
-          {m.live_disconnected()}
-        {/if}
+    {#if audioBlocked && ready}
+      <Button size="sm" variant="outline" class="min-h-9 shrink-0 rounded-full" onclick={resumeAudio}>
+        {m.live_enable_audio()}
+      </Button>
+    {/if}
+    {#if screenEnabled}
+      <span class="sharing-status hidden items-center gap-2 text-xs font-medium text-destructive">
+        <span class="size-2 rounded-full bg-destructive"></span>{m.live_sharing_now()}
       </span>
-    </div>
+      {@render shareButton()}
+    {/if}
+    {#if pipSupported && (isDesktopApp || liveWindow.compact || published.some((item) => item.track.kind === Track.Kind.Video))}
+      <Button size="icon" variant="outline" class="size-9 rounded-full" disabled={liveWindow.busy}
+        title={windowLabel} aria-label={windowLabel} onclick={toggleWindow}>
+        {#if liveWindow.compact}<Expand size={18}/>{:else}<Collapse size={18}/>{/if}
+      </Button>
+    {/if}
   </header>
 
-  <div class="flex min-h-0 flex-1 overflow-hidden">
-    <div
-      bind:this={videoStageEl}
-      class="grid min-h-0 flex-1 content-center gap-3 overflow-y-auto bg-muted/20 p-3 sm:p-4 {layoutMode === 'speaker'
-        ? 'grid-cols-1'
-        : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'}"
-    >
-      {#if isConnecting}
-        <div class="col-span-full flex items-center justify-center py-12 text-sm text-muted-foreground">
-          {m.live_initializing()}
-        </div>
-      {/if}
+  <div class="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div bind:this={stageEl} class="min-h-0 min-w-0 flex-1 bg-muted/25">
+      <LiveMediaStage {published} participants={participantList} speakerMode={layoutMode === "speaker" || liveWindow.compact} connecting={isConnecting} {roomTitle}/>
     </div>
-
-    {#if chatOpen}
-      <aside class="fixed inset-x-0 bottom-0 top-12 z-30 flex flex-col border-t border-border bg-card md:static md:inset-auto md:w-80 md:shrink-0 md:border-s md:border-t-0">
-        <div class="flex items-center justify-between border-b border-border px-4 py-2.5">
-          <div class="flex items-center gap-1.5">
-            <Button
-              size="xs"
-              variant={sidebarTab === "chat" ? "default" : "ghost"}
-              onclick={() => (sidebarTab = "chat")}
-            >
-              {m.live_chat_title()}
-            </Button>
-            <Button
-              size="xs"
-              variant={sidebarTab === "participants" ? "default" : "ghost"}
-              onclick={() => (sidebarTab = "participants")}
-            >
-              {participantCount}
-            </Button>
-          </div>
-          {#if raisedHands.length > 0}
-            <Badge variant="secondary">
-              {m.live_raised_hands()} {raisedHands.length}
-            </Badge>
-          {/if}
-        </div>
-
-        {#if raisedHands.length > 0}
-          <div class="border-b border-border bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
-            {raisedHands.join(", ")}
-          </div>
-        {/if}
-
-        {#if sidebarTab === "participants"}
-          <div class="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 text-xs">
-            {#each participantList as p, idx (`${p.identity}-${p.isLocal ? "local" : "remote"}-${idx}`)}
-              <div class="flex items-center justify-between rounded-md border border-border/60 bg-muted/20 px-3 py-2">
-                <div class="flex min-w-0 items-center gap-2">
-                  <span
-                    class="h-2 w-2 shrink-0 rounded-full {p.isSpeaking
-                      ? 'bg-success'
-                      : 'bg-muted-foreground/40'}"
-                  ></span>
-                  <span class="truncate font-medium text-foreground">
-                    {p.isLocal ? `${p.name} (${m.live_me()})` : p.name}
-                  </span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  {#if raisedHands.includes(p.identity)}
-                    <Badge variant="secondary">{m.live_raised_hands()}</Badge>
-                  {/if}
-                  <span class="text-[11px] text-muted-foreground">
-                    {p.micOn ? m.live_mic() : m.live_mute()}
-                  </span>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {:else}
-          <div class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-xs">
-            {#each chatMessages as item (item.id)}
-              <div class="space-y-0.5">
-                <div class="flex items-center justify-between text-muted-foreground">
-                  <span class="font-medium text-foreground">{item.sender}</span>
-                  <span class="text-[11px]">{item.at}</span>
-                </div>
-                <p class="leading-relaxed text-foreground/90">{item.text}</p>
-              </div>
-            {/each}
-          </div>
-
-          <form
-            class="flex gap-2 border-t border-border p-3"
-            onsubmit={(e) => {
-              e.preventDefault();
-              void sendChat();
-            }}
-          >
-            <Input
-              type="text"
-              bind:value={chatInput}
-              placeholder={m.live_chat_placeholder()}
-              class="h-8 flex-1 text-xs"
-            />
-            <Button type="submit" size="sm">
-              {m.live_send()}
-            </Button>
-          </form>
-        {/if}
-      </aside>
+    {#if sidebarVisible}
+      <LiveSidebar tab={sidebarTab} participants={participantList} messages={chatMessages} raised={raisedHands}
+        bind:draft={chatInput} onSend={sendChat} sending={pendingSend} online={ready}
+        onTab={showSidebar} onClose={() => togglePanel(sidebarTab, true)} />
     {/if}
   </div>
 
-  <div
-    role="presentation"
-    class="transition-all duration-200 {showBottomBar
-      ? 'opacity-100 translate-y-0'
-      : 'pointer-events-none opacity-0 translate-y-3'}"
-    onpointerenter={() => (barHovered = true)}
-    onpointerleave={() => {
-      barHovered = false;
-      wakeControls();
-    }}
-    onfocusin={() => (barFocused = true)}
-    onfocusout={() => {
-      barFocused = false;
-      wakeControls();
-    }}
-  >
-    <SettingsBottomBar
-      visible={true}
-      isDirty={true}
-      statusVariant={isConnected ? "emerald" : isConnecting ? "amber" : "rose"}
-      message={isConnecting
-        ? m.live_connecting()
-        : isConnected
-          ? m.live_connected({ count: String(participantCount) })
-          : m.live_disconnected()}
-    >
-      {#snippet actions()}
-        {#if canPublishAudio}
-          <Button
-            variant={micEnabled ? "default" : "outline"}
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            title={micEnabled ? m.live_mute() : m.live_mic()}
-            aria-label={micEnabled ? m.live_mute() : m.live_mic()}
-            onclick={toggleMic}
-          >
-            <Mic size={16} />
-          </Button>
-        {/if}
-        {#if canPublishVideo}
-          <Button
-            variant={camEnabled ? "default" : "outline"}
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            title={camEnabled ? m.live_stop_camera() : m.live_camera()}
-            aria-label={camEnabled ? m.live_stop_camera() : m.live_camera()}
-            onclick={toggleCam}
-          >
-            <Camera size={16} />
-          </Button>
-        {/if}
-        {#if canPublishScreen}
-          <Button
-            variant={screenEnabled ? "default" : "outline"}
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            title={screenEnabled ? m.live_stop_share() : m.live_share_screen()}
-            aria-label={screenEnabled ? m.live_stop_share() : m.live_share_screen()}
-            onclick={toggleScreen}
-          >
-            <Computer size={16} />
-          </Button>
-        {/if}
-        {#if !isHost && role !== "observer"}
-          <Button
-            variant={handRaised ? "default" : "outline"}
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            title={handRaised ? m.live_lower_hand() : m.live_raise_hand()}
-            aria-label={handRaised ? m.live_lower_hand() : m.live_raise_hand()}
-            onclick={toggleHand}
-          >
-            <ArrowUpCircle size={16} />
-          </Button>
-        {/if}
-
-        <Button
-          variant={layoutMode === "speaker" ? "secondary" : "outline"}
-          size="icon"
-          class="h-9 w-9 rounded-full"
-          title={layoutMode === "speaker" ? m.live_speaker_view() : m.live_grid_view()}
-          aria-label={layoutMode === "speaker" ? m.live_speaker_view() : m.live_grid_view()}
-          onclick={() => {
-            layoutMode = layoutMode === "grid" ? "speaker" : "grid";
-            saveWebLivePreferences({
-              ...loadWebLivePreferences(),
-              chatOpen,
-              sidebarTab,
-              layoutMode,
-            });
-          }}
-        >
-          <Computer size={16} />
+  <footer class="flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-t border-border bg-card px-2 py-2">
+    {#if canPublishAudio}
+      <Button variant={micEnabled ? "secondary" : "outline"} class="size-10 rounded-full" size="icon"
+        disabled={!ready || micBusy} aria-pressed={micEnabled}
+        title={micEnabled ? m.live_mute() : m.live_mic()} aria-label={micEnabled ? m.live_mute() : m.live_mic()} onclick={toggleMic}>
+        <span class={{ off: !micEnabled }}><Mic size={19}/></span>
+      </Button>
+    {/if}
+    {#if canPublishVideo}
+      <Button variant={camEnabled ? "secondary" : "outline"} class="size-10 rounded-full" size="icon"
+        disabled={!ready || camBusy} aria-pressed={camEnabled}
+        title={camEnabled ? m.live_stop_camera() : m.live_camera()} aria-label={camEnabled ? m.live_stop_camera() : m.live_camera()} onclick={toggleCam}>
+        <span class={{ off: !camEnabled }}><Camera size={19}/></span>
+      </Button>
+    {/if}
+    {#if canPublishScreen && !screenEnabled && !liveWindow.compact}
+      {@render shareButton()}
+    {/if}
+    {#if !isHost && role !== "observer"}
+      <Button size="icon" variant={handRaised ? "default" : "outline"} class="size-10 rounded-full" disabled={!ready || handPending}
+        title={handRaised ? m.live_lower_hand() : m.live_raise_hand()}
+        aria-label={handRaised ? m.live_lower_hand() : m.live_raise_hand()} aria-pressed={handRaised} onclick={toggleHand}>
+        <ArrowUpCircle size={19}/>
+      </Button>
+    {/if}
+    {#if !liveWindow.compact}
+      <Button size="icon" variant="ghost" class="size-10 rounded-full"
+        title={layoutMode === "grid" ? m.live_speaker_view() : m.live_grid_view()}
+        aria-label={layoutMode === "grid" ? m.live_speaker_view() : m.live_grid_view()} onclick={setLayout}>
+        {#if layoutMode === "grid"}<Computer size={19}/>{:else}<Grid size={19}/>{/if}
+      </Button>
+      {#if canPublishAudio || canPublishVideo}
+        <Button size="icon" variant="ghost" class="size-10 rounded-full" disabled={!ready} title={m.live_devices()} aria-label={m.live_devices()} onclick={loadDevices}>
+          <Settings size={19}/>
         </Button>
+      {/if}
+      <span class="mx-0.5 h-5 w-px bg-border"></span>
+      <Button size="sm" variant={showingPeople ? "secondary" : "ghost"} class="h-10 gap-1.5 rounded-full px-2.5"
+        aria-pressed={showingPeople} title={m.live_participants_label()} aria-label={m.live_connected({count:String(participantCount)})} onclick={() => togglePanel("participants")}>
+        <Users size={19}/>{participantCount}
+        {#if raisedHands.length}<span class="text-primary"><ArrowUpCircle size={15}/></span>{raisedHands.length}{/if}
+      </Button>
+      <Button size="sm" variant={isChat ? "secondary" : "ghost"} class="h-10 gap-1.5 rounded-full px-2.5"
+        title={m.live_messages_label()} aria-label={m.live_messages_label()} aria-pressed={isChat} onclick={() => togglePanel("chat")}>
+        <ChatBubble size={19}/><span class="tool-label">{m.live_messages_label()}</span>
+        {#if unread > 0}<span class="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">{unread}</span>{/if}
+      </Button>
+    {/if}
+    <Button variant="destructive" size="sm" class="h-10 gap-2 rounded-full px-3" title={m.live_leave()} aria-label={m.live_leave()}
+      onclick={() => { if (isConnected) leavePrompt = true; else void leaveRoom(); }}>
+      <span class="rotate-[135deg]"><Phone size={18}/></span>
+      <span class="tool-label">{m.live_leave()}</span>
+    </Button>
+  </footer>
+</section>
 
-        {#if (canPublishAudio || canPublishVideo) && (audioInputs.length > 0 || videoInputs.length > 0)}
-          <Button
-            variant={deviceMenuOpen ? "secondary" : "outline"}
-            size="icon"
-            class="h-9 w-9 rounded-full"
-            title={m.live_devices()}
-            aria-label={m.live_devices()}
-            onclick={() => {
-              deviceMenuOpen = !deviceMenuOpen;
-              if (deviceMenuOpen) void loadDevices();
-            }}
-          >
-            <ArrowUpCircle size={16} />
-          </Button>
-        {/if}
+<Dialog bind:open={sharingPrompt}>
+  <DialogContent class="max-w-sm">
+    <DialogHeader><DialogTitle>{m.live_share_screen()}</DialogTitle></DialogHeader>
+    <DialogDescription>
+      {m.live_share_notice()}
+      {#if isDesktopApp}
+        <span class="mt-2 block">{m.live_background_share_notice()}</span>
+      {/if}
+    </DialogDescription>
+    <DialogFooter>
+      <Button variant="outline" onclick={() => (sharingPrompt = false)}>{m.common_action_cancel()}</Button>
+      <Button disabled={!ready || sharingBusy} onclick={() => void changeScreen(true)}>
+        <Computer size={17}/>{m.live_share_screen()}
+      </Button>
+    </DialogFooter>
+  </DialogContent>
+</Dialog>
 
-        <Button
-          variant={chatOpen && sidebarTab === "participants" ? "secondary" : "outline"}
-          size="icon"
-          class="h-9 w-9 rounded-full"
-          title={String(participantCount)}
-          aria-label={String(participantCount)}
-          onclick={() => {
-            if (chatOpen && sidebarTab === "participants") {
-              chatOpen = false;
-            } else {
-              sidebarTab = "participants";
-              chatOpen = true;
-            }
-            saveWebLivePreferences({
-              ...loadWebLivePreferences(),
-              chatOpen,
-              sidebarTab,
-            });
-          }}
-        >
-          <Users size={16} />
-        </Button>
+<Dialog bind:open={leavePrompt}>
+  <DialogContent class="max-w-sm">
+    <DialogHeader><DialogTitle>{m.live_leave()}</DialogTitle></DialogHeader>
+    <DialogDescription>{m.live_leave_notice()}</DialogDescription>
+    <DialogFooter>
+      <Button variant="outline" onclick={() => (leavePrompt = false)}>{m.common_action_cancel()}</Button>
+      <Button variant="destructive" onclick={leaveRoom}>{m.live_leave()}</Button>
+    </DialogFooter>
+  </DialogContent>
+</Dialog>
 
-        <Button
-          variant={chatOpen && sidebarTab === "chat" ? "secondary" : "outline"}
-          size="icon"
-          class="h-9 w-9 rounded-full"
-          title={m.live_chat_title()}
-          aria-label={m.live_chat_title()}
-          onclick={() => {
-            if (chatOpen && sidebarTab === "chat") {
-              chatOpen = false;
-            } else {
-              sidebarTab = "chat";
-              chatOpen = true;
-            }
-            saveWebLivePreferences({
-              ...loadWebLivePreferences(),
-              chatOpen,
-              sidebarTab,
-            });
-          }}
-        >
-          <ChatBubble size={16} />
-        </Button>
+{#if deviceMenuOpen}
+  {#await import("./live-device-dialog.svelte") then dialog}
+    <dialog.default bind:open={deviceMenuOpen} {audioInputs} {videoInputs} {selectedAudioId} {selectedVideoId}
+      onSelectAudio={(id) => void selectDevice("audioinput", id)} onSelectVideo={(id) => void selectDevice("videoinput", id)} />
+  {/await}
+{/if}
 
-        <Button
-          variant="destructive"
-          size="sm"
-          class="h-9 rounded-full px-4"
-          title={m.live_leave()}
-          aria-label={m.live_leave()}
-          onclick={leaveRoom}
-        >
-          <Phone size={16} />
-        </Button>
-      {/snippet}
-    </SettingsBottomBar>
-  </div>
-</div>
-
-<LiveDeviceDialog
-  bind:open={deviceMenuOpen}
-  {audioInputs}
-  {videoInputs}
-  {selectedAudioId}
-  {selectedVideoId}
-  onSelectAudio={(id) => void selectAudioInput(id)}
-  onSelectVideo={(id) => void selectVideoInput(id)}
-/>
+<style>
+  .classroom { container: classroom / inline-size; }
+  .off { position: relative; }
+  .off::after { content: ""; position: absolute; inset-inline: -2px; top: 48%; height: 2px; background: currentColor; transform: rotate(-45deg); }
+  @container classroom (min-width: 42rem) { .sharing-status { display: inline-flex; } }
+  @container classroom (max-width: 46rem) { .tool-label { display: none; } }
+</style>

@@ -1,4 +1,5 @@
 const {
+  AndroidConfig,
   withAndroidManifest,
   withMainApplication,
 } = require("expo/config-plugins");
@@ -34,6 +35,10 @@ module.exports = function withLivekitSetup(config) {
 
   return withAndroidManifest(config, (modConfig) => {
     const manifest = modConfig.modResults.manifest;
+    const activity = AndroidConfig.Manifest.getMainActivityOrThrow(
+      modConfig.modResults,
+    );
+    activity.$["android:supportsPictureInPicture"] = "true";
     if (!Array.isArray(manifest["uses-permission"])) {
       manifest["uses-permission"] = [];
     }

@@ -18,6 +18,7 @@ export const ar = {
   network_offline_description:
     "قد لا تتوفر بعض البيانات والإجراءات حتى عودة الاتصال.",
   header_back: "رجوع",
+  header_open_menu: "فتح القائمة الجانبية",
   header_profile: "الملف الشخصي",
   header_premium: "PRIME",
   badge_new: "جديد",
@@ -613,6 +614,7 @@ export const ar = {
   common_retry: "إعادة المحاولة",
   common_save: "حفظ التغييرات",
 
+  common_close: "إغلاق",
   common_cancel: "إلغاء",
   common_confirm: "تأكيد",
   common_search: "بحث...",
@@ -807,6 +809,18 @@ export const ar = {
   live_reconnecting: "جاري إعادة الاتصال...",
   live_disconnected: "غير متصل",
   live_participants: "المشاركون",
+  live_share_failed: "تعذر تغيير حالة مشاركة الشاشة. حاول مرة أخرى.",
+  live_share_notice:
+    "سيظهر كل ما تعرضه على الشاشة للمشاركين، بما في ذلك الإشعارات.",
+  live_sharing_now: "تشارك شاشتك الآن",
+  live_send_failed: "تعذر إرسال الرسالة. حاول مجددًا.",
+  live_audio_failed: "تعذر إعداد صوت المكالمة. تحقق من جهاز الصوت وحاول مجددًا.",
+  live_media_denied: "انضممت مع إيقاف الأجهزة التي لم تسمح باستخدامها.",
+  live_background_failed:
+    "تعذر تشغيل خدمة المكالمة في الخلفية. أبقِ التطبيق مفتوحًا لاستمرار الصوت.",
+  live_pip_failed:
+    "تعذر التصغير. تحقق من السماح بعرض صورة داخل صورة في إعدادات الهاتف.",
+  live_minimize: "تصغير المكالمة",
   live_screen_share: "مشاركة الشاشة",
   live_stop_screen_share: "إيقاف المشاركة",
   live_speaker: "مكبر الصوت",

@@ -190,6 +190,8 @@ export function CustomDrawerContent(props: {
         styles.drawerContainer,
         {
           backgroundColor: theme.background,
+          paddingRight: isArabic ? insets.right : 0,
+          paddingLeft: isArabic ? 0 : insets.left,
           direction: isArabic ? "rtl" : "ltr",
         },
       ]}
@@ -218,6 +220,8 @@ export function CustomDrawerContent(props: {
           paddingTop: DRAWER_HEADER_HEIGHT + insets.top + 4,
           paddingBottom: 72 + insets.bottom,
         }}
+        directionalLockEnabled
+        alwaysBounceHorizontal={false}
         showsVerticalScrollIndicator={false}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"

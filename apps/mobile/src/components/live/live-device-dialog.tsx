@@ -18,7 +18,6 @@ export interface LiveDeviceDialogProps {
   onClose: () => void;
   speakerOn: boolean;
   onSelectSpeaker: (speaker: boolean) => void;
-  isHost?: boolean;
   facingMode?: "user" | "environment";
   onFlipCamera?: () => void;
 }
@@ -28,7 +27,6 @@ export function LiveDeviceDialog({
   onClose,
   speakerOn,
   onSelectSpeaker,
-  isHost = false,
   facingMode = "user",
   onFlipCamera,
 }: LiveDeviceDialogProps) {
@@ -85,7 +83,7 @@ export function LiveDeviceDialog({
             </Button>
           </View>
 
-          {isHost && onFlipCamera ? (
+          {onFlipCamera ? (
             <View className="gap-2 border-t border-border pt-3">
               <Text className="text-xs font-medium text-muted-foreground">
                 {t("live_camera")}

@@ -29,9 +29,9 @@ let {
 </script>
 
 <Dialog bind:open>
-  <DialogContent class="max-w-sm">
+  <DialogContent class="max-h-[85dvh] max-w-sm overflow-y-auto">
     <DialogHeader>
-      <DialogTitle>{m.live_title()}</DialogTitle>
+      <DialogTitle>{m.live_devices()}</DialogTitle>
     </DialogHeader>
     <div class="space-y-4 py-2 text-xs">
       {#if audioInputs.length > 0}
@@ -42,13 +42,13 @@ let {
               <Button
                 variant={selectedAudioId === dev.deviceId ? "default" : "outline"}
                 size="sm"
-                class="w-full justify-start truncate"
+                class="min-h-10 w-full justify-start truncate"
                 onclick={() => {
                   onSelectAudio(dev.deviceId);
                   open = false;
                 }}
               >
-                {dev.label || dev.deviceId}
+                <bdi class="truncate">{dev.label || `${m.live_mic()} ${idx + 1}`}</bdi>
               </Button>
             {/each}
           </div>
@@ -62,13 +62,13 @@ let {
               <Button
                 variant={selectedVideoId === dev.deviceId ? "default" : "outline"}
                 size="sm"
-                class="w-full justify-start truncate"
+                class="min-h-10 w-full justify-start truncate"
                 onclick={() => {
                   onSelectVideo(dev.deviceId);
                   open = false;
                 }}
               >
-                {dev.label || dev.deviceId}
+                <bdi class="truncate">{dev.label || `${m.live_camera()} ${idx + 1}`}</bdi>
               </Button>
             {/each}
           </div>
