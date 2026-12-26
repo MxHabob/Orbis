@@ -2,14 +2,16 @@
   "expo": {
     "name": "Orbis",
     "slug": "Orbis",
-    "version": "1.2.53",
+    "version": "1.2.54",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "orbis",
     "userInterfaceStyle": "automatic",
     "android": {
-      "versionCode": 68,
-      "permissions": ["android.permission.ACCESS_LOCAL_NETWORK"],
+      "versionCode": 69,
+      "permissions": [
+        "android.permission.ACCESS_LOCAL_NETWORK"
+      ],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#000000",
@@ -21,10 +23,14 @@
     },
     "ios": {
       "infoPlist": {
-        "UIBackgroundModes": ["audio"],
+        "UIBackgroundModes": [
+          "audio"
+        ],
         "NSMicrophoneUsageDescription": "Orbis uses your microphone during live classes.",
         "NSLocalNetworkUsageDescription": "Orbis connects to your school server on the local network.",
-        "NSBonjourServices": ["_orbis-api._tcp"],
+        "NSBonjourServices": [
+          "_orbis-api._tcp"
+        ],
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }
@@ -73,8 +79,14 @@
         "expo-localization",
         {
           "supportedLocales": {
-            "ios": ["ar", "en"],
-            "android": ["ar", "en"]
+            "ios": [
+              "ar",
+              "en"
+            ],
+            "android": [
+              "ar",
+              "en"
+            ]
           },
           "supportsRTL": true
         }
