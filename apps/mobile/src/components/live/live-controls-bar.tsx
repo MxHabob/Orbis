@@ -1,13 +1,12 @@
 import {
-  ArrowUpCircle,
   Camera,
   ChatBubble,
   Computer,
-  Headphone,
   Mic,
   Phone,
   SoundHigh,
 } from "@orbis/icons/native";
+import { RaiseHandIcon } from "./live-action-icons";
 import React from "react";
 import { Pressable, View } from "react-native";
 import { useTheme } from "@/hooks/use-theme";
@@ -17,7 +16,6 @@ interface ControlCircleButtonProps {
   label: string;
   onPress: () => void;
   backgroundColor: string;
-  wide?: boolean;
   inactive?: boolean;
   disabled?: boolean;
   badgeDot?: boolean;
@@ -29,7 +27,6 @@ function ControlCircleButton({
   label,
   onPress,
   backgroundColor,
-  wide = false,
   inactive = false,
   disabled = false,
   badgeDot = false,
@@ -43,7 +40,7 @@ function ControlCircleButton({
       disabled={disabled}
       accessibilityState={{ disabled }}
       onPress={onPress}
-      className={`relative h-11 ${wide ? "w-14" : "w-11"} items-center justify-center rounded-full active:opacity-80`}
+      className="relative h-[44px] w-[44px] items-center justify-center rounded-full active:opacity-80"
       style={{ backgroundColor, opacity: disabled ? 0.5 : 1 }}
     >
       {children}
@@ -85,7 +82,7 @@ export interface LiveControlsBarProps {
   onToggleCam: () => void;
   onToggleScreenShare: () => void;
   onToggleHand: () => void;
-  onOpenDevices: () => void;
+  onToggleSpeaker: () => void;
   onOpenChat: () => void;
   onLeave: () => void;
 }
@@ -107,27 +104,38 @@ export function LiveControlsBar({
   onToggleCam,
   onToggleScreenShare,
   onToggleHand,
-  onOpenDevices,
+  onToggleSpeaker,
   onOpenChat,
   onLeave,
 }: LiveControlsBarProps) {
   const { t } = useI18n();
   const theme = useTheme();
+  const showShare = canPublishScreen && !isScreenShareEnabled;
+  const showHand = !isHost && !isObserver;
+  const count =
+    3 +
+    Number(canPublishAudio) +
+    Number(canPublishVideo) +
+    Number(showShare) +
+    Number(showHand);
 
   return (
-    <View className="items-center px-2 py-2">
-      <View className="max-w-full flex-row flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card px-2 py-2">
+    <View className="items-center px-four py-3">
+      <View
+        className="w-full flex-row flex-wrap items-center justify-between gap-1"
+        style={{ maxWidth: count * 76 }}
+      >
         {canPublishAudio && (
           <ControlCircleButton
             label={micActive ? t("live_mute") : t("live_mic")}
             inactive={!micActive}
             badgeColor={theme.foreground}
             onPress={onToggleMic}
-            backgroundColor={micActive ? theme.primary : theme.muted}
+            backgroundColor={micActive ? theme.foreground : theme.accent}
           >
             <Mic
-              size={20}
-              color={micActive ? theme.primaryForeground : theme.foreground}
+              size={22}
+              color={micActive ? theme.background : theme.foreground}
             />
           </ControlCircleButton>
         )}
@@ -138,66 +146,64 @@ export function LiveControlsBar({
             inactive={!camActive}
             badgeColor={theme.foreground}
             onPress={onToggleCam}
-            backgroundColor={camActive ? theme.primary : theme.muted}
+            backgroundColor={camActive ? theme.foreground : theme.accent}
           >
             <Camera
-              size={20}
-              color={camActive ? theme.primaryForeground : theme.foreground}
+              size={22}
+              color={camActive ? theme.background : theme.foreground}
             />
           </ControlCircleButton>
         )}
 
-        {canPublishScreen && !isScreenShareEnabled && (
+        {showShare && (
           <ControlCircleButton
             label={t("live_screen_share")}
             disabled={sharingBusy}
             onPress={onToggleScreenShare}
-            backgroundColor={theme.muted}
+            backgroundColor={theme.accent}
           >
             <Computer size={22} color={theme.foreground} />
           </ControlCircleButton>
         )}
 
-        {!isHost && !isObserver && (
+        {showHand && (
           <ControlCircleButton
             label={handRaised ? t("live_lower_hand") : t("live_raise_hand")}
             onPress={onToggleHand}
-            backgroundColor={handRaised ? theme.warning : theme.muted}
+            backgroundColor={handRaised ? theme.warning : theme.accent}
           >
-            <ArrowUpCircle
-              size={20}
-              color={handRaised ? theme.primaryForeground : theme.foreground}
+            <RaiseHandIcon
+              color={handRaised ? theme.background : theme.foreground}
             />
           </ControlCircleButton>
         )}
 
         <ControlCircleButton
-          label={speakerOn ? t("live_speaker") : t("live_earpiece")}
-          onPress={onOpenDevices}
-          backgroundColor={theme.muted}
+          label={speakerOn ? t("live_earpiece") : t("live_speaker")}
+          onPress={onToggleSpeaker}
+          backgroundColor={speakerOn ? theme.primary : theme.accent}
         >
           {speakerOn ? (
-            <SoundHigh size={20} color={theme.foreground} />
+            <SoundHigh size={22} color={theme.primaryForeground} />
           ) : (
-            <Headphone size={20} color={theme.foreground} />
+            <Phone size={22} color={theme.foreground} />
           )}
         </ControlCircleButton>
 
         <ControlCircleButton
           label={t("live_chat")}
           onPress={onOpenChat}
-          backgroundColor={theme.muted}
+          backgroundColor={theme.accent}
           badgeDot={unreadCount > 0}
           badgeColor={theme.primary}
         >
-          <ChatBubble size={20} color={theme.foreground} />
+          <ChatBubble size={22} color={theme.foreground} />
         </ControlCircleButton>
 
         <ControlCircleButton
           label={t("live_leave")}
           onPress={onLeave}
           backgroundColor={theme.destructive}
-          wide
         >
           <Phone
             style={{ transform: [{ rotate: "135deg" }] }}

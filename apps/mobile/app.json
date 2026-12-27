@@ -2,16 +2,14 @@
   "expo": {
     "name": "Orbis",
     "slug": "Orbis",
-    "version": "1.2.54",
+    "version": "1.2.55",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "orbis",
     "userInterfaceStyle": "automatic",
     "android": {
-      "versionCode": 69,
-      "permissions": [
-        "android.permission.ACCESS_LOCAL_NETWORK"
-      ],
+      "versionCode": 70,
+      "permissions": ["android.permission.ACCESS_LOCAL_NETWORK"],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#000000",
@@ -23,14 +21,10 @@
     },
     "ios": {
       "infoPlist": {
-        "UIBackgroundModes": [
-          "audio"
-        ],
-        "NSMicrophoneUsageDescription": "Orbis uses your microphone during live classes.",
+        "UIBackgroundModes": ["audio"],
+        "NSMicrophoneUsageDescription": "Orbis uses your microphone to check your audio and speak in live classes.",
         "NSLocalNetworkUsageDescription": "Orbis connects to your school server on the local network.",
-        "NSBonjourServices": [
-          "_orbis-api._tcp"
-        ],
+        "NSBonjourServices": ["_orbis-api._tcp"],
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         }
@@ -46,6 +40,7 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/with-direct-apk-updates.cjs",
       [
         "expo-status-bar",
         {
@@ -67,9 +62,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Orbis uses the camera to scan your school's institution QR code.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
+          "cameraPermission": "Orbis uses your camera to scan school QR codes, preview video, and join live classes.",
+          "microphonePermission": "Orbis uses your microphone to check your audio and speak in live classes.",
+          "recordAudioAndroid": true
         }
       ],
       "expo-secure-store",
@@ -79,14 +74,8 @@
         "expo-localization",
         {
           "supportedLocales": {
-            "ios": [
-              "ar",
-              "en"
-            ],
-            "android": [
-              "ar",
-              "en"
-            ]
+            "ios": ["ar", "en"],
+            "android": ["ar", "en"]
           },
           "supportsRTL": true
         }

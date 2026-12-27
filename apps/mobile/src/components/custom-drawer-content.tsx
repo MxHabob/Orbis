@@ -301,7 +301,7 @@ export function CustomDrawerContent(props: {
           },
         ]}
       >
-        <Mulverse size={12} color={theme.textSecondary} />
+        <Mulverse size={18} color={theme.textSecondary} />
         <Text
           numberOfLines={1}
           style={{

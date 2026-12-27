@@ -1492,6 +1492,22 @@ pub(super) async fn check_report_permissions(
                 .check(ctx, Permission::GradeWrite)
                 .await?;
         }
+        "rep.exam.control-grade-sheet" => {
+            state
+                .permission_checker
+                .check(ctx, Permission::GradeRead)
+                .await?;
+            state
+                .permission_checker
+                .check(ctx, Permission::SecretNumberReveal)
+                .await?;
+        }
+        "rep.exam.secret-grade-sheet" | "rep.exam.reconciliation-audit" => {
+            state
+                .permission_checker
+                .check(ctx, Permission::GradeRead)
+                .await?;
+        }
         "rep.exam.secret-mapping" => {
             state
                 .permission_checker

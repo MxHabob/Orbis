@@ -22,15 +22,19 @@ interface LiveSessionNative {
   ): { remove: () => void };
   configure(options: SessionOptions): Promise<boolean>;
   stop(): Promise<void>;
-  minimize(): Promise<boolean>;
 }
 
 const session =
   requireOptionalNativeModule<LiveSessionNative>("OrbisLiveSession");
 
+const proximity = requireOptionalNativeModule<{
+  monitor(enabled: boolean, speaker: boolean): Promise<void>;
+}>("OrbisCallProximity");
+
 export function useLiveBackground({
   connected,
   allowPip,
+  speaker,
   mic,
   camera,
   title,
@@ -38,13 +42,31 @@ export function useLiveBackground({
   stopSharing,
   onBackgroundError,
 }: SessionOptions & {
+  speaker: boolean;
   stopSharing: () => void;
   onBackgroundError: () => void;
 }) {
+  useEffect(() => {
+    void proximity
+      ?.monitor(connected, speaker)
+      .catch((error: unknown) =>
+        console.warn("Call proximity unavailable", error),
+      );
+  }, [connected, speaker]);
+
+  useEffect(() => {
+    return () => {
+      void proximity
+        ?.monitor(false, false)
+        .catch((error: unknown) =>
+          console.warn("Could not release call proximity", error),
+        );
+    };
+  }, []);
+
   const onStop = useEffectEvent(stopSharing);
   const reportError = useEffectEvent(onBackgroundError);
   const [inPip, setInPip] = useState(false);
-  const [supported, setSupported] = useState(false);
   const moduleUnavailable = connected && Platform.OS === "android" && !session;
 
   useEffect(() => {
@@ -73,13 +95,9 @@ export function useLiveBackground({
     let current = true;
     void session
       .configure({ connected, allowPip, mic, camera, title, stopLabel })
-      .then((available) => {
-        if (current) setSupported(available);
-      })
       .catch((error: unknown) => {
         if (!current) return;
         console.warn("Live background configuration failed", error);
-        setSupported(false);
         if (connected) reportError();
       });
     return () => {
@@ -87,9 +105,5 @@ export function useLiveBackground({
     };
   }, [connected, allowPip, mic, camera, title, stopLabel]);
 
-  return {
-    inPip,
-    canMinimize: connected && allowPip && supported,
-    minimize: () => session?.minimize().catch(() => false),
-  };
+  return { inPip };
 }

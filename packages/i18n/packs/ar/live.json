@@ -46,6 +46,7 @@
   "live_room_title": "غرفة البث المباشر",
   "live_connecting": "جاري الاتصال...",
   "live_connected": "متصل ({count} مشارك)",
+  "live_transferred": "انتقلت الحصة إلى جهاز آخر بحسابك.",
   "live_disconnected": "غير متصل",
   "live_initializing": "جاري تهيئة البث المباشر...",
   "live_connect_failed": "تعذر الاتصال بخادم البث المباشر (أوربيس لايف)",

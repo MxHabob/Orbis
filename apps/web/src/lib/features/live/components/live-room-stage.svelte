@@ -4,6 +4,7 @@ import { onDestroy, onMount } from "svelte";
 import { isDesktopApp, extractErrorMessage } from "#lib/api";
 import {
   ConnectionQuality,
+  DisconnectReason,
   Room,
   RoomEvent,
   Track,
@@ -319,7 +320,9 @@ async function connectRoom() {
     syncLocal(lkRoom);
   });
 
-  lkRoom.on(RoomEvent.Disconnected, () => {
+  lkRoom.on(RoomEvent.Disconnected, (reason) => {
+    if (reason === DisconnectReason.DUPLICATE_IDENTITY)
+      toast.info(m.live_transferred());
     isConnected = false;
     isConnecting = false;
     screenEnabled = false;

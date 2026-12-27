@@ -26,10 +26,10 @@ import {
   SettingsPanelTitle,
 } from "@/components/ui/settings-panel";
 import { useToast } from "@/components/ui/toast";
-import type { UserDeviceDto } from "@/lib/api/types";
+import type { ActiveSessionDto } from "@/lib/api/types";
 import {
-  useDevicesQuery,
-  useRevokeDeviceMutation,
+  useActiveSessionsQuery,
+  useRevokeSessionMutation,
 } from "@/hooks/use-api-queries";
 import { useAuth } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
@@ -40,30 +40,30 @@ export default function SecurityScreen() {
   const { user } = useAuth();
   const { t, formatDate } = useI18n();
   const toast = useToast();
-  const devicesQuery = useDevicesQuery();
-  const revokeMutation = useRevokeDeviceMutation();
+  const sessionsQuery = useActiveSessionsQuery(user?.id);
+  const revokeMutation = useRevokeSessionMutation();
   const [revokingId, setRevokingId] = useState<string>();
-  const [devicePendingRevocation, setDevicePendingRevocation] = useState<
+  const [sessionPendingRevocation, setSessionPendingRevocation] = useState<
     string | null
   >(null);
-  const devices = devicesQuery.data ?? [];
+  const sessions = sessionsQuery.data ?? [];
 
-  const revokeDevice = async (deviceId: string) => {
-    setRevokingId(deviceId);
+  const revokeSession = async (sessionId: string) => {
+    setRevokingId(sessionId);
     try {
-      await revokeMutation.mutateAsync(deviceId);
+      await revokeMutation.mutateAsync(sessionId);
       toast.success(t("security_device_revoked"));
     } catch (error) {
-      console.error("[Orbis Mobile Security] Failed to revoke device.", error);
+      console.error("[Orbis Mobile Security] Failed to revoke session.", error);
       toast.error(t("security_device_revoke_error"));
     } finally {
       setRevokingId(undefined);
-      setDevicePendingRevocation(null);
+      setSessionPendingRevocation(null);
     }
   };
 
-  const confirmRevoke = (deviceId: string) => {
-    setDevicePendingRevocation(deviceId);
+  const confirmRevoke = (sessionId: string) => {
+    setSessionPendingRevocation(sessionId);
   };
 
   return (
@@ -81,8 +81,8 @@ export default function SecurityScreen() {
         scrollViewProps={{
           contentContainerClassName: "gap-six px-four pb-eight",
         }}
-        refreshing={devicesQuery.isRefetching}
-        onRefresh={() => void devicesQuery.refetch()}
+        refreshing={sessionsQuery.isRefetching}
+        onRefresh={() => void sessionsQuery.refetch()}
       >
         <Card variant="default" padding="none">
           <SettingsPanelTitle title={t("security_account_status")} />
@@ -100,25 +100,25 @@ export default function SecurityScreen() {
           <SettingsPanelTitle
             title={t("security_devices_title")}
             trailing={
-              devices.length > 0
-                ? `${devices.length} ${t("security_active_sessions")}`
+              sessions.length > 0
+                ? `${sessions.length} ${t("security_active_sessions")}`
                 : undefined
             }
           />
-          {devicesQuery.isPending ? (
+          {sessionsQuery.isPending ? (
             <View className="gap-three px-four py-three">
               <Skeleton className="h-9 w-full rounded-sm" />
               <SettingsPanelDivider />
               <Skeleton className="h-9 w-full rounded-sm" />
             </View>
-          ) : devicesQuery.isError && devices.length === 0 ? (
+          ) : sessionsQuery.isError && sessions.length === 0 ? (
             <View className="min-h-16 flex-row items-center justify-between gap-four px-four py-three">
               <Text className="flex-1 text-start text-xs text-muted-foreground">
                 {t("security_devices_error")}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void devicesQuery.refetch()}
+                onPress={() => void sessionsQuery.refetch()}
                 className="min-h-11 justify-center rounded-sm border border-border px-three active:bg-secondary/50"
               >
                 <Text className="text-xs font-medium text-foreground">
@@ -126,26 +126,26 @@ export default function SecurityScreen() {
                 </Text>
               </Pressable>
             </View>
-          ) : devices.length === 0 ? (
+          ) : sessions.length === 0 ? (
             <View className="min-h-16 justify-center px-four py-three">
               <Text className="text-end text-xs text-muted-foreground">
                 {t("security_no_devices")}
               </Text>
             </View>
           ) : (
-            devices.map((device: UserDeviceDto, index: number) => {
-              const isRevoking = revokingId === device.id;
-              const deviceDescription = [
-                device.os || device.browser || t("common_unknown"),
+            sessions.map((session: ActiveSessionDto, index: number) => {
+              const isRevoking = revokingId === session.id;
+              const sessionDescription = [
+                session.device_os || session.device_browser || session.platform,
                 t("security_last_active"),
-                formatDate(device.last_active_at),
-                device.is_trusted ? t("security_device_trusted") : undefined,
+                formatDate(session.last_active_at ?? session.created_at),
+                session.is_current ? t("security_current_device") : undefined,
               ]
                 .filter(Boolean)
                 .join(" · ");
 
               return (
-                <React.Fragment key={device.id}>
+                <React.Fragment key={session.id}>
                   {index > 0 ? <SettingsPanelDivider /> : null}
                   <View className="min-h-16 flex-row items-center justify-between gap-four px-four py-three">
                     <View className="min-w-0 flex-1 items-start gap-half">
@@ -153,30 +153,32 @@ export default function SecurityScreen() {
                         numberOfLines={1}
                         className="text-start text-sm font-medium text-foreground"
                       >
-                        {device.device_name || t("common_unknown")}
+                        {session.device_name || session.platform}
                       </Text>
                       <Text
                         numberOfLines={2}
                         className="text-start text-xs leading-4 text-muted-foreground"
                       >
-                        {deviceDescription}
+                        {sessionDescription}
                       </Text>
                     </View>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${t("security_revoke_device")}: ${device.device_name || t("common_unknown")}`}
-                      disabled={isRevoking}
-                      onPress={() => confirmRevoke(device.id)}
-                      className={`min-h-11 justify-center rounded-sm border border-destructive px-three ${
-                        isRevoking ? "opacity-50" : "active:bg-destructive/10"
-                      }`}
-                    >
-                      <Text className="text-xs font-medium text-destructive">
-                        {isRevoking
-                          ? t("common_loading")
-                          : t("security_revoke_device")}
-                      </Text>
-                    </Pressable>
+                    {!session.is_current && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t("security_revoke_device")}: ${session.device_name || session.platform}`}
+                        disabled={isRevoking}
+                        onPress={() => confirmRevoke(session.id)}
+                        className={`min-h-11 justify-center rounded-sm border border-destructive px-three ${
+                          isRevoking ? "opacity-50" : "active:bg-destructive/10"
+                        }`}
+                      >
+                        <Text className="text-xs font-medium text-destructive">
+                          {isRevoking
+                            ? t("common_loading")
+                            : t("security_revoke_device")}
+                        </Text>
+                      </Pressable>
+                    )}
                   </View>
                 </React.Fragment>
               );
@@ -185,8 +187,8 @@ export default function SecurityScreen() {
         </Card>
       </ScreenScrollView>
       <Dialog
-        visible={devicePendingRevocation !== null}
-        onClose={() => setDevicePendingRevocation(null)}
+        visible={sessionPendingRevocation !== null}
+        onClose={() => setSessionPendingRevocation(null)}
       >
         <DialogContent>
           <DialogHeader>
@@ -199,18 +201,18 @@ export default function SecurityScreen() {
             <Button
               title={t("common_cancel")}
               variant="outline"
-              onPress={() => setDevicePendingRevocation(null)}
+              onPress={() => setSessionPendingRevocation(null)}
             />
             <Button
               title={t("security_revoke_device")}
               variant="destructive"
               loading={
-                devicePendingRevocation !== null &&
-                revokingId === devicePendingRevocation
+                sessionPendingRevocation !== null &&
+                revokingId === sessionPendingRevocation
               }
               onPress={() => {
-                const deviceId = devicePendingRevocation;
-                if (deviceId) void revokeDevice(deviceId);
+                const sessionId = sessionPendingRevocation;
+                if (sessionId) void revokeSession(sessionId);
               }}
             />
           </DialogFooter>

@@ -93,6 +93,11 @@ impl SessionRepository for SessionRepoImpl {
             .filter(user_session::Column::RefreshToken.is_not_null())
             .filter(
                 Condition::any()
+                    .add(user_session::Column::RefreshExpiresAt.is_null())
+                    .add(user_session::Column::RefreshExpiresAt.gt(now)),
+            )
+            .filter(
+                Condition::any()
                     .add(user_session::Column::AbsoluteExpiresAt.gt(now))
                     .add(
                         Condition::all()
@@ -142,10 +147,17 @@ impl SessionRepository for SessionRepoImpl {
             .map_err(|e| DomainError::Internal(e.to_string()))?
             .is_some()
         {
-            active_model
-                .update(&self.db)
+            // A refresh racing a remote sign-out must never reactivate a revoked session.
+            let result = SessionEntity::update_many()
+                .set(active_model)
+                .filter(user_session::Column::Id.eq(session.id))
+                .filter(user_session::Column::IsRevoked.eq(false))
+                .exec(&self.db)
                 .await
                 .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if result.rows_affected == 0 {
+                return Err(DomainError::Unauthorized("Session revoked".into()));
+            }
         } else {
             active_model
                 .insert(&self.db)

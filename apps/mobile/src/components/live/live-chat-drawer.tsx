@@ -1,16 +1,10 @@
 import { useChat } from "@livekit/react-native";
-import { ArrowUpCircle, XMark } from "@orbis/icons/native";
+import { ArrowUpCircle } from "@orbis/icons/native";
 import React, { memo, useEffect, useRef, useState } from "react";
-import { VirtualizedList, View } from "react-native";
+import { TextInput, VirtualizedList, View } from "react-native";
 import { Button } from "@/components/ui/button";
-import {
-  Drawer,
-  DrawerContent,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer";
-import { Input } from "@/components/ui/input";
+import { Drawer, DrawerContent } from "@/components/ui/drawer";
+import { participantLabel } from "@/lib/live/participant-label";
 import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/lib/i18n";
@@ -45,7 +39,7 @@ const MessageBubble = memo(function MessageBubble({ item }: { item: Message }) {
     >
       {!mine && (
         <Text numberOfLines={1} className="text-xs font-bold text-foreground">
-          {item.from?.name || item.from?.identity || t("live_chat")}
+          {participantLabel(item.from, t("live_you"), t("live_participant"))}
         </Text>
       )}
       <Text
@@ -115,7 +109,7 @@ export const LiveChatDrawer = memo(function LiveChatDrawer({
   onClose,
   onUnreadChange,
 }: LiveChatDrawerProps) {
-  const { t } = useI18n();
+  const { t, isArabic } = useI18n();
   const theme = useTheme();
   const { chatMessages: messages, send, isSending } = useChat();
   const sending = useRef(false);
@@ -147,22 +141,9 @@ export const LiveChatDrawer = memo(function LiveChatDrawer({
 
   return (
     <Drawer visible={visible} onClose={onClose} snapPoints={[0.65, 0.92]}>
-      <DrawerContent>
-        <DrawerHeader>
-          <View className="flex-row items-center justify-between">
-            <DrawerTitle>{t("live_chat")}</DrawerTitle>
-            <Button
-              size="icon"
-              variant="ghost"
-              accessibilityLabel={t("common_close")}
-              onPress={onClose}
-            >
-              <XMark size={22} color={theme.foreground} />
-            </Button>
-          </View>
-        </DrawerHeader>
+      <DrawerContent borderless>
         <MessageList messages={messages} />
-        <DrawerFooter>
+        <View className="gap-2 px-3 py-2" onAccessibilityEscape={onClose}>
           {failed && (
             <Text
               accessibilityRole="alert"
@@ -173,7 +154,10 @@ export const LiveChatDrawer = memo(function LiveChatDrawer({
           )}
           <View className="flex-row items-center gap-2">
             <View className="flex-1">
-              <Input
+              <TextInput
+                className="min-h-12 rounded-full bg-muted px-4 py-2 font-sans text-base text-foreground"
+                style={{ textAlign: isArabic ? "right" : "left" }}
+                placeholderTextColor={theme.mutedForeground}
                 value={draft}
                 onChangeText={(value) => {
                   setDraft(value);
@@ -188,6 +172,7 @@ export const LiveChatDrawer = memo(function LiveChatDrawer({
             </View>
             <Button
               size="icon-lg"
+              className="rounded-full"
               accessibilityLabel={t("live_send")}
               disabled={!draft.trim() || isSending}
               loading={isSending}
@@ -196,7 +181,7 @@ export const LiveChatDrawer = memo(function LiveChatDrawer({
               <ArrowUpCircle size={26} color={theme.primaryForeground} />
             </Button>
           </View>
-        </DrawerFooter>
+        </View>
       </DrawerContent>
     </Drawer>
   );

@@ -13,7 +13,7 @@ export const queryKeys = {
     session: () => [...queryKeys.auth.all, "session"] as const,
     user: (id: string) => [...queryKeys.auth.all, "user", id] as const,
     users: () => [...queryKeys.auth.all, "users"] as const,
-    devices: () => [...queryKeys.auth.all, "devices"] as const,
+    sessions: () => [...queryKeys.auth.all, "sessions"] as const,
   },
 
   // ── Organization ────────────────────────────────────────────

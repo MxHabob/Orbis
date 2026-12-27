@@ -4,15 +4,21 @@ use std::path::PathBuf;
 
 mod baseline_lms;
 mod m20261220_000001_baseline_schema;
+mod m20261221_000001_live_participant_connection;
 
 pub const BASELINE_MIGRATION_NAME: &str = "m20261220_000001_baseline_schema";
+
+const CONNECTION_MIGRATION_NAME: &str = "m20261221_000001_live_participant_connection";
 
 pub struct Migrator;
 
 #[async_trait::async_trait]
 impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(m20261220_000001_baseline_schema::Migration)]
+        vec![
+            Box::new(m20261220_000001_baseline_schema::Migration),
+            Box::new(m20261221_000001_live_participant_connection::Migration),
+        ]
     }
 }
 
@@ -34,7 +40,7 @@ pub async fn reconcile_legacy_migrations(db: &DatabaseConnection) -> Result<bool
 
     let has_legacy = rows.iter().any(|row| {
         row.try_get::<String>("", "version")
-            .map(|v| v != BASELINE_MIGRATION_NAME)
+            .map(|v| v != BASELINE_MIGRATION_NAME && v != CONNECTION_MIGRATION_NAME)
             .unwrap_or(false)
     });
 
@@ -45,8 +51,11 @@ pub async fn reconcile_legacy_migrations(db: &DatabaseConnection) -> Result<bool
     let txn = db.begin().await?;
     txn.execute(Statement::from_sql_and_values(
         db.get_database_backend(),
-        "DELETE FROM seaql_migrations WHERE version <> $1",
-        [BASELINE_MIGRATION_NAME.into()],
+        "DELETE FROM seaql_migrations WHERE version NOT IN ($1, $2)",
+        [
+            BASELINE_MIGRATION_NAME.into(),
+            CONNECTION_MIGRATION_NAME.into(),
+        ],
     ))
     .await?;
     txn.commit().await?;
@@ -133,7 +142,10 @@ pub async fn pending_migration_names(db: &DatabaseConnection) -> Result<Vec<Stri
                 .to_string()
                 .contains("is missing, this migration has been applied") =>
         {
-            Ok(vec![BASELINE_MIGRATION_NAME.to_string()])
+            Ok(vec![
+                BASELINE_MIGRATION_NAME.to_string(),
+                CONNECTION_MIGRATION_NAME.to_string(),
+            ])
         }
         Err(err) => Err(err),
     }
@@ -184,7 +196,13 @@ mod tests {
         let applied = applied_migration_names(&db)
             .await
             .expect("check applied migrations");
-        assert_eq!(applied, vec![BASELINE_MIGRATION_NAME.to_string()]);
+        assert_eq!(
+            applied,
+            vec![
+                BASELINE_MIGRATION_NAME.to_string(),
+                CONNECTION_MIGRATION_NAME.to_string()
+            ]
+        );
 
         // Re-running must be a no-op
         run_migrations(&db)
@@ -282,7 +300,13 @@ mod tests {
             .expect("legacy DB should reconcile and upgrade cleanly");
 
         let applied = applied_migration_names(&db).await.unwrap();
-        assert_eq!(applied, vec![BASELINE_MIGRATION_NAME.to_string()]);
+        assert_eq!(
+            applied,
+            vec![
+                BASELINE_MIGRATION_NAME.to_string(),
+                CONNECTION_MIGRATION_NAME.to_string()
+            ]
+        );
 
         let seeded = account::Entity::find()
             .filter(account::Column::OrgId.eq(org_id))

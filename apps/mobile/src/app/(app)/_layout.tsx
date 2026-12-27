@@ -6,6 +6,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { LiveCallProvider } from "@/components/live/live-call-provider";
 import { MfaEnrollment } from "@/components/auth/mfa-enrollment";
 import { SupportDrawer } from "@/components/support-drawer";
 import { useCurrentOrgQuery } from "@/hooks/use-api-queries";
@@ -22,7 +23,14 @@ import { FloatingTabBar } from "@/components/floating-tab-bar";
 
 export default function AppProtectedLayout() {
   const { isArabic } = useI18n();
-  const { isAuthenticated, isInitializing, requiresMfaEnrollment } = useAuth();
+  const {
+    orgId,
+    userId,
+    selectedInstitution,
+    isAuthenticated,
+    isInitializing,
+    requiresMfaEnrollment,
+  } = useAuth();
   const { isReady: isContextReady } = useEffectiveContext();
   const orgQuery = useCurrentOrgQuery(isAuthenticated);
   const [shakeSupportVisible, setShakeSupportVisible] = useState(false);
@@ -61,7 +69,9 @@ export default function AppProtectedLayout() {
   }
 
   return (
-    <>
+    <LiveCallProvider
+      key={[selectedInstitution?.deployment_id, orgId, userId].join(":")}
+    >
       <Stack
         screenOptions={{
           headerShown: false,
@@ -92,6 +102,6 @@ export default function AppProtectedLayout() {
         onClose={() => setShakeSupportVisible(false)}
         triggeredByShake
       />
-    </>
+    </LiveCallProvider>
   );
 }

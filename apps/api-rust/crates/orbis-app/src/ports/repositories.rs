@@ -200,7 +200,8 @@ pub trait UserDeviceRepository: Send + Sync {
         device_id: &str,
     ) -> Result<Option<UserDevice>, DomainError>;
     async fn save(&self, device: &UserDevice) -> Result<(), DomainError>;
-    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    /// Revoke all sessions linked to this device and remove its registration atomically.
+    async fn revoke_for_user(&self, user_id: Uuid, device_id: Uuid) -> Result<(), DomainError>;
 }
 
 #[async_trait]

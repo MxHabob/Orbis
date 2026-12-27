@@ -138,6 +138,8 @@ jobs:
           echo "ORBIS_ANDROID_KEYSTORE_PATH=$ORBIS_ANDROID_KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Generate Android project
+        env:
+          ORBIS_DIRECT_APK: "1"
         working-directory: apps/mobile
         run: bun run expo prebuild --platform android
 

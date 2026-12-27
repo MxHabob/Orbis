@@ -93,17 +93,25 @@ fn format_section_name_from_row(r: &sea_orm::QueryResult, arabic: bool) -> Strin
     }
 }
 
-fn parse_uuid(
-    params: &HashMap<String, ParamValue>,
-    key: &str,
-) -> Result<Option<Uuid>, DomainError> {
-    match params.get(key) {
-        Some(ParamValue::Text(s)) if !s.trim().is_empty() => Uuid::parse_str(s.trim())
-            .map(Some)
-            .map_err(|_| DomainError::Validation(format!("Invalid UUID for {key}"))),
-        _ => Ok(None),
-    }
+fn read_error(e: sea_orm::DbErr) -> DomainError {
+    DomainError::Internal(format!("Invalid exam report data: {e}"))
 }
+
+fn localized_field(row: &sea_orm::QueryResult, key: &str, arabic: bool) -> String {
+    let alt = format!("{key}_ar");
+    let order = if arabic {
+        [alt.as_str(), key]
+    } else {
+        [key, alt.as_str()]
+    };
+    order
+        .into_iter()
+        .filter_map(|k| row.try_get::<Option<String>>("", k).ok().flatten())
+        .find(|v| !v.trim().is_empty())
+        .unwrap_or_default()
+}
+
+use super::report_adapter::parse_uuid_param as parse_uuid;
 
 async fn load_org_student_sort(
     db: &DatabaseConnection,
@@ -134,41 +142,19 @@ async fn resolve_session_id(
     org_id: Uuid,
     params: &HashMap<String, ParamValue>,
 ) -> Result<Uuid, DomainError> {
-    if let Some(id) = parse_uuid(params, "exam_session_id")? {
-        return Ok(id);
-    }
-    let backend = db.get_database_backend();
-    if let Some(period_id) = parse_uuid(params, "period_id")? {
-        if let Some(row) = db
-            .query_one(Statement::from_sql_and_values(
-                backend,
-                "SELECT id FROM exam_sessions WHERE org_id = $1 AND period_id = $2 ORDER BY start_date DESC LIMIT 1",
-                vec![org_id.into(), period_id.into()],
-            ))
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?
-        {
-            if let Ok(id) = row.try_get::<Uuid>("", "id") {
-                return Ok(id);
-            }
-        }
-    }
-    if let Some(row) = db
+    let id = parse_uuid(params, "exam_session_id")?
+        .ok_or_else(|| DomainError::Validation("exam_session_id is required".into()))?;
+    let found = db
         .query_one(Statement::from_sql_and_values(
-            backend,
-            "SELECT id FROM exam_sessions WHERE org_id = $1 ORDER BY start_date DESC LIMIT 1",
-            vec![org_id.into()],
+            db.get_database_backend(),
+            "SELECT id FROM exam_sessions WHERE org_id = $1 AND id = $2",
+            vec![org_id.into(), id.into()],
         ))
         .await
-        .map_err(|e| DomainError::Internal(e.to_string()))?
-    {
-        if let Ok(id) = row.try_get::<Uuid>("", "id") {
-            return Ok(id);
-        }
-    }
-    Err(DomainError::Validation(
-        "No exam session found for the selected period".into(),
-    ))
+        .map_err(|e| DomainError::Internal(e.to_string()))?;
+    found
+        .map(|_| id)
+        .ok_or_else(|| DomainError::NotFound("Exam session not found".into()))
 }
 
 #[async_trait]
@@ -206,6 +192,28 @@ impl ReportDataProvider for ControlReportDataProvider {
         let committee_id = parse_uuid(parameters, "committee_id")?;
         let backend = self.db.get_database_backend();
 
+        if let Some(schedule) = schedule_id {
+            let found=self.db.query_one(Statement::from_sql_and_values(backend,
+                "SELECT id FROM exam_schedules WHERE exam_session_id = $1 AND id = $2 AND (org_id = $3 OR org_id IS NULL)",
+                vec![session_id.into(), schedule.into(),org_id.into()])).await
+                .map_err(|error|DomainError::Internal(error.to_string()))?;
+            if found.is_none() {
+                return Err(DomainError::Validation(
+                    "Schedule does not belong to this exam session".into(),
+                ));
+            }
+        }
+        let section_id = parse_uuid(parameters, "section_id")?;
+        let teacher_id = parse_uuid(parameters, "teacher_id")?;
+        let subject_id = parse_uuid(parameters, "subject_id")?;
+        let date = parameters
+            .get("date")
+            .and_then(ParamValue::as_str)
+            .filter(|v| !v.trim().is_empty())
+            .map(|v| chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d"))
+            .transpose()
+            .map_err(|_| DomainError::Validation("Invalid exam date".into()))?;
+        let report_code = self.key;
         match self.key {
             "control.committee_distribution" | "control.committee_door_roster" => {
                 let mut sql = r#"SELECT
@@ -240,7 +248,7 @@ impl ReportDataProvider for ControlReportDataProvider {
                     vals.push(cid.into());
                 }
                 sql.push_str(&format!(
-                    " ORDER BY ec.sort_order, eca.subgroup_label, COALESCE(sn.sort_order, eca.seat_position), {sort_sql} LIMIT 5000"
+                    " ORDER BY ec.sort_order, eca.subgroup_label, COALESCE(sn.sort_order, eca.seat_position), {sort_sql}"
                 ));
 
                 let rows = self
@@ -362,10 +370,10 @@ impl ReportDataProvider for ControlReportDataProvider {
                                 ColumnAlign::Center,
                             ),
                         ],
-                        rows: paired_rows.clone(),
+                        total_count: paired_rows.len() as u64,
+                        rows: paired_rows,
                         groups: None,
                         aggregations: None,
-                        total_count: paired_rows.len() as u64,
                         generated_at: Utc::now(),
                         generated_by: None,
                     });
@@ -443,10 +451,10 @@ impl ReportDataProvider for ControlReportDataProvider {
                             ColumnAlign::Center,
                         ),
                     ],
-                    rows: data_rows.clone(),
+                    total_count: data_rows.len() as u64,
+                    rows: data_rows,
                     groups: None,
                     aggregations: None,
-                    total_count: data_rows.len() as u64,
                     generated_at: Utc::now(),
                     generated_by: None,
                 })
@@ -542,10 +550,10 @@ impl ReportDataProvider for ControlReportDataProvider {
                             ColumnAlign::Center,
                         ),
                     ],
-                    rows: data_rows.clone(),
+                    total_count: data_rows.len() as u64,
+                    rows: data_rows,
                     groups: None,
                     aggregations: None,
-                    total_count: data_rows.len() as u64,
                     generated_at: Utc::now(),
                     generated_by: None,
                 })
@@ -572,7 +580,7 @@ impl ReportDataProvider for ControlReportDataProvider {
                         LEFT JOIN seating_numbers sn ON sn.exam_session_id = snum.exam_session_id AND sn.student_id = snum.student_id
                         LEFT JOIN sections sec ON sec.id = sn.section_id
                         WHERE snum.org_id = $1 AND snum.exam_session_id = $2 AND snum.exam_schedule_id IS NULL
-                        ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql} LIMIT 5000"#
+                        ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql}"#
                 );
                 let rows = self
                     .db
@@ -656,10 +664,10 @@ impl ReportDataProvider for ControlReportDataProvider {
                             ColumnAlign::Center,
                         ),
                     ],
-                    rows: data_rows.clone(),
+                    total_count: data_rows.len() as u64,
+                    rows: data_rows,
                     groups: None,
                     aggregations: None,
-                    total_count: data_rows.len() as u64,
                     generated_at: Utc::now(),
                     generated_by: None,
                 })
@@ -675,9 +683,9 @@ impl ReportDataProvider for ControlReportDataProvider {
                     FROM secret_numbers snum
                     JOIN exam_schedules sch ON sch.id = $3 AND sch.exam_session_id = snum.exam_session_id
                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = snum.exam_session_id AND sn.student_id = snum.student_id
-                    LEFT JOIN grades g ON g.secret_number_id = snum.id AND g.section_subject_id = sch.section_subject_id
+                    LEFT JOIN grades g ON g.student_id = snum.student_id AND g.org_id = snum.org_id AND g.exam_schedule_id = sch.id
                     WHERE snum.org_id = $1 AND snum.exam_session_id = $2 AND snum.exam_schedule_id IS NULL
-                    ORDER BY snum.secret_number LIMIT 5000"#
+                    ORDER BY snum.secret_number"#
                         .to_string()
                 } else {
                     r#"SELECT
@@ -688,7 +696,7 @@ impl ReportDataProvider for ControlReportDataProvider {
                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = snum.exam_session_id AND sn.student_id = snum.student_id
                     LEFT JOIN grades g ON g.secret_number_id = snum.id
                     WHERE snum.org_id = $1 AND snum.exam_session_id = $2 AND snum.exam_schedule_id IS NULL
-                    ORDER BY snum.secret_number LIMIT 5000"#
+                    ORDER BY snum.secret_number"#
                         .to_string()
                 };
 
@@ -844,10 +852,10 @@ impl ReportDataProvider for ControlReportDataProvider {
                             ColumnAlign::Center,
                         ),
                     ],
-                    rows: data_rows.clone(),
+                    total_count: data_rows.len() as u64,
+                    rows: data_rows,
                     groups: None,
                     aggregations: None,
-                    total_count: data_rows.len() as u64,
                     generated_at: Utc::now(),
                     generated_by: None,
                 })
@@ -873,20 +881,18 @@ impl ReportDataProvider for ControlReportDataProvider {
                 JOIN students st ON st.id = sn.student_id
                 LEFT JOIN persons p ON p.id = st.person_id
                 LEFT JOIN sections sec ON sec.id = sn.section_id
-                LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.student_id = sn.student_id
+                LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.student_id = sn.student_id AND eca.exam_schedule_id IS NULL AND eca.org_id = sn.org_id
                 LEFT JOIN exam_committees ec ON ec.id = eca.committee_id
-                LEFT JOIN secret_numbers snum ON snum.exam_session_id = sn.exam_session_id AND snum.student_id = sn.student_id
-                LEFT JOIN grades g ON g.secret_number_id = snum.id
+                LEFT JOIN secret_numbers snum ON snum.exam_session_id = sn.exam_session_id AND snum.student_id = sn.student_id AND snum.exam_schedule_id IS NULL AND snum.org_id = sn.org_id
+                LEFT JOIN grades g ON g.student_id = sn.student_id AND g.org_id = sn.org_id AND g.exam_session_id = sn.exam_session_id
                 WHERE sn.org_id = $1 AND sn.exam_session_id = $2"#.to_string();
                 let mut vals: Vec<sea_orm::Value> = vec![org_id.into(), session_id.into()];
                 if let Some(sid) = schedule_id {
-                    sql.push_str(
-                        " AND (snum.exam_schedule_id = $3 OR snum.exam_schedule_id IS NULL)",
-                    );
+                    sql.push_str(" AND (g.exam_schedule_id = $3 OR g.exam_schedule_id IS NULL)");
                     vals.push(sid.into());
                 }
                 sql.push_str(&format!(
-                    " ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql} LIMIT 5000"
+                    " ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql}"
                 ));
 
                 let rows = self
@@ -983,70 +989,205 @@ impl ReportDataProvider for ControlReportDataProvider {
                             ColumnAlign::Start,
                         ),
                     ],
-                    rows: data_rows.clone(),
+                    total_count: data_rows.len() as u64,
+                    rows: data_rows,
                     groups: None,
                     aggregations: None,
-                    total_count: data_rows.len() as u64,
                     generated_at: Utc::now(),
                     generated_by: None,
                 })
             }
             "control.exam_schedule" => {
+                // One row per scheduled exam. Proctor and room joins must not multiply it.
+                let mut sql = String::from(
+                    r#"SELECT es.id, CAST(es.exam_date AS TEXT) AS exam_date,
+                    CAST(es.start_time AS TEXT) AS start_time, CAST(es.end_time AS TEXT) AS end_time,
+                    xs.name AS session_name, xs.name_ar AS session_name_ar,
+                    ap.name AS period_name, ap.name_ar AS period_name_ar,
+                    sub.name AS subject_name, sub.name_ar AS subject_name_ar,
+                    sub.code AS subject_code, sec.name AS section_name, sec.name_ar AS section_name_ar,
+                    COALESCE(NULLIF(sec.level, ''), ou.name, '') AS grade_name,
+                    COALESCE(NULLIF(sec.level, ''), ou.name_ar, ou.name, '') AS grade_name_ar,
+                    COALESCE(es.notes,'') AS notes, es.exam_type, es.component_code,
+                    es.max_score, es.passing_score,
+                    p.first_name, p.middle_name, p.last_name, p.first_name_ar, p.middle_name_ar,
+                    p.last_name_ar, p.display_name, emp.employee_number AS student_number
+                    FROM exam_schedules es
+                    JOIN exam_sessions xs ON xs.id=es.exam_session_id AND xs.org_id=$1
+                    LEFT JOIN academic_periods ap ON ap.id=xs.period_id AND ap.org_id=xs.org_id
+                    LEFT JOIN section_subjects ss ON ss.id=es.section_subject_id AND ss.org_id=xs.org_id
+                    LEFT JOIN subjects sub ON sub.id=COALESCE(es.subject_id,ss.subject_id) AND sub.org_id=xs.org_id
+                    LEFT JOIN sections sec ON sec.id=COALESCE(es.section_id,ss.section_id) AND sec.org_id=xs.org_id
+                    LEFT JOIN org_units ou ON ou.id=es.grade_level_id AND ou.org_id=xs.org_id
+                    LEFT JOIN employees emp ON emp.id=ss.instructor_id AND emp.org_id=xs.org_id
+                    LEFT JOIN persons p ON p.id=emp.person_id
+                    WHERE es.exam_session_id=$2 AND (es.org_id=xs.org_id OR es.org_id IS NULL)"#,
+                );
+                let mut vals: Vec<sea_orm::Value> = vec![org_id.into(), session_id.into()];
+                for (field, value) in [
+                    ("es.id", schedule_id),
+                    ("COALESCE(es.section_id,ss.section_id)", section_id),
+                    ("COALESCE(es.subject_id,ss.subject_id)", subject_id),
+                    ("ss.instructor_id", teacher_id),
+                ] {
+                    if let Some(id) = value {
+                        vals.push(id.into());
+                        sql.push_str(&format!(" AND {field} = ${}", vals.len()));
+                    }
+                }
+                if let Some(date) = date {
+                    vals.push(date.into());
+                    sql.push_str(&format!(" AND es.exam_date = ${}", vals.len()));
+                }
+                sql.push_str(" ORDER BY es.exam_date,es.start_time,es.end_time,subject_name,section_name,es.id LIMIT 5000");
                 let rows = self
                     .db
-                    .query_all(Statement::from_sql_and_values(
-                        backend,
-                        r#"SELECT
-                            CAST(es.exam_date AS TEXT) AS exam_date,
-                            CAST(es.start_time AS TEXT) AS start_time,
-                            CAST(es.end_time AS TEXT) AS end_time,
-                            COALESCE(sub.name_ar, sub.name, '') AS subject_name,
-                            COALESCE(sec.name_ar, sec.name, '') AS section_name
-                        FROM exam_schedules es
-                        LEFT JOIN section_subjects ss ON ss.id = es.section_subject_id
-                        LEFT JOIN subjects sub ON sub.id = COALESCE(es.subject_id, ss.subject_id)
-                        LEFT JOIN sections sec ON sec.id = COALESCE(es.section_id, ss.section_id)
-                        WHERE es.exam_session_id = $1
-                        ORDER BY es.exam_date, es.start_time"#,
-                        vec![session_id.into()],
-                    ))
+                    .query_all(Statement::from_sql_and_values(backend, sql, vals))
                     .await
                     .map_err(|e| {
                         DomainError::Internal(format!("Exam schedule query failed: {e}"))
                     })?;
-
+                let mut halls: HashMap<Uuid, Vec<String>> = HashMap::new();
+                let mut supervisors: HashMap<Uuid, Vec<String>> = HashMap::new();
+                let duties=self.db.query_all(Statement::from_sql_and_values(backend,
+                    "SELECT ep.exam_schedule_id, r.name AS room_name, r.name_ar AS room_name_ar,
+                        p.first_name,p.middle_name,p.last_name,p.first_name_ar,p.middle_name_ar,p.last_name_ar,
+                        p.display_name,e.employee_number AS student_number,ep.is_chief
+                     FROM exam_proctors ep JOIN exam_schedules sch ON sch.id=ep.exam_schedule_id
+                     JOIN exam_sessions xs ON xs.id=sch.exam_session_id
+                     JOIN employees e ON e.id=ep.teacher_id AND e.org_id=xs.org_id
+                     JOIN rooms r ON r.id=ep.room_id AND r.org_id=xs.org_id
+                     LEFT JOIN persons p ON p.id=e.person_id
+                     WHERE xs.org_id=$1 AND xs.id=$2 ORDER BY ep.is_chief DESC,r.name,e.employee_number",
+                    vec![org_id.into(),session_id.into()])).await
+                    .map_err(|e|DomainError::Internal(format!("Exam duty query failed: {e}")))?;
+                for duty in duties {
+                    let id = duty
+                        .try_get::<Uuid>("", "exam_schedule_id")
+                        .map_err(read_error)?;
+                    let rooms = halls.entry(id).or_default();
+                    let room = localized_field(&duty, "room_name", arabic);
+                    if !rooms.contains(&room) {
+                        rooms.push(room);
+                    }
+                    let mut teacher = format_person_name_from_row(&duty, arabic);
+                    if duty.try_get::<bool>("", "is_chief").map_err(read_error)? {
+                        teacher.push_str(if arabic { " (رئيس)" } else { " (Chief)" });
+                    }
+                    supervisors.entry(id).or_default().push(teacher);
+                }
                 let mut data_rows = Vec::with_capacity(rows.len());
                 for (idx, r) in rows.iter().enumerate() {
-                    data_rows.push(serde_json::json!({
-                        "seq": idx + 1,
-                        "exam_date": r.try_get::<String>("", "exam_date").unwrap_or_default(),
-                        "time_range": format!("{} - {}", r.try_get::<String>("", "start_time").unwrap_or_default(), r.try_get::<String>("", "end_time").unwrap_or_default()),
-                        "subject_name": r.try_get::<String>("", "subject_name").unwrap_or_default(),
-                        "section_name": r.try_get::<String>("", "section_name").unwrap_or_default(),
-                    }));
+                    let id = r.try_get::<Uuid>("", "id").map_err(read_error)?;
+                    let field = |k: &str| localized_field(r, k, arabic);
+                    let date = r.try_get::<String>("", "exam_date").map_err(read_error)?;
+                    let day = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d")
+                        .map_err(|e| DomainError::Internal(format!("Invalid exam date: {e}")))?;
+                    let weekdays = if arabic {
+                        [
+                            "الإثنين",
+                            "الثلاثاء",
+                            "الأربعاء",
+                            "الخميس",
+                            "الجمعة",
+                            "السبت",
+                            "الأحد",
+                        ]
+                    } else {
+                        [
+                            "Monday",
+                            "Tuesday",
+                            "Wednesday",
+                            "Thursday",
+                            "Friday",
+                            "Saturday",
+                            "Sunday",
+                        ]
+                    };
+                    let from = r.try_get::<String>("", "start_time").map_err(read_error)?;
+                    let to = r.try_get::<String>("", "end_time").map_err(read_error)?;
+                    let from = from.get(..5).unwrap_or(&from);
+                    let to = to.get(..5).unwrap_or(&to);
+                    let duration = chrono::NaiveTime::parse_from_str(to, "%H:%M")
+                        .and_then(|end| {
+                            chrono::NaiveTime::parse_from_str(from, "%H:%M")
+                                .map(|start| (end - start).num_minutes())
+                        })
+                        .map_err(|e| DomainError::Internal(format!("Invalid exam time: {e}")))?;
+                    let section = field("section_name");
+                    let level = field("grade_name");
+                    let audience = if !section.is_empty() {
+                        section
+                    } else if !level.is_empty() {
+                        level.clone()
+                    } else if arabic {
+                        "كل الشعب".to_owned()
+                    } else {
+                        "All sections".to_owned()
+                    };
+                    let mut row = serde_json::json!({
+                        "seq":idx+1, "session_name":field("session_name"),"period_name":field("period_name"),
+                        "exam_date":date,"day_name":weekdays[chrono::Datelike::weekday(&day).num_days_from_monday() as usize],
+                        "time_range":format!("{from} - {to}"),"duration_minutes":duration,
+                        "subject_name":field("subject_name"),"subject_code":field("subject_code"),
+                        "section_name":audience,"grade_name":level,
+                        "instructor_name":format_person_name_from_row(r,arabic),
+                        "room_name":halls.get(&id).map(|v|v.join("، ")).unwrap_or_default(),
+                        "proctor_names":supervisors.get(&id).map(|v|v.join("، ")).unwrap_or_default(),
+                        "exam_type":field("exam_type"),"component_code":field("component_code"),"notes":field("notes"),
+                    });
+                    for key in ["max_score", "passing_score"] {
+                        row[key] = serde_json::json!(
+                            r.try_get::<Option<f64>>("", key).map_err(read_error)?
+                        );
+                    }
+                    data_rows.push(row);
                 }
-
                 Ok(ReportDataset {
-                    report_code: self.key.into(),
+                    report_code: report_code.into(),
                     report_name: "Exam Schedule".into(),
                     report_name_ar: "جدول الاختبارات".into(),
                     org: org_context.clone(),
                     parameter_summary: Vec::new(),
                     columns: vec![
                         col(
+                            "seq",
+                            "No.",
+                            "م",
+                            ColumnDataType::Number,
+                            "6%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "day_name",
+                            "Day",
+                            "اليوم",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
                             "exam_date",
                             "Date",
-                            "اليوم والتاريخ",
+                            "التاريخ",
                             ColumnDataType::Text,
-                            "25%",
+                            "16%",
                             ColumnAlign::Center,
                         ),
                         col(
                             "time_range",
                             "Time",
-                            "الزمن",
+                            "الوقت",
                             ColumnDataType::Text,
-                            "20%",
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "duration_minutes",
+                            "Minutes",
+                            "الدقائق",
+                            ColumnDataType::Number,
+                            "6%",
                             ColumnAlign::Center,
                         ),
                         col(
@@ -1054,22 +1195,118 @@ impl ReportDataProvider for ControlReportDataProvider {
                             "Subject",
                             "المادة",
                             ColumnDataType::Text,
-                            "35%",
+                            "16%",
                             ColumnAlign::Center,
                         ),
                         col(
                             "section_name",
-                            "Class",
-                            "الصف / الشعبة",
+                            "Section",
+                            "الشعبة",
                             ColumnDataType::Text,
-                            "20%",
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "grade_name",
+                            "Grade level",
+                            "الصف",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "instructor_name",
+                            "Instructor",
+                            "مدرّس المادة",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "room_name",
+                            "Halls",
+                            "القاعات",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "proctor_names",
+                            "Proctors",
+                            "المراقبون",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "max_score",
+                            "Max score",
+                            "النهاية الكبرى",
+                            ColumnDataType::Number,
+                            "6%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "passing_score",
+                            "Pass mark",
+                            "درجة النجاح",
+                            ColumnDataType::Number,
+                            "6%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "component_code",
+                            "Component",
+                            "المكوّن",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "exam_type",
+                            "Exam type",
+                            "النوع",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "notes",
+                            "Notes",
+                            "الملاحظات",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "session_name",
+                            "Session",
+                            "الاختبار",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "period_name",
+                            "Period",
+                            "الفترة",
+                            ColumnDataType::Text,
+                            "16%",
+                            ColumnAlign::Center,
+                        ),
+                        col(
+                            "subject_code",
+                            "Subject code",
+                            "رمز المادة",
+                            ColumnDataType::Text,
+                            "16%",
                             ColumnAlign::Center,
                         ),
                     ],
-                    rows: data_rows.clone(),
+                    total_count: data_rows.len() as u64,
+                    rows: data_rows,
                     groups: None,
                     aggregations: None,
-                    total_count: data_rows.len() as u64,
                     generated_at: Utc::now(),
                     generated_by: None,
                 })
@@ -1190,10 +1427,10 @@ impl ReportDataProvider for ControlReportDataProvider {
                             ColumnAlign::Center,
                         ),
                     ],
-                    rows: data_rows.clone(),
+                    total_count: data_rows.len() as u64,
+                    rows: data_rows,
                     groups: None,
                     aggregations: None,
-                    total_count: data_rows.len() as u64,
                     generated_at: Utc::now(),
                     generated_by: None,
                 })
