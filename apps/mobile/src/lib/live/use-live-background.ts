@@ -47,16 +47,20 @@ export function useLiveBackground({
   onBackgroundError: () => void;
 }) {
   useEffect(() => {
-    void proximity?.monitor(connected, speaker).catch((error: unknown) =>
-      console.warn("Call proximity unavailable", error),
-    );
+    void proximity
+      ?.monitor(connected, speaker)
+      .catch((error: unknown) =>
+        console.warn("Call proximity unavailable", error),
+      );
   }, [connected, speaker]);
 
   useEffect(() => {
     return () => {
-      void proximity?.monitor(false, false).catch((error: unknown) =>
-        console.warn("Could not release call proximity", error),
-      );
+      void proximity
+        ?.monitor(false, false)
+        .catch((error: unknown) =>
+          console.warn("Could not release call proximity", error),
+        );
     };
   }, []);
 

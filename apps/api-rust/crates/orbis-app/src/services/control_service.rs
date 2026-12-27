@@ -843,6 +843,20 @@ impl ControlService {
             .unwrap_or_default()
     }
 
+    /// Use the same active enrollment, eligibility and sort rules as number generation.
+    pub async fn export_candidates(
+        &self,
+        ctx: &RequestContext,
+        session_id: Uuid,
+    ) -> Result<Vec<CandidateRecord>, DomainError> {
+        self.permission_checker.check(ctx, Permission::ExportData).await?;
+        self.permission_checker.check(ctx, Permission::StudentRead).await?;
+        let session = self.get_session(ctx, session_id).await?;
+        let candidates = self.resolve_candidates(ctx, &session).await?;
+        let (eligible, _) = filter_candidates(&candidates, &session.control_policy, &[], &[], &[], &[], true);
+        Ok(eligible.into_iter().cloned().collect())
+    }
+
     async fn resolve_candidates(
         &self,
         ctx: &RequestContext,

@@ -16,7 +16,10 @@ import {
 } from "@/hooks/use-learning-queries";
 import { useI18n } from "@/lib/i18n";
 import { mediaPermission } from "@/lib/live/media-permission";
-import { saveMobileLivePreferences, type MobileLivePreferences } from "@/lib/live/preferences";
+import {
+  saveMobileLivePreferences,
+  type MobileLivePreferences,
+} from "@/lib/live/preferences";
 
 export default function LiveSessionRoomScreen() {
   const router = useRouter();
@@ -34,35 +37,45 @@ export default function LiveSessionRoomScreen() {
   const roomTitle =
     (isArabic
       ? activeRoom?.title_ar || activeRoom?.title
-      : activeRoom?.title || activeRoom?.title_ar) || title || t("live_room_title");
+      : activeRoom?.title || activeRoom?.title_ar) ||
+    title ||
+    t("live_room_title");
   const section = isArabic
     ? activeRoom?.section_name_ar || activeRoom?.section_name
     : activeRoom?.section_name || activeRoom?.section_name_ar;
   const details = [
     section,
     activeRoom?.role !== "host" && activeRoom?.host_name,
-  ].filter(Boolean).join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const prefsQuery = useLivePreferencesQuery();
   const toast = useToast();
   const [joining, setJoining] = useState(false);
   const joiningRef = useRef(false);
   const mounted = useRef(true);
-  useFocusEffect(useCallback(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []));
+  useFocusEffect(
+    useCallback(() => {
+      mounted.current = true;
+      return () => {
+        mounted.current = false;
+      };
+    }, []),
+  );
 
-  async function join(prefs: MobileLivePreferences, release: () => Promise<void>) {
+  async function join(
+    prefs: MobileLivePreferences,
+    release: () => Promise<void>,
+  ) {
     if (joiningRef.current) return;
     joiningRef.current = true;
     setJoining(true);
     try {
       await release();
       if (!mounted.current) return;
-      const joinMicOn = prefs.joinMicOn && (await mediaPermission("mic", false)).granted;
+      const joinMicOn =
+        prefs.joinMicOn && (await mediaPermission("mic", false)).granted;
       if (!mounted.current) return;
       const joinCamOn =
         prefs.joinCamOn && (await mediaPermission("camera", false)).granted;
@@ -176,7 +189,12 @@ export default function LiveSessionRoomScreen() {
   return (
     <Screen edges={["top", "bottom", "left", "right"]}>
       <LivePrejoinStage
-        key={[sessionId, activeRoom.role, activeRoom.can_publish_audio, activeRoom.can_publish_video].join(":")}
+        key={[
+          sessionId,
+          activeRoom.role,
+          activeRoom.can_publish_audio,
+          activeRoom.can_publish_video,
+        ].join(":")}
         title={roomTitle}
         details={details}
         role={activeRoom.role}

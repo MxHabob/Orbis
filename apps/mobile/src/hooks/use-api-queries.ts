@@ -113,12 +113,17 @@ export function useRevokeSessionMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const result = await api.revokeSession({ path: { id }, throwOnError: true });
-      if (!extractData<boolean>(result)) throw new Error("Session was not revoked");
+      const result = await api.revokeSession({
+        path: { id },
+        throwOnError: true,
+      });
+      if (!extractData<boolean>(result))
+        throw new Error("Session was not revoked");
     },
-    onSuccess: () => queryClient.invalidateQueries({
-      queryKey: queryKeys.auth.sessions(),
-    }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.auth.sessions(),
+      }),
   });
 }
 

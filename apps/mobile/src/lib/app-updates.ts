@@ -56,7 +56,9 @@ function isTrustedDownloadUrl(url: string): boolean {
     const parsed = new URL(url);
     return (
       parsed.protocol === "https:" &&
-      !parsed.username && !parsed.password && !parsed.port &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.port &&
       (parsed.hostname === "mulverse.com" ||
         parsed.hostname.endsWith(".mulverse.com"))
     );
@@ -124,7 +126,10 @@ export async function checkForMobileAppUpdate(
         currentVersion,
         latestVersion,
         releaseUrl: downloadUrl,
-        checksum: (payload.artifact?.checksum_sha256 ?? payload.artifact?.checksum)?.trim() ?? "",
+        checksum:
+          (
+            payload.artifact?.checksum_sha256 ?? payload.artifact?.checksum
+          )?.trim() ?? "",
       };
     }
 
@@ -141,11 +146,21 @@ export async function checkForMobileAppUpdate(
   }
 }
 
-export type AvailableRelease = Extract<MobileAppUpdateCheck, { status: "update_available" }>;
+export type AvailableRelease = Extract<
+  MobileAppUpdateCheck,
+  { status: "update_available" }
+>;
 
 interface AndroidUpdater {
-  install(url: string, version: string, checksum: string): Promise<"installer" | "permission" | "store">;
-  addListener(event: "onProgress", callback: (event: { percent: number }) => void): { remove(): void };
+  install(
+    url: string,
+    version: string,
+    checksum: string,
+  ): Promise<"installer" | "permission" | "store">;
+  addListener(
+    event: "onProgress",
+    callback: (event: { percent: number }) => void,
+  ): { remove(): void };
 }
 
 export async function installMobileUpdate(
@@ -153,19 +168,30 @@ export async function installMobileUpdate(
   progress: (percent: number) => void,
 ) {
   if (Platform.OS === "ios") {
-    if (!release.releaseUrl.startsWith("https://apps.apple.com/")) throw new Error("Missing App Store URL");
+    if (!release.releaseUrl.startsWith("https://apps.apple.com/"))
+      throw new Error("Missing App Store URL");
     await Linking.openURL(release.releaseUrl);
     return "store";
   }
   const updater = requireOptionalNativeModule<AndroidUpdater>("OrbisAppUpdate");
-  if (!updater || !isTrustedDownloadUrl(release.releaseUrl)) throw new Error("Update unavailable");
-  const subscription = updater.addListener("onProgress", ({ percent }) => progress(percent));
+  if (!updater || !isTrustedDownloadUrl(release.releaseUrl))
+    throw new Error("Update unavailable");
+  const subscription = updater.addListener("onProgress", ({ percent }) =>
+    progress(percent),
+  );
   try {
-    const status = await updater.install(release.releaseUrl, release.latestVersion, release.checksum);
+    const status = await updater.install(
+      release.releaseUrl,
+      release.latestVersion,
+      release.checksum,
+    );
     if (status === "store") {
       const id = Constants.expoConfig?.android?.package;
       if (!id) throw new Error("Missing Android package");
-      await Linking.openURL("https://play.google.com/store/apps/details?id=" + encodeURIComponent(id));
+      await Linking.openURL(
+        "https://play.google.com/store/apps/details?id=" +
+          encodeURIComponent(id),
+      );
     }
     return status;
   } finally {

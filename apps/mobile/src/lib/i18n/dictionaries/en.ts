@@ -390,7 +390,8 @@ export const en: Record<TranslationKey, string> = {
   update_downloading: "Downloading and verifying…",
   update_install: "Update now",
   update_failed: "Could not download or verify the update. Try again.",
-  update_permission: "Allow installation from this app, then tap Update now again.",
+  update_permission:
+    "Allow installation from this app, then tap Update now again.",
   update_in_call: "Finish your call before installing the update.",
   live_transferred: "You joined this class on another device.",
   profile_about_version: "App version",
@@ -866,9 +867,12 @@ export const en: Record<TranslationKey, string> = {
   prejoin_test: "Test sound",
   prejoin_headset: "Connected headset",
   prejoin_settings: "Open settings",
-  prejoin_camera_denied: "Allow camera access to preview your video. You can still join without video.",
-  prejoin_mic_denied: "Allow microphone access to check your voice. You can still join muted.",
-  prejoin_camera_failed: "Couldn’t open the camera. Close other apps using it and try again.",
+  prejoin_camera_denied:
+    "Allow camera access to preview your video. You can still join without video.",
+  prejoin_mic_denied:
+    "Allow microphone access to check your voice. You can still join muted.",
+  prejoin_camera_failed:
+    "Couldn’t open the camera. Close other apps using it and try again.",
   prejoin_mic_failed: "Couldn’t test the microphone. Try again or join muted.",
   prejoin_local: "Your preview stays on this device.",
   prejoin_observer: "Observer",

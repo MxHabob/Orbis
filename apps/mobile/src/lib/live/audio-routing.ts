@@ -20,7 +20,12 @@ export async function routeAudio(speaker: boolean) {
       audioCategory: "playAndRecord",
       audioMode: speaker ? "videoChat" : "voiceChat",
       audioCategoryOptions: speaker
-        ? ["allowBluetooth", "allowBluetoothA2DP", "allowAirPlay", "defaultToSpeaker"]
+        ? [
+            "allowBluetooth",
+            "allowBluetoothA2DP",
+            "allowAirPlay",
+            "defaultToSpeaker",
+          ]
         : ["allowBluetooth", "allowBluetoothA2DP", "allowAirPlay"],
     });
     return;

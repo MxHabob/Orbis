@@ -15,19 +15,29 @@ interface PreviewAudioModule {
   monitorMic(enabled: boolean): Promise<void>;
   testOutput(): Promise<void>;
   close(): Promise<void>;
-  addListener(event: "onMicLevel", callback: (value: { level: number }) => void): { remove(): void };
-  addListener(event: "onOutputChanged" | "onMicInterrupted", callback: () => void): { remove(): void };
+  addListener(
+    event: "onMicLevel",
+    callback: (value: { level: number }) => void,
+  ): { remove(): void };
+  addListener(
+    event: "onOutputChanged" | "onMicInterrupted",
+    callback: () => void,
+  ): { remove(): void };
 }
 
-export const previewAudio =
-  requireOptionalNativeModule<PreviewAudioModule>("OrbisLivePreviewAudio");
+export const previewAudio = requireOptionalNativeModule<PreviewAudioModule>(
+  "OrbisLivePreviewAudio",
+);
 
 // Route changes, permission prompts and navigation can overlap. The next room
 // must never acquire its audio session before the last preview has released it.
 let pending = Promise.resolve();
 function serialize<T>(work: () => Promise<T>) {
   const task = pending.then(work);
-  pending = task.then(() => undefined, () => undefined);
+  pending = task.then(
+    () => undefined,
+    () => undefined,
+  );
   return task;
 }
 

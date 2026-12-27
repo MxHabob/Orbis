@@ -55,7 +55,15 @@ export function MinimizeCallIcon({ color }: { color: string }) {
 
 export function VideoCameraIcon({ color }: { color: string }) {
   return (
-    <Svg width={24} height={24} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinejoin="round">
+    <Svg
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={1.8}
+      strokeLinejoin="round"
+    >
       <Path d="M5 5.5h8a2.5 2.5 0 0 1 2.5 2.5v8a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 16V8A2.5 2.5 0 0 1 5 5.5Z" />
       <Path d="m15.5 10 5.25-3a.5.5 0 0 1 .75.43v9.14a.5.5 0 0 1-.75.43l-5.25-3" />
     </Svg>

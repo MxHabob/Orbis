@@ -48,7 +48,11 @@ import { useCurrentOrgQuery } from "@/hooks/use-api-queries";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/api";
 import { useLiveCall } from "@/components/live/live-call-provider";
-import { checkForMobileAppUpdate, installMobileUpdate, type AvailableRelease } from "@/lib/app-updates";
+import {
+  checkForMobileAppUpdate,
+  installMobileUpdate,
+  type AvailableRelease,
+} from "@/lib/app-updates";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n/types";
 import { getOrganizationWebsite } from "@/lib/web-urls";
@@ -75,7 +79,8 @@ export default function ProfileSettingsScreen() {
   const [activeDialog, setActiveDialog] = useState<"signOut" | "update" | null>(
     null,
   );
-  const [availableRelease, setAvailableRelease] = useState<AvailableRelease | null>(null);
+  const [availableRelease, setAvailableRelease] =
+    useState<AvailableRelease | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<number>();
   const [needsPermission, setNeedsPermission] = useState(false);
@@ -354,15 +359,24 @@ export default function ProfileSettingsScreen() {
 
       <Dialog
         visible={activeDialog === "update" && Boolean(availableRelease)}
-        onClose={() => { if (!downloading) setActiveDialog(null); }}
+        onClose={() => {
+          if (!downloading) setActiveDialog(null);
+        }}
       >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("update_new")}</DialogTitle>
             <DialogDescription>
               {downloading
-                ? [t("update_downloading"), progress === undefined ? "" : progress + "%"].join(" ").trim()
-                : needsPermission ? t("update_permission") : availableRelease?.latestVersion}
+                ? [
+                    t("update_downloading"),
+                    progress === undefined ? "" : progress + "%",
+                  ]
+                    .join(" ")
+                    .trim()
+                : needsPermission
+                  ? t("update_permission")
+                  : availableRelease?.latestVersion}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

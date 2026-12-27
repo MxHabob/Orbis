@@ -35,7 +35,10 @@ export function LiveParticipantsDrawer({
     <Drawer visible={visible} onClose={onClose}>
       <DrawerContent borderless>
         <DrawerScrollView>
-          <View className="gap-2 px-five py-four" onAccessibilityEscape={onClose}>
+          <View
+            className="gap-2 px-five py-four"
+            onAccessibilityEscape={onClose}
+          >
             {participants.map((p) => {
               const displayName = participantLabel(
                 p,

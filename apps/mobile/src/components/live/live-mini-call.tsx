@@ -74,10 +74,7 @@ export function LiveMiniCall({
     >
       <GestureDetector gesture={pan}>
         <Animated.View
-          style={[
-            { width: cardWidth, height: cardHeight },
-            position,
-          ]}
+          style={[{ width: cardWidth, height: cardHeight }, position]}
           className="absolute left-0 top-0 overflow-hidden rounded-2xl bg-neutral-900 shadow-lg"
         >
           <Pressable
@@ -99,7 +96,10 @@ export function LiveMiniCall({
               onPress={onStopSharing}
               className="h-11 items-center justify-center bg-red-700"
             >
-              <Text numberOfLines={1} className="text-xs font-semibold text-white">
+              <Text
+                numberOfLines={1}
+                className="text-xs font-semibold text-white"
+              >
                 {t("live_stop_screen_share")}
               </Text>
             </Pressable>

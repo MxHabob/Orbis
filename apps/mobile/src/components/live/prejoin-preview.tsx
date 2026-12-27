@@ -21,14 +21,19 @@ export function InputMeter() {
   const { t } = useI18n();
   const [level, setLevel] = useState(0);
   useEffect(() => {
-    const subscription = previewAudio?.addListener("onMicLevel", ({ level: peak }) => {
-      setLevel(Math.min(bars.length, Math.round(Math.sqrt(peak) * 18)));
-    });
+    const subscription = previewAudio?.addListener(
+      "onMicLevel",
+      ({ level: peak }) => {
+        setLevel(Math.min(bars.length, Math.round(Math.sqrt(peak) * 18)));
+      },
+    );
     return () => subscription?.remove();
   }, []);
   return (
     <View className="flex-row items-center justify-center gap-2 py-1">
-      <Text className="text-xs text-muted-foreground">{t("prejoin_mic_hint")}</Text>
+      <Text className="text-xs text-muted-foreground">
+        {t("prejoin_mic_hint")}
+      </Text>
       <View
         accessible
         accessibilityLabel={t("prejoin_mic_level")}
@@ -37,7 +42,14 @@ export function InputMeter() {
         className="flex-row items-center gap-1"
       >
         {bars.map((bar) => (
-          <View key={bar} className={bar < level ? "h-3 w-1 rounded-full bg-success" : "h-3 w-1 rounded-full bg-border"} />
+          <View
+            key={bar}
+            className={
+              bar < level
+                ? "h-3 w-1 rounded-full bg-success"
+                : "h-3 w-1 rounded-full bg-border"
+            }
+          />
         ))}
       </View>
     </View>
@@ -74,7 +86,12 @@ export function PrejoinPreview({
           <Text className="text-center text-sm text-muted-foreground">
             {t("prejoin_as")}
           </Text>
-          <Text numberOfLines={2} className="text-center text-xl font-bold text-foreground">{name}</Text>
+          <Text
+            numberOfLines={2}
+            className="text-center text-xl font-bold text-foreground"
+          >
+            {name}
+          </Text>
         </View>
         <Text className="text-center text-base leading-6 text-muted-foreground">
           {audio ? t("prejoin_voice") : t("prejoin_listen")}
@@ -103,7 +120,12 @@ export function PrejoinPreview({
       {camOn && cameraReady ? (
         <LinearGradient
           pointerEvents="none"
-          colors={["rgba(0,0,0,0.42)", "transparent", "transparent", "rgba(0,0,0,0.74)"]}
+          colors={[
+            "rgba(0,0,0,0.42)",
+            "transparent",
+            "transparent",
+            "rgba(0,0,0,0.74)",
+          ]}
           style={StyleSheet.absoluteFill}
         />
       ) : (
@@ -130,7 +152,9 @@ export function PrejoinPreview({
         <View className="flex-row items-center justify-between gap-2">
           <View className="flex-row items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5">
             <ShieldCheck size={16} color="white" />
-            <Text className="text-xs font-medium text-white">{t("prejoin_local")}</Text>
+            <Text className="text-xs font-medium text-white">
+              {t("prejoin_local")}
+            </Text>
           </View>
           {camOn && (
             <Pressable
@@ -146,15 +170,26 @@ export function PrejoinPreview({
         </View>
         <View className="flex-row items-center gap-2">
           <View className="min-w-0 flex-1">
-            <Text numberOfLines={1} className="text-base font-semibold text-white">{name}</Text>
+            <Text
+              numberOfLines={1}
+              className="text-base font-semibold text-white"
+            >
+              {name}
+            </Text>
             <Text className="text-xs text-white/90">
-              {camOn ? (front ? t("prejoin_facing_front") : t("prejoin_facing_back")) : t("prejoin_cam_off")}
+              {camOn
+                ? front
+                  ? t("prejoin_facing_front")
+                  : t("prejoin_facing_back")
+                : t("prejoin_cam_off")}
             </Text>
           </View>
           {audio && (
             <View className="h-9 w-9 items-center justify-center rounded-full bg-black/40">
               <Mic size={18} color="white" />
-              {!devices.micOn && <View className="absolute h-0.5 w-5 -rotate-45 bg-white" />}
+              {!devices.micOn && (
+                <View className="absolute h-0.5 w-5 -rotate-45 bg-white" />
+              )}
             </View>
           )}
         </View>

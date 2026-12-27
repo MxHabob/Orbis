@@ -8,7 +8,10 @@ export interface MobileLivePreferences {
 }
 
 // Input choices apply to one join only, even on shared devices.
-export type LiveDeviceSettings = Pick<MobileLivePreferences, "speakerOn" | "facingMode">;
+export type LiveDeviceSettings = Pick<
+  MobileLivePreferences,
+  "speakerOn" | "facingMode"
+>;
 
 const DEFAULT_PREFERENCES: LiveDeviceSettings = {
   facingMode: "user",
@@ -32,11 +35,15 @@ export async function loadMobileLivePreferences(): Promise<LiveDeviceSettings> {
   }
 }
 
-export async function saveMobileLivePreferences(
-  { speakerOn, facingMode }: LiveDeviceSettings,
-): Promise<void> {
+export async function saveMobileLivePreferences({
+  speakerOn,
+  facingMode,
+}: LiveDeviceSettings): Promise<void> {
   try {
-    await setSecureItem(STORAGE_KEYS.LIVE_PREFERENCES, JSON.stringify({ speakerOn, facingMode }));
+    await setSecureItem(
+      STORAGE_KEYS.LIVE_PREFERENCES,
+      JSON.stringify({ speakerOn, facingMode }),
+    );
   } catch {
     // Best-effort preference persistence
   }

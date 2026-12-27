@@ -127,7 +127,9 @@ function LiveClassroomStage({
   } = useLocalParticipant();
   const participants = useParticipants();
   const liveRoom = useRoomContext();
-  const reportTransfer = useEffectEvent(() => toast.info(t("live_transferred")));
+  const reportTransfer = useEffectEvent(() =>
+    toast.info(t("live_transferred")),
+  );
   useEffect(() => {
     function disconnected(reason?: DisconnectReason) {
       if (reason === DisconnectReason.DUPLICATE_IDENTITY) reportTransfer();
@@ -437,7 +439,9 @@ function LiveClassroomStage({
       <>
         {chatDrawer}
         {inPip ? (
-          <View className="absolute inset-0 bg-black" accessibilityViewIsModal>{preview}</View>
+          <View className="absolute inset-0 bg-black" accessibilityViewIsModal>
+            {preview}
+          </View>
         ) : (
           <LiveMiniCall
             title={title}
@@ -566,7 +570,10 @@ function LiveClassroomStage({
                         style={{ width: "100%", height: "100%" }}
                       />
                       <View className="absolute bottom-2.5 start-2.5 max-w-[90%] rounded-md bg-black/60 px-2 py-0.5">
-                        <Text numberOfLines={1} className="text-xs font-medium text-white">
+                        <Text
+                          numberOfLines={1}
+                          className="text-xs font-medium text-white"
+                        >
                           {label}
                         </Text>
                       </View>
@@ -611,7 +618,10 @@ function LiveClassroomStage({
                           style={{ width: "100%", height: "100%" }}
                         />
                         <View className="absolute bottom-2.5 start-2.5 max-w-[90%] rounded-md bg-black/60 px-2 py-0.5">
-                          <Text numberOfLines={1} className="text-xs font-medium text-white">
+                          <Text
+                            numberOfLines={1}
+                            className="text-xs font-medium text-white"
+                          >
                             {label}
                           </Text>
                         </View>

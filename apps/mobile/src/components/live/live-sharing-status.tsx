@@ -106,7 +106,9 @@ export function LiveSharingStatus({
             : "w-full max-w-[360px] items-center gap-6"
         }
       >
-        <View className={sideBySide ? "flex-1 items-center" : "w-full items-center"}>
+        <View
+          className={sideBySide ? "flex-1 items-center" : "w-full items-center"}
+        >
           {!compact && <ScreenBroadcast size={height < 700 ? 112 : 144} />}
           <Text
             accessibilityRole="header"

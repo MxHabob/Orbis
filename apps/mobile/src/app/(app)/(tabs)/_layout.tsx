@@ -1,6 +1,9 @@
 import { MenuLines } from "@orbis/icons/native";
 import { Drawer } from "expo-router/drawer";
-import type { LegacyPanGesture, PanGesture } from "react-native-gesture-handler";
+import type {
+  LegacyPanGesture,
+  PanGesture,
+} from "react-native-gesture-handler";
 import {
   I18nManager,
   Pressable,
@@ -14,7 +17,9 @@ import { useTheme } from "@/hooks/use-theme";
 import { useI18n } from "@/lib/i18n";
 
 // Expo Router types the new pan API, while its drawer still builds Gesture.Pan().
-function configureDrawerSwipe<T extends LegacyPanGesture | PanGesture>(pan: T): T {
+function configureDrawerSwipe<T extends LegacyPanGesture | PanGesture>(
+  pan: T,
+): T {
   if ("activeOffsetX" in pan) {
     pan.activeOffsetX([-16, 16]).failOffsetY([-10, 10]).maxPointers(1);
   }

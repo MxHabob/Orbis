@@ -162,21 +162,23 @@ export default function SecurityScreen() {
                         {sessionDescription}
                       </Text>
                     </View>
-                    {!session.is_current && <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`${t("security_revoke_device")}: ${session.device_name || session.platform}`}
-                      disabled={isRevoking}
-                      onPress={() => confirmRevoke(session.id)}
-                      className={`min-h-11 justify-center rounded-sm border border-destructive px-three ${
-                        isRevoking ? "opacity-50" : "active:bg-destructive/10"
-                      }`}
-                    >
-                      <Text className="text-xs font-medium text-destructive">
-                        {isRevoking
-                          ? t("common_loading")
-                          : t("security_revoke_device")}
-                      </Text>
-                    </Pressable>}
+                    {!session.is_current && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${t("security_revoke_device")}: ${session.device_name || session.platform}`}
+                        disabled={isRevoking}
+                        onPress={() => confirmRevoke(session.id)}
+                        className={`min-h-11 justify-center rounded-sm border border-destructive px-three ${
+                          isRevoking ? "opacity-50" : "active:bg-destructive/10"
+                        }`}
+                      >
+                        <Text className="text-xs font-medium text-destructive">
+                          {isRevoking
+                            ? t("common_loading")
+                            : t("security_revoke_device")}
+                        </Text>
+                      </Pressable>
+                    )}
                   </View>
                 </React.Fragment>
               );

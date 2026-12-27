@@ -106,7 +106,8 @@ function requireCurrent(scope: number) {
 
 function deviceHeaders(installationId: string) {
   // Keep HTTP header values ASCII, including on localized Android builds.
-  const model = Platform.OS === "android" ? Platform.constants.Model : undefined;
+  const model =
+    Platform.OS === "android" ? Platform.constants.Model : undefined;
   const label = model && /^[ -~]{1,80}$/.test(model) ? model : "Orbis Mobile";
   return {
     "X-Orbis-Client": "mobile",

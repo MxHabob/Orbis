@@ -2,7 +2,11 @@ import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { mediaPermission, type MediaKind } from "@/lib/live/media-permission";
-import { PreviewAudioSession, previewAudio, type PreviewOutput } from "@/lib/live/preview-audio";
+import {
+  PreviewAudioSession,
+  previewAudio,
+  type PreviewOutput,
+} from "@/lib/live/preview-audio";
 import type { LiveDeviceSettings } from "@/lib/live/preferences";
 import { useI18n } from "@/lib/i18n";
 
@@ -57,11 +61,14 @@ export function usePrejoinDevices(
     if (!focused || !previewAudio) return;
     let alive = true;
     const refresh = () => {
-      void previewAudio?.output().then((value) => {
-        if (alive) setOutput(value);
-      }).catch(() => {
-        if (alive) setOutput(undefined);
-      });
+      void previewAudio
+        ?.output()
+        .then((value) => {
+          if (alive) setOutput(value);
+        })
+        .catch(() => {
+          if (alive) setOutput(undefined);
+        });
     };
     const devices = previewAudio.addListener("onOutputChanged", refresh);
     const interrupted = previewAudio.addListener("onMicInterrupted", () => {
@@ -78,7 +85,10 @@ export function usePrejoinDevices(
     };
   }, [audio, focused]);
 
-  async function run(kind: MediaKind | "output", task: (valid: () => boolean) => Promise<void>) {
+  async function run(
+    kind: MediaKind | "output",
+    task: (valid: () => boolean) => Promise<void>,
+  ) {
     if (locked.current || !active.current) return;
     locked.current = true;
     const id = ++current.current;
@@ -162,7 +172,9 @@ export function usePrejoinDevices(
     showSettings: issue === "micDenied" || issue === "cameraDenied",
     outputLabel: external
       ? output.name || t("prejoin_headset")
-      : speaker ? t("live_speaker") : t("live_earpiece"),
+      : speaker
+        ? t("live_speaker")
+        : t("live_earpiece"),
     external,
     hasAudioPreview: Boolean(previewAudio),
     canSwitch: !external && output?.hasReceiver !== false,
@@ -173,10 +185,11 @@ export function usePrejoinDevices(
       setCameraReady(false);
       setFacing(facingMode === "user" ? "environment" : "user");
     },
-    toggleSpeaker: () => void run("output", async (valid) => {
-      await audio.switchOutput(!speaker);
-      if (valid()) setSpeaker(!speaker);
-    }),
+    toggleSpeaker: () =>
+      void run("output", async (valid) => {
+        await audio.switchOutput(!speaker);
+        if (valid()) setSpeaker(!speaker);
+      }),
     testSound: () => void run("output", () => audio.test(speaker)),
     release,
   };

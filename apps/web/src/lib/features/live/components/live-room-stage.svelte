@@ -321,7 +321,8 @@ async function connectRoom() {
   });
 
   lkRoom.on(RoomEvent.Disconnected, (reason) => {
-    if (reason === DisconnectReason.DUPLICATE_IDENTITY) toast.info(m.live_transferred());
+    if (reason === DisconnectReason.DUPLICATE_IDENTITY)
+      toast.info(m.live_transferred());
     isConnected = false;
     isConnecting = false;
     screenEnabled = false;

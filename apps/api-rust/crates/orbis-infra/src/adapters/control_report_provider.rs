@@ -134,41 +134,14 @@ async fn resolve_session_id(
     org_id: Uuid,
     params: &HashMap<String, ParamValue>,
 ) -> Result<Uuid, DomainError> {
-    if let Some(id) = parse_uuid(params, "exam_session_id")? {
-        return Ok(id);
-    }
-    let backend = db.get_database_backend();
-    if let Some(period_id) = parse_uuid(params, "period_id")? {
-        if let Some(row) = db
-            .query_one(Statement::from_sql_and_values(
-                backend,
-                "SELECT id FROM exam_sessions WHERE org_id = $1 AND period_id = $2 ORDER BY start_date DESC LIMIT 1",
-                vec![org_id.into(), period_id.into()],
-            ))
-            .await
-            .map_err(|e| DomainError::Internal(e.to_string()))?
-        {
-            if let Ok(id) = row.try_get::<Uuid>("", "id") {
-                return Ok(id);
-            }
-        }
-    }
-    if let Some(row) = db
-        .query_one(Statement::from_sql_and_values(
-            backend,
-            "SELECT id FROM exam_sessions WHERE org_id = $1 ORDER BY start_date DESC LIMIT 1",
-            vec![org_id.into()],
-        ))
-        .await
-        .map_err(|e| DomainError::Internal(e.to_string()))?
-    {
-        if let Ok(id) = row.try_get::<Uuid>("", "id") {
-            return Ok(id);
-        }
-    }
-    Err(DomainError::Validation(
-        "No exam session found for the selected period".into(),
-    ))
+    let id = parse_uuid(params, "exam_session_id")?
+        .ok_or_else(|| DomainError::Validation("exam_session_id is required".into()))?;
+    let found = db.query_one(Statement::from_sql_and_values(
+        db.get_database_backend(), "SELECT id FROM exam_sessions WHERE org_id = $1 AND id = $2",
+        vec![org_id.into(), id.into()],
+    )).await.map_err(|e| DomainError::Internal(e.to_string()))?;
+    found.map(|_| id).ok_or_else(|| DomainError::NotFound("Exam session not found".into()))
+
 }
 
 #[async_trait]
@@ -240,7 +213,7 @@ impl ReportDataProvider for ControlReportDataProvider {
                     vals.push(cid.into());
                 }
                 sql.push_str(&format!(
-                    " ORDER BY ec.sort_order, eca.subgroup_label, COALESCE(sn.sort_order, eca.seat_position), {sort_sql} LIMIT 5000"
+                    " ORDER BY ec.sort_order, eca.subgroup_label, COALESCE(sn.sort_order, eca.seat_position), {sort_sql}"
                 ));
 
                 let rows = self
@@ -572,7 +545,7 @@ impl ReportDataProvider for ControlReportDataProvider {
                         LEFT JOIN seating_numbers sn ON sn.exam_session_id = snum.exam_session_id AND sn.student_id = snum.student_id
                         LEFT JOIN sections sec ON sec.id = sn.section_id
                         WHERE snum.org_id = $1 AND snum.exam_session_id = $2 AND snum.exam_schedule_id IS NULL
-                        ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql} LIMIT 5000"#
+                        ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql}"#
                 );
                 let rows = self
                     .db
@@ -675,9 +648,9 @@ impl ReportDataProvider for ControlReportDataProvider {
                     FROM secret_numbers snum
                     JOIN exam_schedules sch ON sch.id = $3 AND sch.exam_session_id = snum.exam_session_id
                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = snum.exam_session_id AND sn.student_id = snum.student_id
-                    LEFT JOIN grades g ON g.secret_number_id = snum.id AND g.section_subject_id = sch.section_subject_id
+                    LEFT JOIN grades g ON g.student_id = snum.student_id AND g.org_id = snum.org_id AND g.exam_schedule_id = sch.id
                     WHERE snum.org_id = $1 AND snum.exam_session_id = $2 AND snum.exam_schedule_id IS NULL
-                    ORDER BY snum.secret_number LIMIT 5000"#
+                    ORDER BY snum.secret_number"#
                         .to_string()
                 } else {
                     r#"SELECT
@@ -688,7 +661,7 @@ impl ReportDataProvider for ControlReportDataProvider {
                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = snum.exam_session_id AND sn.student_id = snum.student_id
                     LEFT JOIN grades g ON g.secret_number_id = snum.id
                     WHERE snum.org_id = $1 AND snum.exam_session_id = $2 AND snum.exam_schedule_id IS NULL
-                    ORDER BY snum.secret_number LIMIT 5000"#
+                    ORDER BY snum.secret_number"#
                         .to_string()
                 };
 
@@ -873,20 +846,20 @@ impl ReportDataProvider for ControlReportDataProvider {
                 JOIN students st ON st.id = sn.student_id
                 LEFT JOIN persons p ON p.id = st.person_id
                 LEFT JOIN sections sec ON sec.id = sn.section_id
-                LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.student_id = sn.student_id
+                LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.student_id = sn.student_id AND eca.exam_schedule_id IS NULL AND eca.org_id = sn.org_id
                 LEFT JOIN exam_committees ec ON ec.id = eca.committee_id
-                LEFT JOIN secret_numbers snum ON snum.exam_session_id = sn.exam_session_id AND snum.student_id = sn.student_id
-                LEFT JOIN grades g ON g.secret_number_id = snum.id
+                LEFT JOIN secret_numbers snum ON snum.exam_session_id = sn.exam_session_id AND snum.student_id = sn.student_id AND snum.exam_schedule_id IS NULL AND snum.org_id = sn.org_id
+                LEFT JOIN grades g ON g.student_id = sn.student_id AND g.org_id = sn.org_id AND g.exam_session_id = sn.exam_session_id
                 WHERE sn.org_id = $1 AND sn.exam_session_id = $2"#.to_string();
                 let mut vals: Vec<sea_orm::Value> = vec![org_id.into(), session_id.into()];
                 if let Some(sid) = schedule_id {
                     sql.push_str(
-                        " AND (snum.exam_schedule_id = $3 OR snum.exam_schedule_id IS NULL)",
+                        " AND (g.exam_schedule_id = $3 OR g.exam_schedule_id IS NULL)",
                     );
                     vals.push(sid.into());
                 }
                 sql.push_str(&format!(
-                    " ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql} LIMIT 5000"
+                    " ORDER BY COALESCE(sn.sort_order, 2147483647), {sort_sql}"
                 ));
 
                 let rows = self
@@ -1006,9 +979,9 @@ impl ReportDataProvider for ControlReportDataProvider {
                         LEFT JOIN section_subjects ss ON ss.id = es.section_subject_id
                         LEFT JOIN subjects sub ON sub.id = COALESCE(es.subject_id, ss.subject_id)
                         LEFT JOIN sections sec ON sec.id = COALESCE(es.section_id, ss.section_id)
-                        WHERE es.exam_session_id = $1
+                        WHERE es.exam_session_id = $1 AND (es.org_id = $2 OR es.org_id IS NULL)
                         ORDER BY es.exam_date, es.start_time"#,
-                        vec![session_id.into()],
+                        vec![session_id.into(), org_id.into()],
                     ))
                     .await
                     .map_err(|e| {
