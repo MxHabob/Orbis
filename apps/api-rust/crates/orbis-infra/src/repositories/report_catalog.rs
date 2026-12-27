@@ -29,7 +29,10 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
         return r#"[{"key":"student_id","label":"Student","labelAr":"الطالب","paramType":"id","required":false,"entityType":"student","sortOrder":0},{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":1},{"key":"year_id","label":"Academic year","labelAr":"العام الدراسي","paramType":"id","required":false,"entityType":"academic_calendar","sortOrder":2},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":3}]"#;
     }
     if provider_key.starts_with("control.") {
-        if matches!(provider_key, "control.secret_grade_sheet" | "control.detailed_grade_sheet") {
+        if matches!(
+            provider_key,
+            "control.secret_grade_sheet" | "control.detailed_grade_sheet"
+        ) {
             return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0},{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"موعد المادة","paramType":"id","required":true,"entityType":"exam_schedule","sortOrder":1}]"#;
         }
         return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0}]"#;
@@ -87,8 +90,12 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
 
 fn default_permissions_json(provider_key: &str) -> &'static str {
     match provider_key {
-        "control.detailed_grade_sheet" => return r#"["exam_session:read","grade:read","secret_number:reveal"]"#,
-        "control.secret_grade_sheet" | "control.reconciliation_audit" => return r#"["exam_session:read","grade:read"]"#,
+        "control.detailed_grade_sheet" => {
+            return r#"["exam_session:read","grade:read","secret_number:reveal"]"#;
+        }
+        "control.secret_grade_sheet" | "control.reconciliation_audit" => {
+            return r#"["exam_session:read","grade:read"]"#;
+        }
         key if key.starts_with("control.") => return r#"["exam_session:read"]"#,
         "exam.secret_mapping" => return r#"["secret_number:reveal"]"#,
         "exam.secret_marking_roster" => return r#"["exam_session:read"]"#,

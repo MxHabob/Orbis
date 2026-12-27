@@ -1493,11 +1493,20 @@ pub(super) async fn check_report_permissions(
                 .await?;
         }
         "rep.exam.control-grade-sheet" => {
-            state.permission_checker.check(ctx, Permission::GradeRead).await?;
-            state.permission_checker.check(ctx, Permission::SecretNumberReveal).await?;
+            state
+                .permission_checker
+                .check(ctx, Permission::GradeRead)
+                .await?;
+            state
+                .permission_checker
+                .check(ctx, Permission::SecretNumberReveal)
+                .await?;
         }
         "rep.exam.secret-grade-sheet" | "rep.exam.reconciliation-audit" => {
-            state.permission_checker.check(ctx, Permission::GradeRead).await?;
+            state
+                .permission_checker
+                .check(ctx, Permission::GradeRead)
+                .await?;
         }
         "rep.exam.secret-mapping" => {
             state
