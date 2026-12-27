@@ -10,7 +10,7 @@ use crate::repositories::template_assets;
 const FONT: &str = "Noto Sans Arabic";
 const MAX_COLUMNS: usize = 9;
 
-pub fn build(
+pub(super) fn build(
     dataset: &ReportDataset,
     locale: &ReportLocale,
 ) -> Result<(TemplateDocument, Value), DomainError> {

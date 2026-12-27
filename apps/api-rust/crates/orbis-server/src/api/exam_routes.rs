@@ -1402,10 +1402,6 @@ pub async fn delete_proctor(
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
-            "/api/v1/exam-sessions/:id/control-package",
-            post(super::control_package::download),
-        )
-        .route(
             "/api/v1/exam-sessions",
             post(create_session).get(list_sessions),
         )

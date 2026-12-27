@@ -3179,7 +3179,7 @@ pub async fn enrich_batch_print_contexts_from_db(
 // SHARED PARAMETER & SQL HELPERS
 // ═══════════════════════════════════════════════════════════════
 
-fn parse_uuid_param(
+pub(super) fn parse_uuid_param(
     parameters: &HashMap<String, ParamValue>,
     key: &str,
 ) -> Result<Option<Uuid>, DomainError> {
