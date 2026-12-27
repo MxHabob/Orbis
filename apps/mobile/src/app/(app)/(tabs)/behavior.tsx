@@ -10,7 +10,8 @@
  */
 
 import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Pressable, View } from "react-native";
+import { ScrollView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenScrollView } from "@/components/layout/screen-scroll-view";
 import { StudentRecordLayout } from "@/components/student-record-layout";
@@ -188,8 +189,10 @@ function StaffIntelligenceView() {
       {teachingClasses.length > 0 ? (
         <ScrollView
           horizontal
+          directionalLockEnabled
+          disallowInterruption
           showsHorizontalScrollIndicator={false}
-          contentContainerClassName="flex-row items-center gap-2"
+          contentContainerStyle={{ alignItems: "center", gap: 8 }}
         >
           <Chip
             label={t("intelligence_all_sections")}

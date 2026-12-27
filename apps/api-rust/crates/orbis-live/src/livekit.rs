@@ -170,6 +170,7 @@ mod tests {
 
         assert_eq!(decoded.claims.iss, "devkey");
         assert_eq!(decoded.claims.sub, "user-123");
+        assert_eq!(decoded.claims.name.as_deref(), Some("Student A"));
         assert_eq!(decoded.claims.video.room, "orbis-room-1");
         assert!(!decoded.claims.video.room_admin);
         assert!(!decoded.claims.video.can_publish);

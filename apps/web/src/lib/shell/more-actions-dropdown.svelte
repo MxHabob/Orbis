@@ -1,6 +1,7 @@
 <script lang="ts">
 import * as m from "#lib/paraglide/messages";
 import { MULVERSE_URLS } from "@orbis/utils";
+import { openExternalUrl } from "#lib/shared/utils/external-url";
 
 import { Button } from "@orbis/ui/button";
 import {
@@ -25,6 +26,7 @@ import {
 } from "../features/system";
 import {
   BookOpen,
+  Calendar,
   ChatBubbles,
   CodeBracket,
   DocumentPage,
@@ -51,21 +53,7 @@ let {
   orgName?: string;
 } = $props();
 
-async function openUrl(url: string) {
-  if (isDesktopApp) {
-    try {
-      const { openUrl: openExternalUrl } = await import(
-        "@tauri-apps/plugin-opener"
-      );
-      await openExternalUrl(url);
-      return;
-    } catch {
-      // Fall back to the browser opener when the Tauri plugin is unavailable.
-    }
-  }
-
-  window.open(url, "_blank", "noopener,noreferrer");
-}
+const openUrl = openExternalUrl;
 
 const menuItemClass =
   "flex items-center gap-2.5 px-2.5 py-2 text-xs cursor-pointer hover:bg-accent";
@@ -98,7 +86,7 @@ const iconClass = "text-muted-foreground shrink-0";
   <DropdownMenuPortal>
     <DropdownMenuContent align="end" side="inline-end" sideOffset={12} class="w-64 p-1 z-50 select-none overflow-visible">
       <!-- Mulverse Store (Prominent Top Entry) -->
-      <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://store.mulverse.com/")}>
+      <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.orbisStore)}>
         <ShoppingBag size={14} class={iconClass} />
         <span class="font-medium">{m.ui_shell_mulverse_store()}</span>
       </DropdownMenuItem>
@@ -114,25 +102,29 @@ const iconClass = "text-muted-foreground shrink-0";
           </div>
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.website)}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.orbisPage)}>
             <GlobeAlt size={13} class={iconClass} />
             <span>{m.ui_copy_welcome_page_e980d673()}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://docs.orbis.edu")}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.orbisDocs)}>
             <DocumentPage size={13} class={iconClass} />
             <span>{m.ui_copy_documentation_9102cd83()}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://docs.orbis.edu/api")}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.orbisApiDocs)}>
             <CodeBracket size={13} class={iconClass} />
             <span>{m.ui_copy_api_docs_d987cdbd()}</span>
           </DropdownMenuItem>
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://help.orbis.edu")}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.orbisHelp)}>
             <QuestionMarkCircle size={13} class={iconClass} />
             <span>{m.ui_copy_help_center_5494ae10()}</span>
           </DropdownMenuItem>
           <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.orbisSupport)}>
             <Headphone size={13} class={iconClass} />
             <span>{m.ui_copy_contact_support_834f3ed7()}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.bookFounder)}>
+            <Calendar size={13} class={iconClass} />
+            <span>{m.ui_shell_book_founder()}</span>
           </DropdownMenuItem>
         </DropdownMenuSubContent>
       </DropdownMenuSub>
@@ -146,7 +138,7 @@ const iconClass = "text-muted-foreground shrink-0";
           </div>
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent align="end" sideOffset={4} class="w-48 text-start">
-          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl("https://discord.gg/e64gRQZhP")}>
+          <DropdownMenuItem class={menuItemClass} onclick={() => openUrl(MULVERSE_URLS.discord)}>
             <ChatBubbles size={13} class={iconClass} />
             <span>Discord</span>
           </DropdownMenuItem>

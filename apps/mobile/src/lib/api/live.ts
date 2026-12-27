@@ -39,6 +39,12 @@ export interface MobileLiveSession {
 
 export interface MobileJoinTokenResponse {
   session_id: string;
+  title?: string | null;
+  title_ar?: string | null;
+  participant_name?: string | null;
+  host_name?: string | null;
+  section_name?: string | null;
+  section_name_ar?: string | null;
   provider: string;
   room_name: string;
   role: string;

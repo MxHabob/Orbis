@@ -174,6 +174,12 @@ pub struct JoinTokenQuery {
 #[derive(Serialize)]
 pub struct JoinTokenResponseDto {
     pub session_id: Uuid,
+    pub title: Option<String>,
+    pub title_ar: Option<String>,
+    pub participant_name: Option<String>,
+    pub host_name: Option<String>,
+    pub section_name: Option<String>,
+    pub section_name_ar: Option<String>,
     pub provider: String,
     pub room_name: String,
     pub role: String,
@@ -941,10 +947,27 @@ pub async fn join_token(
         .db
         .query_one(Statement::from_sql_and_values(
             backend,
-            "SELECT id, section_subject_id, scheduled_lesson_id, host_user_id, provider,
-                    room_name, external_join_url, status, started_at, settings_json
-             FROM live_sessions WHERE org_id = $1 AND id = $2",
-            vec![caller.org_id.into(), session_id.into()],
+            "SELECT ls.id, ls.section_subject_id, ls.scheduled_lesson_id, ls.host_user_id,
+                    ls.provider, ls.room_name, ls.external_join_url, ls.status, ls.started_at,
+                    ls.settings_json, ls.title, ls.title_ar,
+                    sec.name AS section_name, sec.name_ar AS section_name_ar,
+                    COALESCE(NULLIF(TRIM(host.display_name), ''),
+                        NULLIF(CONCAT_WS(' ', NULLIF(TRIM(host.first_name_ar), ''), NULLIF(TRIM(host.last_name_ar), '')), ''),
+                        NULLIF(CONCAT_WS(' ', NULLIF(TRIM(host.first_name), ''), NULLIF(TRIM(host.last_name), '')), '')
+                    ) AS host_name,
+                    (SELECT COALESCE(
+                        NULLIF(TRIM(p.display_name), ''),
+                        NULLIF(CONCAT_WS(' ', NULLIF(TRIM(p.first_name_ar), ''), NULLIF(TRIM(p.middle_name_ar), ''), NULLIF(TRIM(p.last_name_ar), '')), ''),
+                        NULLIF(CONCAT_WS(' ', NULLIF(TRIM(p.first_name), ''), NULLIF(TRIM(p.middle_name), ''), NULLIF(TRIM(p.last_name), '')), '')
+                     ) FROM users u JOIN persons p ON p.id = u.person_id
+                       WHERE u.id = $3) AS participant_name
+             FROM live_sessions ls
+             LEFT JOIN users hu ON hu.id = ls.host_user_id
+             LEFT JOIN persons host ON host.id = hu.person_id
+             LEFT JOIN section_subjects ss ON ss.id = ls.section_subject_id AND ss.org_id = ls.org_id
+             LEFT JOIN sections sec ON sec.id = ss.section_id AND sec.org_id = ls.org_id
+             WHERE ls.org_id = $1 AND ls.id = $2",
+            vec![caller.org_id.into(), session_id.into(), user_id.into()],
         ))
         .await?
         .ok_or_else(|| LiveApiError::not_found("Live session not found"))?;
@@ -1055,6 +1078,7 @@ pub async fn join_token(
         ))
         .await?;
 
+    let participant_name: Option<String> = session_row.try_get("", "participant_name")?;
     if provider == "livekit" {
         let cfg = LiveKitConfig::from_env().ok_or_else(|| {
             LiveApiError::internal(
@@ -1064,7 +1088,7 @@ pub async fn join_token(
         let token = issue_access_token(
             &cfg,
             &user_id.to_string(),
-            None,
+            participant_name.as_deref(),
             VideoGrant {
                 room_join: true,
                 room: room_name.clone(),
@@ -1083,6 +1107,12 @@ pub async fn join_token(
 
         Ok(LiveResponse::ok(JoinTokenResponseDto {
             session_id,
+            title: session_row.try_get("", "title")?,
+            title_ar: session_row.try_get("", "title_ar")?,
+            participant_name,
+            host_name: session_row.try_get("", "host_name")?,
+            section_name: session_row.try_get("", "section_name")?,
+            section_name_ar: session_row.try_get("", "section_name_ar")?,
             provider,
             room_name,
             role: role.to_string(),
@@ -1112,6 +1142,12 @@ pub async fn join_token(
         }
         Ok(LiveResponse::ok(JoinTokenResponseDto {
             session_id,
+            title: session_row.try_get("", "title")?,
+            title_ar: session_row.try_get("", "title_ar")?,
+            participant_name,
+            host_name: session_row.try_get("", "host_name")?,
+            section_name: session_row.try_get("", "section_name")?,
+            section_name_ar: session_row.try_get("", "section_name_ar")?,
             provider,
             room_name,
             role: role.to_string(),
@@ -1188,7 +1224,20 @@ struct LiveKitWebhookRoom {
 #[derive(Deserialize)]
 struct LiveKitWebhookParticipant {
     identity: String,
+    sid: Option<String>,
 }
+
+const PARTICIPANT_JOIN: &str = "UPDATE live_session_participants
+    SET joined_at = CASE WHEN left_at IS NULL THEN COALESCE(joined_at, $4) ELSE $4 END,
+    left_at = NULL, updated_at = $4, connection_sid = $5
+    WHERE org_id = $1 AND session_id = $2 AND user_id = $3
+    AND (connection_sid IS NULL OR connection_sid <> $5)";
+
+const PARTICIPANT_LEAVE: &str = "UPDATE live_session_participants
+    SET left_at = $4, duration_secs = duration_secs + $5, updated_at = $4
+    WHERE org_id = $1 AND session_id = $2 AND user_id = $3
+    AND left_at IS NULL AND joined_at IS NOT NULL
+    AND (connection_sid = $6 OR (connection_sid IS NULL AND $6 IS NULL))";
 
 /// Handle signed LiveKit Server Webhooks (`participant_joined`, `participant_left`).
 pub async fn handle_livekit_webhook(
@@ -1212,10 +1261,11 @@ pub async fn handle_livekit_webhook(
         Some(name) => name,
         None => return Ok(StatusCode::OK),
     };
-    let identity_str = match payload.participant.map(|p| p.identity) {
-        Some(id) => id,
-        None => return Ok(StatusCode::OK),
+    let Some(participant) = payload.participant else {
+        return Ok(StatusCode::OK);
     };
+    let identity_str = participant.identity;
+    let sid = participant.sid.filter(|s| !s.is_empty());
     let Ok(user_id) = Uuid::parse_str(&identity_str) else {
         return Ok(StatusCode::OK);
     };
@@ -1244,16 +1294,25 @@ pub async fn handle_livekit_webhook(
 
     match payload.event.as_str() {
         "participant_joined" => {
-            state
+            // When LiveKit replaces a duplicate identity the old leave may arrive
+            // after the new join. Keep the open interval and transfer ownership.
+            let result = state
                 .db
                 .execute(Statement::from_sql_and_values(
                     backend,
-                    "UPDATE live_session_participants
-                     SET joined_at = COALESCE(joined_at, $4), updated_at = $4
-                     WHERE org_id = $1 AND session_id = $2 AND user_id = $3",
-                    vec![org_id.into(), session_id.into(), user_id.into(), now.into()],
+                    PARTICIPANT_JOIN,
+                    vec![
+                        org_id.into(),
+                        session_id.into(),
+                        user_id.into(),
+                        now.into(),
+                        sid.into(),
+                    ],
                 ))
                 .await?;
+            if result.rows_affected() == 0 {
+                return Ok(StatusCode::OK);
+            }
 
             if let Some(p_row) = state
                 .db
@@ -1284,7 +1343,7 @@ pub async fn handle_livekit_webhook(
                 .db
                 .query_one(Statement::from_sql_and_values(
                     backend,
-                    "SELECT student_id, joined_at FROM live_session_participants
+                    "SELECT student_id, joined_at, duration_secs FROM live_session_participants
                      WHERE org_id = $1 AND session_id = $2 AND user_id = $3 LIMIT 1",
                     vec![org_id.into(), session_id.into(), user_id.into()],
                 ))
@@ -1294,27 +1353,33 @@ pub async fn handle_livekit_webhook(
                 let delta_secs = joined_at
                     .map(|j| (now - j).num_seconds().max(0) as i32)
                     .unwrap_or(0);
-                state
+                let result = state
                     .db
                     .execute(Statement::from_sql_and_values(
                         backend,
-                        "UPDATE live_session_participants
-                         SET left_at = $4, duration_secs = duration_secs + $5, updated_at = $4
-                         WHERE org_id = $1 AND session_id = $2 AND user_id = $3",
+                        PARTICIPANT_LEAVE,
                         vec![
                             org_id.into(),
                             session_id.into(),
                             user_id.into(),
                             now.into(),
                             delta_secs.into(),
+                            sid.into(),
                         ],
                     ))
                     .await?;
 
+                if result.rows_affected() == 0 {
+                    return Ok(StatusCode::OK);
+                }
+                let total_secs = p_row
+                    .try_get::<i32>("", "duration_secs")?
+                    .saturating_add(delta_secs);
+
                 if let (Some(lesson_id), Ok(Some(student_id))) = (
                     lms_lesson_id,
                     p_row.try_get::<Option<Uuid>>("", "student_id"),
-                ) && delta_secs >= 60
+                ) && total_secs >= 60
                 {
                     let _ = record_lms_live_completion(
                         &state.db, org_id, lesson_id, student_id, session_id, now,
@@ -1483,6 +1548,69 @@ async fn record_lms_live_completion(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn device_transfer_keeps_one_attendance_interval_and_ignores_stale_leaves() {
+        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
+        let backend = db.get_database_backend();
+        db.execute_unprepared(
+            "CREATE TABLE live_session_participants (
+             org_id BLOB, session_id BLOB, user_id BLOB, joined_at TEXT, left_at TEXT,
+             updated_at TEXT, duration_secs INTEGER DEFAULT 0, connection_sid TEXT)",
+        )
+        .await
+        .unwrap();
+        let org = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let user = Uuid::new_v4();
+        db.execute(Statement::from_sql_and_values(backend,
+            "INSERT INTO live_session_participants (org_id, session_id, user_id) VALUES ($1, $2, $3)",
+            vec![org.into(), session.into(), user.into()])).await.unwrap();
+        let now = Utc::now();
+        let event = |sid: &str, seconds: Option<i32>| {
+            let mut params = vec![org.into(), session.into(), user.into(), now.into()];
+            if let Some(delta) = seconds {
+                params.push(delta.into());
+            }
+            params.push(sid.to_owned().into());
+            Statement::from_sql_and_values(
+                backend,
+                if seconds.is_some() {
+                    PARTICIPANT_LEAVE
+                } else {
+                    PARTICIPANT_JOIN
+                },
+                params,
+            )
+        };
+        for (sid, seconds, expected) in [
+            ("desktop", None, 1),
+            ("mobile", None, 1),
+            ("desktop", Some(45), 0),
+            ("mobile", Some(90), 1),
+            ("mobile", Some(90), 0),
+            ("mobile", None, 0),
+            ("new", None, 1),
+            ("new", Some(30), 1),
+        ] {
+            assert_eq!(
+                db.execute(event(sid, seconds))
+                    .await
+                    .unwrap()
+                    .rows_affected(),
+                expected
+            );
+        }
+        let row = db
+            .query_one(Statement::from_string(
+                backend,
+                "SELECT duration_secs FROM live_session_participants",
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.try_get::<i32>("", "duration_secs").unwrap(), 120);
+    }
 
     #[test]
     fn student_media_mode_parsing_and_permissions() {

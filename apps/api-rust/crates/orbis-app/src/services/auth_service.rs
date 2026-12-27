@@ -223,6 +223,13 @@ fn compute_idle_expires_at(
     Some(idle_deadline.min(absolute_expires_at))
 }
 
+fn session_is_active(session: &Session, security: &SecuritySettings, now: DateTime<Utc>) -> bool {
+    let policy = security.policy_for(session.platform);
+    let last = session.last_active_at.unwrap_or(session.created_at);
+    compute_idle_expires_at(last, session.absolute_expires_at, policy)
+        .is_none_or(|deadline| deadline > now)
+}
+
 fn build_session_metadata(
     session: &Session,
     policy: &PlatformSessionPolicy,
@@ -546,7 +553,9 @@ impl AuthService {
             return Ok(());
         }
 
-        let active = self.session_repo.find_active_by_user(user_id).await?;
+        let now = Utc::now();
+        let mut active = self.session_repo.find_active_by_user(user_id).await?;
+        active.retain(|session| session_is_active(session, security, now));
         let limit = security.max_concurrent_sessions_per_user as usize;
         if active.len() < limit {
             return Ok(());
@@ -565,10 +574,9 @@ impl AuthService {
             SessionConcurrencyStrategy::EvictOldest => {
                 let to_evict = active.len() - limit + 1;
                 for old_session in active.into_iter().take(to_evict) {
-                    let _ = self
-                        .session_repo
+                    self.session_repo
                         .revoke_by_id(old_session.id, "evicted_by_concurrency_limit")
-                        .await;
+                        .await?;
                 }
                 Ok(())
             }
@@ -650,20 +658,20 @@ impl AuthService {
                 .device_name
                 .clone()
                 .unwrap_or_else(|| format!("Orbis {}", platform));
-            self.register_device_with_meta(
-                user.id,
-                dev_id.clone(),
-                dev_name,
-                dev_type.to_string(),
-                client_meta.device_os.clone(),
-                client_meta.device_browser.clone(),
-                client_meta.user_agent.clone(),
-                client_meta.client_ip.clone(),
-                effective_trusted,
-            )
-            .await
-            .ok()
-            .map(|d| d.id)
+            let device = self
+                .register_device_with_meta(
+                    user.id,
+                    dev_id.clone(),
+                    dev_name,
+                    dev_type.to_string(),
+                    client_meta.device_os.clone(),
+                    client_meta.device_browser.clone(),
+                    client_meta.user_agent.clone(),
+                    client_meta.client_ip.clone(),
+                    effective_trusted,
+                )
+                .await?;
+            Some(device.id)
         } else {
             None
         };
@@ -1528,8 +1536,20 @@ impl AuthService {
         current_session_id: Option<Uuid>,
     ) -> Result<Vec<ActiveSessionInfoDto>, DomainError> {
         let sessions = self.session_repo.find_active_by_user(user_id).await?;
+        if sessions.is_empty() {
+            return Ok(Vec::new());
+        }
+        let user = self
+            .user_repo
+            .find_by_id(user_id)
+            .await?
+            .ok_or_else(|| DomainError::NotFound("User not found".into()))?;
+        let security = self.resolve_security_settings(user.org_id).await;
+        let now = Utc::now();
+
         Ok(sessions
             .into_iter()
+            .filter(|s| session_is_active(s, &security, now))
             .map(|s| ActiveSessionInfoDto {
                 id: s.id,
                 platform: s.platform,
@@ -2535,11 +2555,13 @@ impl AuthService {
         ctx: &RequestContext,
         device_id: Uuid,
     ) -> Result<(), DomainError> {
-        let _user_id = ctx
+        let user_id = ctx
             .actor
             .id()
             .ok_or_else(|| DomainError::Unauthorized("Not authenticated".into()))?;
-        self.user_device_repo.delete(device_id).await
+        self.user_device_repo
+            .revoke_for_user(user_id, device_id)
+            .await
     }
 
     /// Register or update a user device
@@ -2926,7 +2948,11 @@ mod tests {
         async fn save(&self, _device: &UserDevice) -> Result<(), DomainError> {
             Ok(())
         }
-        async fn delete(&self, _id: Uuid) -> Result<(), DomainError> {
+        async fn revoke_for_user(
+            &self,
+            _user_id: Uuid,
+            _device_id: Uuid,
+        ) -> Result<(), DomainError> {
             Ok(())
         }
     }
@@ -3331,6 +3357,84 @@ mod tests {
             .await;
         assert!(matches!(result, Err(DomainError::NotFound(_))));
         assert_eq!(users.0.lock().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn desktop_and_mobile_have_independent_sessions_and_owner_scoped_sign_out() {
+        let (service, _, _, user) = build_harness(OrganizationSettings::default());
+        let ctx = test_ctx(user.org_id);
+        let desktop = service
+            .login_with_meta(
+                &ctx,
+                "teacher@orbis.edu",
+                "secret123",
+                &SessionClientMetadata {
+                    platform: ClientPlatform::Desktop,
+                    device_id: Some("desktop-1".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let mobile = service
+            .login_with_meta(
+                &ctx,
+                "teacher@orbis.edu",
+                "secret123",
+                &SessionClientMetadata {
+                    platform: ClientPlatform::Mobile,
+                    device_id: Some("phone-1".into()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let desktop_id = desktop.session.unwrap().session_id;
+        let mobile_id = mobile.session.unwrap().session_id;
+        assert_ne!(desktop_id, mobile_id);
+        let active = service
+            .list_sessions(user.id, Some(mobile_id))
+            .await
+            .unwrap();
+        assert_eq!(active.len(), 2);
+        assert_eq!(active.iter().filter(|s| s.is_current).count(), 1);
+        assert!(active.iter().any(|s| s.id == mobile_id && s.is_current));
+        assert!(
+            service
+                .revoke_session_by_id(Uuid::new_v4(), desktop_id)
+                .await
+                .is_err()
+        );
+        assert!(
+            service
+                .revoke_session_by_id(user.id, desktop_id)
+                .await
+                .unwrap()
+        );
+        let remaining = service
+            .list_sessions(user.id, Some(mobile_id))
+            .await
+            .unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, mobile_id);
+        assert!(
+            service
+                .refresh_session(
+                    &desktop.refresh_token.unwrap(),
+                    &SessionClientMetadata::default()
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            service
+                .refresh_session(
+                    &mobile.refresh_token.unwrap(),
+                    &SessionClientMetadata::default()
+                )
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

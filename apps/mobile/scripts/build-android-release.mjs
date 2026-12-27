@@ -2,7 +2,11 @@ import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
 const projectRoot = process.cwd();
-const env = { ...process.env, ORBIS_DEV_ALLOW_LOCAL_HTTP: "false" };
+const env = {
+  ...process.env,
+  ORBIS_DIRECT_APK: "1",
+  ORBIS_DEV_ALLOW_LOCAL_HTTP: "false",
+};
 const gradleOffline = env.ORBIS_GRADLE_OFFLINE !== "false";
 const gradleArgs = [
   "assembleRelease",

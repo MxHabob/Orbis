@@ -46,6 +46,7 @@
   "live_room_title": "Live Classroom",
   "live_connecting": "Connecting...",
   "live_connected": "Connected ({count} participants)",
+  "live_transferred": "You joined this class on another device.",
   "live_disconnected": "Disconnected",
   "live_initializing": "Initializing live stream...",
   "live_connect_failed": "Failed to connect to Orbis Live server",

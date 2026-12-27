@@ -3,6 +3,7 @@ import * as m from "#lib/paraglide/messages";
 import { onMount } from "svelte";
 import { Badge } from "@orbis/ui/badge";
 import { MULVERSE_URLS } from "@orbis/utils";
+import { openExternalUrl } from "#lib/shared/utils/external-url";
 import { createChangelogQuery } from "../queries";
 
 const BANNER_TONES = [
@@ -83,7 +84,7 @@ onMount(() => {
 });
 
 function openMulverseWebsite() {
-  window.open(MULVERSE_WEBSITE, "_blank", "noopener,noreferrer");
+  void openExternalUrl(MULVERSE_WEBSITE);
 }
 </script>
 

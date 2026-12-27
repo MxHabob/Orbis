@@ -200,6 +200,20 @@ export async function deleteInstitutionSession(
   );
 }
 
+let deviceIdRequest: Promise<string> | undefined;
+
+async function readOrCreateDeviceId() {
+  const existing = await getSecureItem(STORAGE_KEYS.DEVICE_ID);
+  if (existing) return existing;
+  const randomBytes = await Crypto.getRandomBytesAsync(12);
+  const hexSuffix = Array.from(randomBytes, (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+  const generated = `mob-${hexSuffix}`;
+  await setSecureItem(STORAGE_KEYS.DEVICE_ID, generated);
+  return generated;
+}
+
 export const authStorage = {
   getAccessToken: () => getSecureItem(STORAGE_KEYS.TOKEN),
   setAccessToken: (token: string) => setSecureItem(STORAGE_KEYS.TOKEN, token),
@@ -209,16 +223,12 @@ export const authStorage = {
   getLoginIdentifier: () => getSecureItem(STORAGE_KEYS.LOGIN_IDENTIFIER),
   setLoginIdentifier: (identifier: string) =>
     setSecureItem(STORAGE_KEYS.LOGIN_IDENTIFIER, identifier),
-  getOrCreateDeviceId: async (): Promise<string> => {
-    const existing = await getSecureItem(STORAGE_KEYS.DEVICE_ID);
-    if (existing) return existing;
-    const randomBytes = await Crypto.getRandomBytesAsync(12);
-    const hexSuffix = Array.from(randomBytes, (b) =>
-      b.toString(16).padStart(2, "0"),
-    ).join("");
-    const generated = `mob-${hexSuffix}`;
-    await setSecureItem(STORAGE_KEYS.DEVICE_ID, generated);
-    return generated;
+  getOrCreateDeviceId: () => {
+    // Login and SDK headers can both request an installation ID on first use.
+    deviceIdRequest ??= readOrCreateDeviceId().finally(() => {
+      deviceIdRequest = undefined;
+    });
+    return deviceIdRequest;
   },
   clear: async () => {
     await Promise.all([

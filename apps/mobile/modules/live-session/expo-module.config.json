@@ -1,4 +1,20 @@
 {
-  "platforms": ["android"],
-  "android": { "modules": ["orbis.live.LiveSessionModule"] }
+  "platforms": [
+    "android",
+    "apple"
+  ],
+  "android": {
+    "modules": [
+      "orbis.live.LiveSessionModule",
+      "orbis.live.CallProximityModule",
+      "orbis.live.LivePreviewAudioModule",
+      "orbis.live.AppUpdateModule"
+    ]
+  },
+  "apple": {
+    "modules": [
+      "CallProximityModule",
+      "LivePreviewAudioModule"
+    ]
+  }
 }

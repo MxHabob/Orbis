@@ -1,7 +1,7 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import * as m from "#lib/paraglide/messages";
 import { Dialog, DialogContent } from "@orbis/ui/dialog";
-import { Input } from "@orbis/ui/input";
 
 type SessionState = "locked" | "connecting" | "ready" | "error";
 
@@ -18,6 +18,8 @@ let {
 let password = $state("");
 let sessionState = $state<SessionState>("locked");
 
+const resolvedOrgName = $derived(orgName?.trim() || "Orbis School");
+
 function createInitialOutput() {
   return [
     "   ____  ____  ____  _________   ________    ____",
@@ -31,12 +33,18 @@ function createInitialOutput() {
     `  ${m.shared_ui_status_label()}:      ${m.shared_ui_locked()}`,
     `  ${m.shared_ui_environment_label()}: ${m.shared_ui_desktop()}`,
     "  ========================================",
-    `  Organization: ${orgName}`,
+    `  Organization: ${resolvedOrgName}`,
     "",
   ];
 }
 
-let output = $state<string[]>(createInitialOutput());
+let output = $state<string[]>(untrack(() => createInitialOutput()));
+
+$effect(() => {
+  if (open && sessionState === "locked") {
+    output = createInitialOutput();
+  }
+});
 
 function resetSession() {
   password = "";
@@ -105,7 +113,7 @@ function handleKeydown(event: KeyboardEvent) {
       {#if sessionState === "locked" || sessionState === "error"}
         <form onsubmit={(event) => { event.preventDefault(); unlock(); }} class="mt-4 flex items-center gap-2">
           <span class="shrink-0"><span class="font-semibold text-green-500">super@MxHabob</span><span class="text-white">:~$</span></span>
-          <Input
+          <input
             id="backup-cli-password"
             type="password"
             bind:value={password}
@@ -113,7 +121,7 @@ function handleKeydown(event: KeyboardEvent) {
             autocomplete="current-password"
             aria-label={m.shared_ui_super_admin_password()}
             placeholder={m.shared_ui_password()}
-            class="h-5 min-h-0 flex-1 rounded-none border-0 bg-transparent p-0 font-mono text-xs leading-5 text-green-300 shadow-none outline-none placeholder:text-green-900 focus-visible:ring-0"
+            class="terminal-input h-5 min-h-0 flex-1 appearance-none border-0 bg-transparent p-0 font-mono text-xs leading-5 text-green-300 shadow-none outline-none ring-0 placeholder:text-green-900 focus:border-0 focus:outline-none focus:ring-0"
           />
         </form>
       {:else if sessionState === "connecting"}
@@ -121,14 +129,24 @@ function handleKeydown(event: KeyboardEvent) {
       {:else}
         <div class="mt-4 flex items-center gap-2">
           <span class="shrink-0"><span class="font-semibold text-green-500">super@MxHabob</span><span class="text-white">:~$</span></span>
-          <Input
+          <input
             type="text"
             aria-label={m.shared_ui_cli_command()}
             placeholder="_"
-            class="h-5 min-h-0 flex-1 rounded-none border-0 bg-transparent p-0 font-mono text-xs leading-5 text-green-300 shadow-none outline-none placeholder:text-green-400 focus-visible:ring-0"
+            class="terminal-input h-5 min-h-0 flex-1 appearance-none border-0 bg-transparent p-0 font-mono text-xs leading-5 text-green-300 shadow-none outline-none ring-0 placeholder:text-green-400 focus:border-0 focus:outline-none focus:ring-0"
           />
         </div>
       {/if}
     </div>
   </DialogContent>
 </Dialog>
+
+<style>
+  input.terminal-input,
+  input.terminal-input:focus,
+  input.terminal-input:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+    border: 0 !important;
+  }
+</style>

@@ -104,6 +104,18 @@ function requireCurrent(scope: number) {
   }
 }
 
+function deviceHeaders(installationId: string) {
+  // Keep HTTP header values ASCII, including on localized Android builds.
+  const model = Platform.OS === "android" ? Platform.constants.Model : undefined;
+  const label = model && /^[ -~]{1,80}$/.test(model) ? model : "Orbis Mobile";
+  return {
+    "X-Orbis-Client": "mobile",
+    "X-Orbis-Device-Id": installationId,
+    "X-Orbis-Device-OS": Platform.OS + " " + Platform.Version,
+    "X-Orbis-Device-Name": label + " (" + Platform.OS + ")",
+  };
+}
+
 export async function refreshMobileAccessToken(
   scope = generation,
 ): Promise<string | null> {
@@ -124,10 +136,7 @@ export async function refreshMobileAccessToken(
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
-        "X-Orbis-Client": "mobile",
-        "X-Orbis-Device-Id": deviceId,
-        "X-Orbis-Device-Os": Platform.OS,
-        "X-Orbis-Device-Name": `Orbis Mobile (${Platform.OS})`,
+        ...deviceHeaders(deviceId),
       },
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
@@ -199,10 +208,7 @@ function createInstitutionClient(baseUrl: string, scope: number) {
       ]);
       requireCurrent(scope);
       const headers: Record<string, string> = {
-        "X-Orbis-Client": "mobile",
-        "X-Orbis-Device-Id": deviceId,
-        "X-Orbis-Device-Os": Platform.OS,
-        "X-Orbis-Device-Name": `Orbis Mobile (${Platform.OS})`,
+        ...deviceHeaders(deviceId),
       };
       if (token) headers.Authorization = `Bearer ${token}`;
       return headers;

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   loadMobileLivePreferences,
-  type MobileLivePreferences,
+  type LiveDeviceSettings,
 } from "@/lib/live/preferences";
 import {
   cancelLiveSession,
@@ -56,10 +56,10 @@ export function useLiveSessionsListQuery(enabled: boolean) {
 }
 
 export function useLivePreferencesQuery() {
-  return useQuery<MobileLivePreferences>({
+  return useQuery<LiveDeviceSettings>({
     queryKey: learningDashboardKeys.livePreferences,
     queryFn: loadMobileLivePreferences,
-    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 0,
   });
 }
 

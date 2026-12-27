@@ -1,6 +1,7 @@
 <script lang="ts">
 import * as m from "#lib/paraglide/messages";
 import SmoothImage from "#lib/shared/components/smooth-image.svelte";
+import { openExternalUrl } from "#lib/shared/utils/external-url";
 import { MULVERSE_URLS } from "@orbis/utils";
 import { api } from "#lib/api/client";
 import type { AppInfo } from "#lib/api/types";
@@ -42,7 +43,7 @@ async function openChangelog() {
 }
 
 function openWebsite() {
-  window.open(OFFICIAL_WEBSITE, "_blank", "noopener,noreferrer");
+  void openExternalUrl(OFFICIAL_WEBSITE);
 }
 
 $effect(() => {

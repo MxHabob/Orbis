@@ -53,6 +53,7 @@ export type {
   TemplateDto,
   TimeSlotDto,
   UnreadCountDto,
+  ActiveSessionDto,
   UserDeviceDto,
   UserDto,
 } from "@orbis/sdk";

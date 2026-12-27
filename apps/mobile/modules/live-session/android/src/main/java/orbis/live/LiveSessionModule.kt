@@ -58,7 +58,7 @@ class LiveSessionModule : Module() {
 
   @android.annotation.TargetApi(26)
   private fun pipParams(activity: ComponentActivity): PictureInPictureParams {
-    val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+    val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16))
     if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(allowPip)
     val actions = if (stopLabel.isBlank()) emptyList() else {
       val intent = Intent(stopAction).setPackage(activity.packageName)

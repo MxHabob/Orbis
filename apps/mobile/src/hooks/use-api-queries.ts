@@ -54,7 +54,7 @@ import {
   type SubjectDto,
   type TemplateDto,
   type TimeSlotDto,
-  type UserDeviceDto,
+  type ActiveSessionDto,
   type UserDto,
 } from "@/lib/api/types";
 import { useEffectiveContext } from "@/providers/effective-context";
@@ -96,36 +96,29 @@ export function useCurrentOrgQuery(enabled = true) {
   });
 }
 
-export function useDevicesQuery() {
+export function useActiveSessionsQuery(userId?: string) {
   return useQuery({
-    queryKey: queryKeys.auth.devices(),
-    queryFn: async (): Promise<UserDeviceDto[]> => {
-      const response = await api.listDevices({ throwOnError: true });
-      const devices = extractData<UserDeviceDto[]>(response);
-      if (!Array.isArray(devices)) {
-        throw new Error("The device list response was not a list.");
-      }
-      return devices;
+    queryKey: [...queryKeys.auth.sessions(), userId],
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      const response = await api.listSessions({ throwOnError: true });
+      return extractData<ActiveSessionDto[]>(response);
     },
-    staleTime: STALE_TIME,
-    gcTime: GC_TIME,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 
-export function useRevokeDeviceMutation() {
+export function useRevokeSessionMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (deviceId: string) => {
-      await api.revokeDevice({
-        path: { id: deviceId },
-        throwOnError: true,
-      });
+    mutationFn: async (id: string) => {
+      const result = await api.revokeSession({ path: { id }, throwOnError: true });
+      if (!extractData<boolean>(result)) throw new Error("Session was not revoked");
     },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.auth.devices(),
-      });
-    },
+    onSuccess: () => queryClient.invalidateQueries({
+      queryKey: queryKeys.auth.sessions(),
+    }),
   });
 }
 

@@ -20,7 +20,7 @@ import {
 import Constants from "expo-constants";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
-import { Linking, TouchableOpacity, View } from "react-native";
+import { TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FLOATING_HEADER_OFFSET, Header } from "@/components/header";
 import { LinkedInstitutionsSheet } from "@/components/institutions/linked-institutions-sheet";
@@ -47,10 +47,11 @@ import { useToast } from "@/components/ui/toast";
 import { useCurrentOrgQuery } from "@/hooks/use-api-queries";
 import { useTheme } from "@/hooks/use-theme";
 import { useAuth } from "@/lib/api";
-import { checkForMobileAppUpdate } from "@/lib/app-updates";
+import { useLiveCall } from "@/components/live/live-call-provider";
+import { checkForMobileAppUpdate, installMobileUpdate, type AvailableRelease } from "@/lib/app-updates";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n/types";
-import { getOrganizationWebsite, normalizeWebUrl } from "@/lib/web-urls";
+import { getOrganizationWebsite } from "@/lib/web-urls";
 
 const roleKeys: Record<string, TranslationKey> = {
   teacher: "auth_role_teacher",
@@ -74,10 +75,11 @@ export default function ProfileSettingsScreen() {
   const [activeDialog, setActiveDialog] = useState<"signOut" | "update" | null>(
     null,
   );
-  const [availableRelease, setAvailableRelease] = useState<{
-    version: string;
-    url: string;
-  } | null>(null);
+  const [availableRelease, setAvailableRelease] = useState<AvailableRelease | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [progress, setProgress] = useState<number>();
+  const [needsPermission, setNeedsPermission] = useState(false);
+  const { activeSessionId } = useLiveCall();
   const [isCheckingUpdates, setIsCheckingUpdates] = useState(false);
 
   const organizationWebsite = getOrganizationWebsite(organizationQuery.data);
@@ -106,11 +108,12 @@ export default function ProfileSettingsScreen() {
     try {
       const update = await checkForMobileAppUpdate(appVersion);
       if (update.status === "update_available") {
-        setAvailableRelease({
-          version: update.latestVersion,
-          url: update.releaseUrl,
-        });
+        setAvailableRelease(update);
+        setNeedsPermission(false);
+        setProgress(undefined);
         setActiveDialog("update");
+      } else if (update.status === "no_mobile_release") {
+        toast.info(t("update_unavailable"));
       } else {
         toast.info(`${t("profile_about_version")}: ${appVersion}`);
       }
@@ -118,6 +121,28 @@ export default function ProfileSettingsScreen() {
       toast.error(t("common_error"));
     } finally {
       setIsCheckingUpdates(false);
+    }
+  };
+
+  const handleInstall = async () => {
+    if (!availableRelease || downloading) return;
+    if (activeSessionId) {
+      toast.info(t("update_in_call"));
+      return;
+    }
+    setDownloading(true);
+    setProgress(undefined);
+    try {
+      const status = await installMobileUpdate(availableRelease, setProgress);
+      if (status === "permission") {
+        setNeedsPermission(true);
+      } else {
+        setActiveDialog(null);
+      }
+    } catch {
+      toast.error(t("update_failed"));
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -257,7 +282,7 @@ export default function ProfileSettingsScreen() {
             />
             <SettingsRow
               icon={<ArrowUpCircle size={20} color={theme.mutedForeground} />}
-              title={t("profile_about_title")}
+              title={t("update_check")}
               onPress={() => void handleCheckUpdates()}
               isLoading={isCheckingUpdates}
               isLast
@@ -329,30 +354,28 @@ export default function ProfileSettingsScreen() {
 
       <Dialog
         visible={activeDialog === "update" && Boolean(availableRelease)}
-        onClose={() => setActiveDialog(null)}
+        onClose={() => { if (!downloading) setActiveDialog(null); }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("profile_about_title")}</DialogTitle>
+            <DialogTitle>{t("update_new")}</DialogTitle>
             <DialogDescription>
-              {availableRelease?.version ?? ""}
+              {downloading
+                ? [t("update_downloading"), progress === undefined ? "" : progress + "%"].join(" ").trim()
+                : needsPermission ? t("update_permission") : availableRelease?.latestVersion}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
               title={t("common_cancel")}
               variant="outline"
+              disabled={downloading}
               onPress={() => setActiveDialog(null)}
             />
             <Button
-              title={t("profile_about_version")}
-              onPress={() => {
-                const safeUrl = normalizeWebUrl(availableRelease?.url, {
-                  allowHttp: __DEV__,
-                });
-                setActiveDialog(null);
-                if (safeUrl) void Linking.openURL(safeUrl);
-              }}
+              title={t("update_install")}
+              loading={downloading}
+              onPress={() => void handleInstall()}
             />
           </DialogFooter>
         </DialogContent>
