@@ -1,8 +1,8 @@
 /**
  * @module @orbis/mobile/components/ui/badge
  *
- * S.C.R.A.P.S. Badge Pill component for Orbis Mobile.
- * Synchronized with @orbis/ui badge variants (default, secondary, outline, destructive, lime, pink, purple).
+ * S.C.R.A.P.S. Badge component for Orbis Mobile.
+ * Synchronized with @orbis/ui badge variants, rounded-md shape, and design tokens.
  */
 
 import React from "react";
@@ -14,12 +14,15 @@ export type BadgeVariant =
   | "primary"
   | "secondary"
   | "outline"
+  | "ghost"
   | "destructive"
   | "error"
+  | "failure"
   | "warning"
   | "success"
   | "info"
   | "lime"
+  | "brand"
   | "pink"
   | "purple"
   | "neutral";
@@ -48,18 +51,26 @@ const badgeVariantClasses: Record<
     text: "text-primary",
   },
   secondary: {
-    container: "border-border bg-secondary",
+    container: "border-border/60 bg-secondary",
     text: "text-secondary-foreground",
   },
   outline: {
-    container: "border-border bg-transparent",
+    container: "border-border bg-background",
     text: "text-foreground",
+  },
+  ghost: {
+    container: "border-transparent bg-transparent",
+    text: "text-muted-foreground",
   },
   destructive: {
     container: "border-destructive/20 bg-destructive/10",
     text: "text-destructive",
   },
   error: {
+    container: "border-destructive/20 bg-destructive/10",
+    text: "text-destructive",
+  },
+  failure: {
     container: "border-destructive/20 bg-destructive/10",
     text: "text-destructive",
   },
@@ -71,10 +82,17 @@ const badgeVariantClasses: Record<
     container: "border-success/30 bg-success-light",
     text: "text-success",
   },
-  info: { container: "border-info/30 bg-info-light", text: "text-info" },
+  info: {
+    container: "border-info/25 bg-info-light",
+    text: "text-info",
+  },
   lime: {
-    container: "border-brand-lime/30 bg-brand-lime/15",
-    text: "text-brand-lime-dark",
+    container: "border-brand-lime/25 bg-brand-lime/15",
+    text: "text-brand-lime-dark dark:text-brand-lime",
+  },
+  brand: {
+    container: "border-primary/20 bg-primary/10",
+    text: "text-primary",
   },
   pink: {
     container: "border-brand-pink/20 bg-brand-pink/10",
@@ -85,7 +103,7 @@ const badgeVariantClasses: Record<
     text: "text-primary",
   },
   neutral: {
-    container: "border-border bg-secondary",
+    container: "border-border/60 bg-secondary",
     text: "text-secondary-foreground",
   },
 };
@@ -106,14 +124,14 @@ export const Badge = React.memo<BadgeProps>(
 
     return (
       <View
-        className={`flex-row items-center self-start gap-1 rounded-full border ${isSm ? "px-two py-half" : "px-[10px] py-one"} ${variantClasses.container} ${className ?? ""}`}
+        className={`flex-row items-center self-start gap-1 rounded-md border ${isSm ? "px-two py-half" : "px-2.5 py-one"} ${variantClasses.container} ${className ?? ""}`}
         style={style}
       >
         {icon && <View className="mr-0.5">{icon}</View>}
         {children !== undefined ? (
           typeof children === "string" || typeof children === "number" ? (
             <Text
-              className={`text-center ${isSm ? "text-xs leading-4 font-medium" : "text-xs leading-4 font-semibold"} ${variantClasses.text}`}
+              className={`text-center text-xs leading-4 font-semibold ${variantClasses.text}`}
               style={textStyle}
             >
               {children}

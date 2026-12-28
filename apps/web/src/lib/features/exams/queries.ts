@@ -303,6 +303,20 @@ export function createDeleteSeatingMutation() {
   }));
 }
 
+/** Bulk delete seating mutation. */
+export function createBulkDeleteSeatingMutation() {
+  const queryClient = useQueryClient();
+  return createMutation(() => ({
+    mutationFn: (variables: { ids: string[]; sessionId: string }) =>
+      api.bulkDeleteSeating(variables.ids),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.exam.seating(variables.sessionId),
+      });
+    },
+  }));
+}
+
 /** Preview secrets mutation. */
 export function createPreviewSecretsMutation() {
   return createMutation(() => ({

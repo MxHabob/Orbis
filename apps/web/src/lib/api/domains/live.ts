@@ -168,5 +168,43 @@ export function createLiveApi(transport: ApiTransport) {
         { method: "POST" },
       );
     },
+
+    async moderateLiveParticipant(
+      sessionId: string,
+      body: {
+        identity: string;
+        remove?: boolean;
+        can_publish_audio?: boolean;
+        can_publish_video?: boolean;
+        can_publish_data?: boolean;
+      },
+    ): Promise<void> {
+      await transport.fetchApi<void>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/moderation/participant`,
+        { method: "POST", body: JSON.stringify(body) },
+      );
+    },
+
+    async muteAllLiveParticipants(
+      sessionId: string,
+    ): Promise<{ muted_count: number }> {
+      return transport.fetchApi<{ muted_count: number }>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/moderation/mute-all`,
+        { method: "POST" },
+      );
+    },
+
+    async updateLiveRoomModeration(
+      sessionId: string,
+      body: { chat_locked: boolean; slow_mode_seconds?: number },
+    ): Promise<{ chat_locked: boolean; slow_mode_seconds: number }> {
+      return transport.fetchApi<{
+        chat_locked: boolean;
+        slow_mode_seconds: number;
+      }>(
+        `/api/v1/live/sessions/${encodeURIComponent(sessionId)}/moderation/room`,
+        { method: "POST", body: JSON.stringify(body) },
+      );
+    },
   };
 }

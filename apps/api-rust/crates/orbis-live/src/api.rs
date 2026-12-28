@@ -1036,14 +1036,18 @@ pub async fn join_token(
     let external_join_url: Option<String> = session_row.try_get("", "external_join_url")?;
     let settings_json: Option<String> = session_row.try_get("", "settings_json")?;
     let student_media_mode = parse_student_media_mode(settings_json.as_deref());
+    let chat_locked = parse_chat_locked(settings_json.as_deref());
     let (
         can_publish,
         can_publish_sources,
         can_publish_audio,
         can_publish_video,
         can_publish_screen,
-        can_publish_data,
+        mut can_publish_data,
     ) = resolve_media_permissions(role, &student_media_mode, is_hidden);
+    if chat_locked && role != "host" {
+        can_publish_data = false;
+    }
 
     // Upsert participant record
     let participant_id = Uuid::new_v4();
@@ -1543,6 +1547,183 @@ async fn record_lms_live_completion(
     }
 
     Ok(())
+}
+
+fn parse_chat_locked(settings_json: Option<&str>) -> bool {
+    settings_json
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.get("chat_locked").and_then(|b| b.as_bool()))
+        .unwrap_or(false)
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ModerateParticipantRequest {
+    pub identity: String,
+    #[serde(default)]
+    pub remove: bool,
+    pub can_publish_audio: Option<bool>,
+    pub can_publish_video: Option<bool>,
+    pub can_publish_data: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RoomModerationRequest {
+    pub chat_locked: bool,
+    #[serde(default)]
+    pub slow_mode_seconds: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MuteAllResponseDto {
+    pub muted_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RoomModerationResponseDto {
+    pub chat_locked: bool,
+    pub slow_mode_seconds: u32,
+}
+
+async fn load_livekit_room_for_moderation(
+    db: &DatabaseConnection,
+    caller: &LiveCaller,
+    session_id: Uuid,
+) -> Result<(String, Option<String>, LiveKitConfig), LiveApiError> {
+    ensure_manage_session_ownership(db, caller, session_id).await?;
+    let backend = db.get_database_backend();
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            backend,
+            "SELECT provider, room_name, settings_json FROM live_sessions WHERE org_id = $1 AND id = $2",
+            vec![caller.org_id.into(), session_id.into()],
+        ))
+        .await?
+        .ok_or_else(|| LiveApiError::not_found("Live session not found"))?;
+    let provider: String = row.try_get("", "provider")?;
+    if provider != "livekit" {
+        return Err(LiveApiError::bad_request(
+            "In-room moderation is only supported for Orbis Live sessions",
+        ));
+    }
+    let room_name: String = row.try_get("", "room_name")?;
+    let settings_json: Option<String> = row.try_get("", "settings_json")?;
+    let cfg = LiveKitConfig::from_env().ok_or_else(|| {
+        LiveApiError::internal(
+            "LiveKit is not configured (LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET)",
+        )
+    })?;
+    Ok((room_name, settings_json, cfg))
+}
+
+/// Host moderation for an individual participant (grant/revoke speak, mute, or remove).
+pub async fn moderate_participant(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+    Json(req): Json<ModerateParticipantRequest>,
+) -> Result<Json<LiveResponse<()>>, LiveApiError> {
+    let identity = req.identity.trim();
+    if identity.is_empty() {
+        return Err(LiveApiError::bad_request(
+            "Participant identity is required",
+        ));
+    }
+    if caller.user_id.map(|u| u.to_string()).as_deref() == Some(identity) && req.remove {
+        return Err(LiveApiError::bad_request(
+            "Cannot remove yourself from the session",
+        ));
+    }
+    let (room_name, settings_json, cfg) =
+        load_livekit_room_for_moderation(&state.db, &caller, session_id).await?;
+    let client = reqwest::Client::new();
+    if req.remove {
+        crate::livekit::remove_participant(&client, &cfg, &room_name, identity)
+            .await
+            .map_err(LiveApiError::internal)?;
+    } else {
+        let chat_locked = parse_chat_locked(settings_json.as_deref());
+        let audio = req.can_publish_audio.unwrap_or(false);
+        let video = req.can_publish_video.unwrap_or(false);
+        let data = req.can_publish_data.unwrap_or(!chat_locked);
+        crate::livekit::update_participant_permission(
+            &client, &cfg, &room_name, identity, audio, video, false, data,
+        )
+        .await
+        .map_err(LiveApiError::internal)?;
+    }
+    Ok(LiveResponse::ok(()))
+}
+
+/// Mute all non-host participants' published audio tracks in the room.
+pub async fn mute_all(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+) -> Result<Json<LiveResponse<MuteAllResponseDto>>, LiveApiError> {
+    let (room_name, _, cfg) =
+        load_livekit_room_for_moderation(&state.db, &caller, session_id).await?;
+    let except = caller.user_id.map(|u| u.to_string());
+    let client = reqwest::Client::new();
+    let muted_count =
+        crate::livekit::mute_all_participants(&client, &cfg, &room_name, except.as_deref())
+            .await
+            .map_err(LiveApiError::internal)?;
+    Ok(LiveResponse::ok(MuteAllResponseDto { muted_count }))
+}
+
+/// Update room-wide moderation settings (chat lock & slow mode) in DB and LiveKit metadata.
+pub async fn update_room_moderation(
+    Extension(caller): Extension<LiveCaller>,
+    Path(session_id): Path<Uuid>,
+    State(state): State<LiveState>,
+    Json(req): Json<RoomModerationRequest>,
+) -> Result<Json<LiveResponse<RoomModerationResponseDto>>, LiveApiError> {
+    let (room_name, settings_json, cfg) =
+        load_livekit_room_for_moderation(&state.db, &caller, session_id).await?;
+    let slow_mode_seconds = req.slow_mode_seconds.min(120);
+    let mut settings_map = settings_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(s).ok())
+        .unwrap_or_default();
+    settings_map.insert(
+        "chat_locked".to_string(),
+        serde_json::Value::Bool(req.chat_locked),
+    );
+    settings_map.insert(
+        "slow_mode_seconds".to_string(),
+        serde_json::Value::Number(serde_json::Number::from(slow_mode_seconds)),
+    );
+    let next_settings = serde_json::Value::Object(settings_map).to_string();
+
+    let backend = state.db.get_database_backend();
+    state
+        .db
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE live_sessions SET settings_json = $3, updated_at = $4 WHERE org_id = $1 AND id = $2",
+            vec![
+                caller.org_id.into(),
+                session_id.into(),
+                next_settings.into(),
+                Utc::now().into(),
+            ],
+        ))
+        .await?;
+
+    let metadata = serde_json::json!({
+        "chatLocked": req.chat_locked,
+        "slowModeSeconds": slow_mode_seconds,
+    })
+    .to_string();
+    let client = reqwest::Client::new();
+    crate::livekit::update_room_metadata(&client, &cfg, &room_name, &metadata)
+        .await
+        .map_err(LiveApiError::internal)?;
+
+    Ok(LiveResponse::ok(RoomModerationResponseDto {
+        chat_locked: req.chat_locked,
+        slow_mode_seconds,
+    }))
 }
 
 #[cfg(test)]

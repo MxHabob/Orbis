@@ -2,10 +2,48 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.56",
+      "releaseDate": "2026-12-28",
+      "title": "Orbis v1.2.56",
+      "subtitle": "Improved examination operations, report templates, committee distribution, secret numbering, and exam solver scoping across backend and web.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Allow report-compatible template document types (`EXAM_CARD`, `EXAM_CONTROL`, `GRADE_SHEET`, etc.) in report execution and binding."
+            },
+            {
+              "title": "Added",
+              "description": "Redesign the student exam admission card (`examinations.student-exam-card`) using country profile headers and emblems without student photos."
+            },
+            {
+              "title": "Added",
+              "description": "Split committee exam rosters onto separate pages per committee with committee names in headers and dynamic page row capacity via `docforge-engine`."
+            },
+            {
+              "title": "Added",
+              "description": "Balance mixed-group committee distribution proportionally across existing halls with round-robin seating."
+            },
+            {
+              "title": "Added",
+              "description": "Restore full secret-number generation options with sequential defaults, fix secret-grading initial schedule loading, and add bulk seating deletion with SQLite WAL/busy-timeout."
+            },
+            {
+              "title": "Added",
+              "description": "Scope the automated exam solver to the active session's schedules/sections and deduplicate obsolete system templates and reports on sync."
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.55",
       "releaseDate": "2026-12-27",
       "title": "Orbis v1.2.55",
-      "subtitle": "Discover what's new in this release.",
+      "subtitle": "Added persistent Live call state & mini-call UI, Android/iOS native proximity & preview audio modules, direct APK update support, centralized Mulverse/Orbis URLs with founder booking link, Desktop external URL opener fixes, and Backup CLI & Mobile sidebar UI polish.",
       "sections": [
         {
           "type": "feature",

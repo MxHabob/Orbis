@@ -19,6 +19,9 @@ pub struct ReportDefEntry {
 }
 
 fn default_parameters_json(provider_key: &str) -> &'static str {
+    if provider_key == "academic.teacher_manual_grade_sheet" {
+        return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":true,"entityType":"academic_period","sortOrder":0},{"key":"section_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":1},{"key":"subject_id","label":"Subject","labelAr":"المادة","paramType":"id","required":false,"entityType":"subject","sortOrder":2},{"key":"teacher_id","label":"Teacher","labelAr":"المعلم","paramType":"id","required":false,"entityType":"teacher","sortOrder":3}]"#;
+    }
     if provider_key == "academic.term_result" {
         return r#"[{"key":"student_id","label":"Student","labelAr":"الطالب","paramType":"id","required":false,"entityType":"student","sortOrder":0},{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":1},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":2}]"#;
     }
@@ -28,26 +31,43 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
     ) {
         return r#"[{"key":"student_id","label":"Student","labelAr":"الطالب","paramType":"id","required":false,"entityType":"student","sortOrder":0},{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":1},{"key":"year_id","label":"Academic year","labelAr":"العام الدراسي","paramType":"id","required":false,"entityType":"academic_calendar","sortOrder":2},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":3}]"#;
     }
-    if provider_key.starts_with("control.") {
-        if matches!(
-            provider_key,
-            "control.secret_grade_sheet" | "control.detailed_grade_sheet"
-        ) {
-            return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0},{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"موعد المادة","paramType":"id","required":true,"entityType":"exam_schedule","sortOrder":1}]"#;
-        }
-        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0}]"#;
-    }
-    if matches!(provider_key, "exam.proctor_roster" | "exam.unattended_log") {
-        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0}]"#;
-    }
-    if matches!(provider_key, "exam.seating_plan" | "exam.attendance_sheet") {
-        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"entityType":"exam_session","sortOrder":0}]"#;
+    if matches!(provider_key, "control.exam_schedule") {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"},{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"موعد المادة","paramType":"id","required":false,"sortOrder":1,"entityType":"exam_schedule"},{"key":"section_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"sortOrder":2,"entityType":"section"},{"key":"subject_id","label":"Subject","labelAr":"المادة","paramType":"id","required":false,"sortOrder":3,"entityType":"subject"},{"key":"teacher_id","label":"Teacher","labelAr":"المعلم","paramType":"id","required":false,"sortOrder":4,"entityType":"teacher"},{"key":"date","label":"Exam date","labelAr":"تاريخ الاختبار","paramType":"date","required":false,"sortOrder":5},{"key":"schedule_view","label":"Schedule view","labelAr":"طريقة عرض الجدول","paramType":"text","required":false,"sortOrder":6,"defaultValue":"shared"}]"#;
     }
     if matches!(
         provider_key,
-        "exam.envelope_opening_form" | "exam.envelope_closing_form"
+        "control.committee_distribution"
+            | "control.committee_door_roster"
+            | "control.committee_door_sign"
     ) {
-        return r#"[{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"جدول الاختبار","paramType":"id","required":true,"entityType":"exam_schedule","sortOrder":0}]"#;
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"},{"key":"committee_id","label":"Committee","labelAr":"اللجنة","paramType":"id","required":false,"sortOrder":1,"entityType":"committee"}]"#;
+    }
+    if matches!(provider_key, "exam.proctor_roster") {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"},{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"موعد المادة","paramType":"id","required":false,"sortOrder":1,"entityType":"exam_schedule"},{"key":"teacher_id","label":"Teacher","labelAr":"المعلم","paramType":"id","required":false,"sortOrder":2,"entityType":"teacher"},{"key":"room_id","label":"Room","labelAr":"القاعة","paramType":"id","required":false,"sortOrder":3,"entityType":"room"},{"key":"section_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"sortOrder":4,"entityType":"section"},{"key":"subject_id","label":"Subject","labelAr":"المادة","paramType":"id","required":false,"sortOrder":5,"entityType":"subject"},{"key":"committee_id","label":"Committee","labelAr":"اللجنة","paramType":"id","required":false,"sortOrder":6,"entityType":"committee"},{"key":"date","label":"Exam date","labelAr":"تاريخ الاختبار","paramType":"date","required":false,"sortOrder":7}]"#;
+    }
+    if matches!(provider_key, "exam.unattended_log") {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"},{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"موعد المادة","paramType":"id","required":false,"sortOrder":1,"entityType":"exam_schedule"},{"key":"section_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"sortOrder":2,"entityType":"section"},{"key":"subject_id","label":"Subject","labelAr":"المادة","paramType":"id","required":false,"sortOrder":3,"entityType":"subject"}]"#;
+    }
+    if matches!(
+        provider_key,
+        "control.secret_grade_sheet" | "control.detailed_grade_sheet"
+    ) {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"},{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"موعد المادة","paramType":"id","required":true,"sortOrder":1,"entityType":"exam_schedule"}]"#;
+    }
+    if provider_key.starts_with("control.") {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"}]"#;
+    }
+    if matches!(provider_key, "exam.seating_plan" | "exam.attendance_sheet") {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"},{"key":"committee_id","label":"Committee","labelAr":"اللجنة","paramType":"id","required":false,"sortOrder":1,"entityType":"committee"}]"#;
+    }
+    if matches!(
+        provider_key,
+        "exam.envelope_opening_form"
+            | "exam.envelope_closing_form"
+            | "exam.secret_marking_roster"
+            | "exam.secret_mapping"
+    ) {
+        return r#"[{"key":"exam_session_id","label":"Exam session","labelAr":"جلسة الاختبارات","paramType":"id","required":true,"sortOrder":0,"entityType":"exam_session"},{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"موعد المادة","paramType":"id","required":true,"sortOrder":1,"entityType":"exam_schedule"}]"#;
     }
     if provider_key == "documents.archive" {
         return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":0}]"#;
@@ -60,12 +80,6 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
         "students.transfer_log" | "students.withdrawal_log" | "students.admission_pipeline"
     ) {
         return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":0},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":1}]"#;
-    }
-    if matches!(
-        provider_key,
-        "exam.secret_marking_roster" | "exam.secret_mapping"
-    ) {
-        return r#"[{"key":"exam_schedule_id","label":"Exam schedule","labelAr":"جدول الاختبار","paramType":"id","required":true,"entityType":"exam_schedule","sortOrder":0}]"#;
     }
     if matches!(
         provider_key,
@@ -90,6 +104,7 @@ fn default_parameters_json(provider_key: &str) -> &'static str {
 
 fn default_permissions_json(provider_key: &str) -> &'static str {
     match provider_key {
+        "academic.teacher_manual_grade_sheet" => return r#"["grade:read"]"#,
         "control.detailed_grade_sheet" => {
             return r#"["exam_session:read","grade:read","secret_number:reveal"]"#;
         }
@@ -98,7 +113,8 @@ fn default_permissions_json(provider_key: &str) -> &'static str {
         }
         key if key.starts_with("control.") => return r#"["exam_session:read"]"#,
         "exam.secret_mapping" => return r#"["secret_number:reveal"]"#,
-        "exam.secret_marking_roster" => return r#"["exam_session:read"]"#,
+        "exam.secret_marking_roster" => return r#"["exam_session:read","grade:write"]"#,
+        "exam.unattended_log" => return r#"["exam_session:read","grade:read"]"#,
         _ => {}
     }
     if provider_key.starts_with("finance.") {
@@ -712,27 +728,55 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
     let backend = db.get_database_backend();
     let expected_formats = "[\"pdf\",\"csv\",\"xlsx\",\"html\"]";
 
-    if target_code.is_none() {
-        let active_codes: std::collections::HashSet<&'static str> =
-            catalog.iter().map(|e| e.code).collect();
-        let existing_system = db
-            .query_all(Statement::from_sql_and_values(
-                backend,
-                "SELECT id, code FROM report_definitions WHERE org_id = $1 AND is_system = TRUE",
-                vec![org_id.into()],
-            ))
-            .await
-            .map_err(|error| {
-                DomainError::Internal(format!(
-                    "Failed to list system reports for cleanup: {error}"
+    // Fetch all report definitions for this org in 1 query, deduplicate any duplicate codes, and clean up obsolete system reports.
+    let all_defs = db
+        .query_all(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, code, is_active, is_system, data_provider_key, parameters_json, required_permissions, supported_formats \
+             FROM report_definitions WHERE org_id = $1 \
+             ORDER BY is_system DESC, is_active DESC, created_at ASC",
+            vec![org_id.into()],
+        ))
+        .await
+        .map_err(|error| {
+            DomainError::Internal(format!("Failed to list report definitions: {error}"))
+        })?;
+
+    let active_codes: std::collections::HashSet<&'static str> =
+        catalog.iter().map(|e| e.code).collect();
+    let mut existing_by_code: std::collections::HashMap<String, sea_orm::QueryResult> =
+        std::collections::HashMap::with_capacity(all_defs.len());
+
+    for row in all_defs {
+        let id: Uuid = row
+            .try_get("", "id")
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let code: String = row.try_get("", "code").unwrap_or_default();
+        let is_system: bool = row
+            .try_get::<bool>("", "is_system")
+            .or_else(|_| row.try_get::<i32>("", "is_system").map(|v| v != 0))
+            .unwrap_or(true);
+
+        if target_code.is_none() && is_system && !active_codes.contains(code.as_str()) {
+            let _ = db
+                .execute(Statement::from_sql_and_values(
+                    backend,
+                    "DELETE FROM report_definitions WHERE id = $1 AND org_id = $2",
+                    vec![id.into(), org_id.into()],
                 ))
-            })?;
-        for row in existing_system {
-            let id: Uuid = row
-                .try_get("", "id")
-                .map_err(|e| DomainError::Internal(e.to_string()))?;
-            let code: String = row.try_get("", "code").unwrap_or_default();
-            if !active_codes.contains(code.as_str()) {
+                .await;
+            continue;
+        }
+
+        if let Some(canonical) = existing_by_code.get(&code) {
+            if let Ok(canonical_id) = canonical.try_get::<Uuid>("", "id") {
+                let _ = db
+                    .execute(Statement::from_sql_and_values(
+                        backend,
+                        "UPDATE report_template_bindings SET report_definition_id = $1 WHERE report_definition_id = $2",
+                        vec![canonical_id.into(), id.into()],
+                    ))
+                    .await;
                 let _ = db
                     .execute(Statement::from_sql_and_values(
                         backend,
@@ -741,21 +785,13 @@ pub async fn repair_master_report_definitions<C: ConnectionTrait>(
                     ))
                     .await;
             }
+        } else {
+            existing_by_code.insert(code, row);
         }
     }
 
     for (idx, entry) in catalog.into_iter().enumerate() {
-        let existing = db
-            .query_one(Statement::from_sql_and_values(
-                backend,
-                "SELECT id, is_active, is_system, data_provider_key, parameters_json, required_permissions, supported_formats \
-                 FROM report_definitions WHERE org_id = $1 AND code = $2",
-                vec![org_id.into(), entry.code.into()],
-            ))
-            .await
-            .map_err(|error| {
-                DomainError::Internal(format!("Failed to inspect report {}: {error}", entry.code))
-            })?;
+        let existing = existing_by_code.get(entry.code);
 
         let expected_params = default_parameters_json(entry.provider_key);
         let expected_perms = default_permissions_json(entry.provider_key);
@@ -870,20 +906,9 @@ pub fn default_template_code_for_report(code: &str) -> Option<&'static str> {
         "rep.academic.master-timetable" | "rep.academic.teacher-weekly-schedule" => {
             Some("academic.class-schedule")
         }
-        "rep.exam.hall-attendance" => Some("examinations.hall-register"),
-        "rep.exam.committee-distribution" | "rep.exam.committee-door-roster" => {
-            Some("examinations.committee-door-roster")
+        exam if exam.starts_with("rep.exam.") => {
+            orbis_domain::entities::report::exam_template_code(exam)
         }
-        "rep.exam.committee-door-sign" => Some("examinations.committee-door-sign"),
-        "rep.exam.secret-handover" => Some("examinations.secret-handover"),
-        "rep.exam.secret-grade-sheet" => Some("examinations.secret-grade-sheet"),
-        "rep.exam.control-grade-sheet" => Some("examinations.control-grade-sheet"),
-        "rep.exam.schedule-sheet" => Some("examinations.exam-schedule"),
-        "rep.exam.reconciliation-audit" => Some("examinations.control-reconciliation-audit"),
-        "rep.exam.seating-numbers" => Some("examinations.hall-register"),
-        "rep.exam.student-exam-card" => Some("examinations.student-exam-card"),
-        "rep.exam.envelope-opening-form" => Some("exam.envelope-opening-form"),
-        "rep.exam.envelope-closing-form" => Some("exam.envelope-closing-form"),
         "rep.finance.student-statement" => Some("finance.account-statement"),
         "rep.finance.trial-balance"
         | "rep.finance.income-statement"
@@ -963,6 +988,25 @@ mod tests {
                 "Report {} must declare supported scopes",
                 entry.code
             );
+            if entry.code.starts_with("rep.exam.") {
+                let design =
+                    default_template_code_for_report(entry.code).expect("missing exam design");
+                assert!(
+                    template_codes.contains(design),
+                    "{} -> {}",
+                    entry.code,
+                    design
+                );
+                let params: Vec<orbis_domain::entities::report::ParameterDef> =
+                    serde_json::from_str(default_parameters_json(entry.provider_key)).unwrap();
+                assert!(params.iter().any(|p| p.required
+                    && matches!(p.key.as_str(), "exam_session_id" | "exam_schedule_id")));
+                assert!(
+                    !missing.contains(&entry.code),
+                    "Missing provider for {}",
+                    entry.code
+                );
+            }
             if let Some(tpl_code) = default_template_code_for_report(entry.code) {
                 assert!(
                     template_codes.contains(tpl_code),

@@ -2482,7 +2482,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-app"
-version = "1.2.55"
+version = "1.2.56"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -2502,7 +2502,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-cli"
-version = "1.2.55"
+version = "1.2.56"
 dependencies = [
  "anyhow",
  "bcrypt",
@@ -2623,6 +2623,7 @@ dependencies = [
  "chrono",
  "jsonwebtoken",
  "orbis-entitlements",
+ "reqwest",
  "sea-orm",
  "serde",
  "serde_json",
@@ -2634,7 +2635,7 @@ dependencies = [
 
 [[package]]
 name = "orbis-server"
-version = "1.2.55"
+version = "1.2.56"
 dependencies = [
  "aes-gcm",
  "axum",

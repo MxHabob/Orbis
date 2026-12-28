@@ -813,27 +813,7 @@ impl ReportService {
             select_report_columns(&mut dataset, columns)?;
         }
 
-        // 8. Resolve the explicitly selected or report-bound published template.
-        let mut template = self
-            .resolve_report_template(ctx, &definition, &input)
-            .await?;
-        if let Some(tpl) = template.as_mut() {
-            apply_paper_overrides(tpl, &input.parameters);
-        }
-        let master_template = if let Some(master_id) = template
-            .as_ref()
-            .and_then(|template| template.master_template_id)
-        {
-            let master = self
-                .template_repo
-                .find_by_id(master_id)
-                .await?
-                .ok_or_else(|| DomainError::NotFound("Master template not found".into()))?;
-            ensure_published_template(&master, ctx.tenant_id)?;
-            Some(master)
-        } else {
-            None
-        };
+        let (template, master_template) = self.print_templates(ctx, &definition, &input).await?;
         job.template_id = template.as_ref().map(|template| template.id);
 
         // 9. Render output.
@@ -926,6 +906,91 @@ impl ReportService {
         Ok((job, export_result))
     }
 
+    // Archive members share one authorized dataset across formats. Never persist
+    // the individual files as independently downloadable jobs.
+    pub async fn render_exam_archive_member(
+        &self,
+        ctx: &RequestContext,
+        input: GenerateReportInput,
+        excel: bool,
+    ) -> Result<Vec<ExportResult>, DomainError> {
+        if !input.report_code.starts_with("rep.exam.")
+            || input.template_id.is_some()
+            || input.selected_columns.is_some()
+        {
+            return Err(DomainError::Validation(
+                "Invalid exam archive member".into(),
+            ));
+        }
+        let definition = self
+            .definition_repo
+            .find_by_code(ctx.tenant_id, &input.report_code)
+            .await?
+            .ok_or_else(|| {
+                DomainError::NotFound(format!("Missing report {}", input.report_code))
+            })?;
+        if !definition.is_active
+            || !definition.supported_formats.contains(&OutputFormat::Pdf)
+            || (excel && !definition.supported_formats.contains(&OutputFormat::Xlsx))
+        {
+            return Err(DomainError::Validation(format!(
+                "Unavailable exam report: {}",
+                input.report_code
+            )));
+        }
+        validate_parameters(&input.parameters, &definition.parameters)?;
+        let dataset = self
+            .fetch_report_dataset(ctx, &definition, &input.parameters, &input.locale)
+            .await?;
+        if dataset.rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (template, master) = self.print_templates(ctx, &definition, &input).await?;
+        let mut files = Vec::with_capacity(2);
+        for format in [OutputFormat::Pdf, OutputFormat::Xlsx] {
+            if format == OutputFormat::Xlsx && !excel {
+                continue;
+            }
+            let renderer = self
+                .renderer_registry
+                .get_renderer(&format)
+                .ok_or_else(|| DomainError::Internal(format!("Missing {format} renderer")))?;
+            let file = renderer
+                .render(&dataset, &input.locale, template.as_ref(), master.as_ref())
+                .await?;
+            files.push(file);
+        }
+        Ok(files)
+    }
+
+    async fn print_templates(
+        &self,
+        ctx: &RequestContext,
+        definition: &ReportDefinition,
+        input: &GenerateReportInput,
+    ) -> Result<(Option<ReportTemplate>, Option<ReportTemplate>), DomainError> {
+        // 8. Resolve the explicitly selected or report-bound published template.
+        let mut template = self.resolve_report_template(ctx, definition, input).await?;
+        if let Some(tpl) = template.as_mut() {
+            apply_paper_overrides(tpl, &input.parameters);
+        }
+        let master_template = if let Some(master_id) = template
+            .as_ref()
+            .and_then(|template| template.master_template_id)
+        {
+            let master = self
+                .template_repo
+                .find_by_id(master_id)
+                .await?
+                .ok_or_else(|| DomainError::NotFound("Master template not found".into()))?;
+            ensure_published_template(&master, ctx.tenant_id)?;
+            Some(master)
+        } else {
+            None
+        };
+        Ok((template, master_template))
+    }
+
     async fn fetch_report_dataset(
         &self,
         ctx: &RequestContext,
@@ -1007,7 +1072,9 @@ impl ReportService {
 
         if let Some(template) = &template {
             ensure_published_template(template, ctx.tenant_id)?;
-            if !template.document_type.eq_ignore_ascii_case("report") {
+            if !orbis_domain::entities::report::is_report_template_document_type(
+                &template.document_type,
+            ) {
                 return Err(DomainError::Validation(
                     "Selected template is not a report template".into(),
                 ));
@@ -1245,16 +1312,21 @@ fn select_default_report_template(
     locale: &str,
     report_code: &str,
 ) -> Option<ReportTemplate> {
-    let template_code = report_code.strip_prefix("rep.").unwrap_or(report_code);
+    let template_code = orbis_domain::entities::report::exam_template_code(report_code)
+        .unwrap_or_else(|| report_code.strip_prefix("rep.").unwrap_or(report_code));
     let candidates: Vec<_> = templates
         .into_iter()
         .filter(|template| {
             template.org_id == tenant_id
                 && template.status == TemplateStatus::Published
                 && template.deleted_at.is_none()
-                && template.document_type.eq_ignore_ascii_case("report")
+                && orbis_domain::entities::report::is_report_template_document_type(
+                    &template.document_type,
+                )
                 && (template.code.as_deref() == Some(template_code)
-                    || (template.entity_type == "report" && template.is_default))
+                    || (template.entity_type == "report"
+                        && template.is_default
+                        && template.document_type.eq_ignore_ascii_case("report")))
                 && template.document_json.trim_start().starts_with('{')
         })
         .collect();
@@ -1629,6 +1701,24 @@ mod tests {
             "rep.finance.account-statement",
         )
         .unwrap();
+        assert_eq!(selected.id, expected);
+    }
+
+    #[test]
+    fn schedule_uses_its_published_examination_design_before_the_generic_default() {
+        let org_id = Uuid::new_v4();
+        let generic = report_template(org_id, "ar", true, TemplateStatus::Published, "REPORT");
+        let mut schedule =
+            report_template(org_id, "ar", false, TemplateStatus::Published, "REPORT");
+        schedule.code = Some("examinations.exam-schedule".into());
+        let expected = schedule.id;
+        let selected = select_default_report_template(
+            vec![generic, schedule],
+            org_id,
+            "ar",
+            "rep.exam.schedule-sheet",
+        )
+        .expect("published schedule design");
         assert_eq!(selected.id, expected);
     }
 

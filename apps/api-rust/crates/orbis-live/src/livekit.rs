@@ -128,6 +128,251 @@ pub fn verify_webhook_signature(
     Ok(())
 }
 
+/// Convert a LiveKit WebSocket URL (`wss://` / `ws://`) to its Twirp HTTP base URL.
+pub fn twirp_http_url(ws_url: &str) -> Result<String, String> {
+    let trimmed = ws_url.trim().trim_end_matches('/');
+    if let Some(rest) = trimmed.strip_prefix("wss://") {
+        Ok(format!("https://{rest}"))
+    } else if let Some(rest) = trimmed.strip_prefix("ws://") {
+        Ok(format!("http://{rest}"))
+    } else if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        Ok(trimmed.to_string())
+    } else {
+        Err(format!("Unsupported LiveKit URL scheme: {trimmed}"))
+    }
+}
+
+/// Issue a short-lived server-to-server admin token for LiveKit RoomService Twirp calls.
+pub fn issue_room_admin_token(config: &LiveKitConfig, room: &str) -> Result<String, String> {
+    issue_access_token(
+        config,
+        "orbis-server",
+        None,
+        VideoGrant {
+            room_join: false,
+            room: room.to_string(),
+            room_admin: true,
+            can_publish: false,
+            can_publish_sources: None,
+            can_subscribe: false,
+            can_publish_data: false,
+            hidden: Some(true),
+        },
+        60,
+    )
+}
+
+async fn post_twirp<B: Serialize, R: for<'de> Deserialize<'de>>(
+    client: &reqwest::Client,
+    config: &LiveKitConfig,
+    room: &str,
+    method: &str,
+    body: &B,
+) -> Result<R, String> {
+    let base = twirp_http_url(&config.url)?;
+    let token = issue_room_admin_token(config, room)?;
+    let url = format!("{base}/twirp/livekit.RoomService/{method}");
+    let resp = client
+        .post(&url)
+        .bearer_auth(token)
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| format!("LiveKit {method} request failed: {e}"))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("LiveKit {method} returned {status}: {text}"));
+    }
+    resp.json::<R>()
+        .await
+        .map_err(|e| format!("Invalid LiveKit {method} response: {e}"))
+}
+
+#[derive(Serialize)]
+struct UpdateParticipantBody<'a> {
+    room: &'a str,
+    identity: &'a str,
+    permission: ParticipantPermissionBody,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ParticipantPermissionBody {
+    can_subscribe: bool,
+    can_publish: bool,
+    can_publish_data: bool,
+    can_publish_sources: Vec<i32>,
+}
+
+/// Update a participant's LiveKit publish/data permissions in real time.
+/// TrackSource enum values in LiveKit protobuf: 1=CAMERA, 2=MICROPHONE, 3=SCREEN_SHARE.
+pub async fn update_participant_permission(
+    client: &reqwest::Client,
+    config: &LiveKitConfig,
+    room: &str,
+    identity: &str,
+    can_publish_audio: bool,
+    can_publish_video: bool,
+    can_publish_screen: bool,
+    can_publish_data: bool,
+) -> Result<(), String> {
+    let mut sources = Vec::new();
+    if can_publish_video {
+        sources.push(1);
+    }
+    if can_publish_audio {
+        sources.push(2);
+    }
+    if can_publish_screen {
+        sources.push(3);
+    }
+    let can_publish = !sources.is_empty();
+    let _: serde_json::Value = post_twirp(
+        client,
+        config,
+        room,
+        "UpdateParticipant",
+        &UpdateParticipantBody {
+            room,
+            identity,
+            permission: ParticipantPermissionBody {
+                can_subscribe: true,
+                can_publish,
+                can_publish_data,
+                can_publish_sources: sources,
+            },
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Remove a participant from a LiveKit room immediately.
+pub async fn remove_participant(
+    client: &reqwest::Client,
+    config: &LiveKitConfig,
+    room: &str,
+    identity: &str,
+) -> Result<(), String> {
+    #[derive(Serialize)]
+    struct Body<'a> {
+        room: &'a str,
+        identity: &'a str,
+    }
+    let _: serde_json::Value = post_twirp(
+        client,
+        config,
+        room,
+        "RemoveParticipant",
+        &Body { room, identity },
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ListParticipantsResponse {
+    #[serde(default)]
+    participants: Vec<LiveKitParticipantInfo>,
+}
+
+#[derive(Deserialize)]
+struct LiveKitParticipantInfo {
+    identity: String,
+    #[serde(default)]
+    tracks: Vec<LiveKitTrackInfo>,
+}
+
+#[derive(Deserialize)]
+struct LiveKitTrackInfo {
+    sid: String,
+    #[serde(default, rename = "type")]
+    track_type: serde_json::Value,
+    #[serde(default)]
+    muted: bool,
+}
+
+fn is_audio_track(t: &LiveKitTrackInfo) -> bool {
+    match &t.track_type {
+        serde_json::Value::Number(n) => n.as_i64() == Some(0),
+        serde_json::Value::String(s) => s.eq_ignore_ascii_case("AUDIO"),
+        _ => false,
+    }
+}
+
+/// Mute all published audio tracks for non-host participants in a LiveKit room.
+pub async fn mute_all_participants(
+    client: &reqwest::Client,
+    config: &LiveKitConfig,
+    room: &str,
+    except_identity: Option<&str>,
+) -> Result<usize, String> {
+    #[derive(Serialize)]
+    struct ListBody<'a> {
+        room: &'a str,
+    }
+    #[derive(Serialize)]
+    struct MuteBody<'a> {
+        room: &'a str,
+        identity: &'a str,
+        track_sid: &'a str,
+        muted: bool,
+    }
+    let list: ListParticipantsResponse =
+        post_twirp(client, config, room, "ListParticipants", &ListBody { room }).await?;
+    let mut muted_count = 0usize;
+    for p in list.participants {
+        if except_identity == Some(p.identity.as_str()) {
+            continue;
+        }
+        for track in p.tracks {
+            if !track.muted && is_audio_track(&track) {
+                let res: Result<serde_json::Value, _> = post_twirp(
+                    client,
+                    config,
+                    room,
+                    "MutePublishedTrack",
+                    &MuteBody {
+                        room,
+                        identity: &p.identity,
+                        track_sid: &track.sid,
+                        muted: true,
+                    },
+                )
+                .await;
+                if res.is_ok() {
+                    muted_count += 1;
+                }
+            }
+        }
+    }
+    Ok(muted_count)
+}
+
+/// Update room metadata on LiveKit so all connected and late-joining clients see room state.
+pub async fn update_room_metadata(
+    client: &reqwest::Client,
+    config: &LiveKitConfig,
+    room: &str,
+    metadata: &str,
+) -> Result<(), String> {
+    #[derive(Serialize)]
+    struct Body<'a> {
+        room: &'a str,
+        metadata: &'a str,
+    }
+    let _: serde_json::Value = post_twirp(
+        client,
+        config,
+        room,
+        "UpdateRoomMetadata",
+        &Body { room, metadata },
+    )
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

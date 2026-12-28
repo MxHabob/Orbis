@@ -127,7 +127,7 @@ export default function SignInScreen() {
       >
         <View className="w-full max-w-[420px] flex-1 justify-center gap-5 self-center">
           {/* Centered Institution Identity + ChatGPT-style Animated Text */}
-          <View className="items-center gap-3">
+          <View className="w-full items-center gap-3">
             {selectedInstitution.logo_url ? (
               <View className="h-14 w-14 items-center justify-center overflow-hidden rounded-xl border border-border bg-card">
                 <Image
@@ -144,7 +144,7 @@ export default function SignInScreen() {
                 t("auth_signin_phrase_1"),
                 t("auth_signin_phrase_2"),
               ]}
-              className="text-center text-3xl font-bold tracking-tight"
+              className="text-center font-bold tracking-tight"
             />
           </View>
 
@@ -211,7 +211,11 @@ export default function SignInScreen() {
             {/* Divider */}
             <View className="my-1 flex-row items-center gap-3">
               <View className="h-px flex-1 bg-border" />
-              <Text className="text-xs text-muted-foreground">
+              <Text
+                numberOfLines={1}
+                ellipsizeMode="middle"
+                className="max-w-[70%] text-xs text-muted-foreground"
+              >
                 {selectedInstitution.slug}
               </Text>
               <View className="h-px flex-1 bg-border" />

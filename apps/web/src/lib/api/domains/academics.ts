@@ -1757,6 +1757,15 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async bulkDeleteSeating(ids: string[]): Promise<{ deleted: number }> {
+      return transport.call(
+        transport.client.post<{ deleted: number }>({
+          url: "/api/v1/exam-seating/actions/bulk-delete",
+          body: { ids },
+        }) as Promise<{ data?: { deleted: number }; error?: unknown }>,
+      );
+    },
+
     async previewSecrets(
       req: GenerateSecretsRequest,
     ): Promise<SecretPreviewDto> {

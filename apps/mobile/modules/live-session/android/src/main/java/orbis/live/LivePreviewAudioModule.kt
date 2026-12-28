@@ -21,8 +21,16 @@ import kotlin.math.max
 
 class LivePreviewAudioModule : Module() {
   private val main = Handler(Looper.getMainLooper())
-  private var tone: ToneGenerator? = null
-  private val releaseTone = Runnable { tone?.release(); tone = null }
+  @Volatile private var tone: ToneGenerator? = null
+  private val toneLock = Any()
+  private val releaseTone = Runnable {
+    val current = synchronized(toneLock) {
+      val t = tone
+      tone = null
+      t
+    }
+    runCatching { current?.release() }
+  }
   private var unregister: (() -> Unit)? = null
   @Volatile private var recorder: AudioRecord? = null
   private var reader: Thread? = null
@@ -148,7 +156,9 @@ class LivePreviewAudioModule : Module() {
       main.removeCallbacks(releaseTone)
       releaseTone.run()
       val player = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 45)
-      tone = player
+      synchronized(toneLock) {
+        tone = player
+      }
       main.postDelayed(releaseTone, 650)
       check(player.startTone(ToneGenerator.TONE_PROP_ACK, 450))
     }.runOnQueue(Queues.MAIN)

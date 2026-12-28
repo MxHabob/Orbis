@@ -312,7 +312,17 @@ async function handleDistribute() {
               />
             </div>
             <div class="md:col-span-4">
-              <Select type="single" bind:value={rule.mode}>
+              <Select
+                type="single"
+                value={rule.mode}
+                onValueChange={(val) => {
+                  if (!val) return;
+                  rule.mode = val as typeof rule.mode;
+                  if (val === "mixed_groups" && rule.max_groups_per_committee < 2) {
+                    rule.max_groups_per_committee = 2;
+                  }
+                }}
+              >
                 <SelectTrigger class="h-8 text-xs">
                   {modeLabel(rule.mode)}
                 </SelectTrigger>
@@ -336,7 +346,7 @@ async function handleDistribute() {
               <div class="md:col-span-1">
                 <Input
                   type="number"
-                  min={1}
+                  min={2}
                   max={6}
                   class="h-8"
                   bind:value={rule.max_groups_per_committee}

@@ -143,6 +143,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(std::env::VarError::NotPresent) => 25,
         Err(error) => return Err(error.into()),
     };
+    let is_sqlite = db_url.starts_with("sqlite:");
     let mut database_options = ConnectOptions::new(db_url);
     database_options
         .max_connections(max_connections)
@@ -150,6 +151,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .acquire_timeout(std::time::Duration::from_secs(15))
         .sqlx_logging(false);
     let db = Database::connect(database_options).await?;
+    if is_sqlite {
+        use sea_orm::ConnectionTrait;
+        let _ = db
+            .execute_unprepared(
+                "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 10000; PRAGMA synchronous = NORMAL;",
+            )
+            .await;
+    }
 
     use orbis_infra::migration::{pending_migration_names, run_migrations};
     use sea_orm_migration::SchemaManager;

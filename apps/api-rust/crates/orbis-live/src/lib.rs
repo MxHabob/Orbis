@@ -48,6 +48,18 @@ pub fn routes(state: LiveState) -> Router {
             "/api/v1/live/sessions/:id/join-token",
             post(api::join_token),
         )
+        .route(
+            "/api/v1/live/sessions/:id/moderation/participant",
+            post(api::moderate_participant),
+        )
+        .route(
+            "/api/v1/live/sessions/:id/moderation/mute-all",
+            post(api::mute_all),
+        )
+        .route(
+            "/api/v1/live/sessions/:id/moderation/room",
+            post(api::update_room_moderation),
+        )
         .with_state(state)
 }
 

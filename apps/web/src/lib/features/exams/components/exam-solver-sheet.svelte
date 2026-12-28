@@ -275,14 +275,35 @@ const bulkScheduleMutation = createBulkScheduleExamsMutation();
 const deleteScheduleMutation = createDeleteScheduleMutation();
 
 const subjectById = $derived(new Map(subjects.map((s) => [s.id, s])));
+const sectionSubjectById = $derived(
+  new Map(sectionSubjects.map((ss) => [ss.id, ss])),
+);
 const scheduledOfferingIds = $derived(
   new Set(schedules.map((s) => s.section_subject_id)),
 );
-const targetOfferings = $derived(
-  scope === "all"
-    ? sectionSubjects
-    : sectionSubjects.filter((ss) => !scheduledOfferingIds.has(ss.id)),
+const sessionSectionIds = $derived(
+  new Set(
+    schedules
+      .map(
+        (s) =>
+          s.section_id ??
+          sectionSubjectById.get(s.section_subject_id ?? "")?.section_id,
+      )
+      .filter((id): id is string => Boolean(id)),
+  ),
 );
+const targetOfferings = $derived.by(() => {
+  if (schedules.length === 0) {
+    return sectionSubjects;
+  }
+  if (scope === "all") {
+    return sectionSubjects.filter((ss) => scheduledOfferingIds.has(ss.id));
+  }
+  return sectionSubjects.filter(
+    (ss) =>
+      !scheduledOfferingIds.has(ss.id) && sessionSectionIds.has(ss.section_id),
+  );
+});
 
 const sessionDates = $derived.by(() => {
   const dates: string[] = [];

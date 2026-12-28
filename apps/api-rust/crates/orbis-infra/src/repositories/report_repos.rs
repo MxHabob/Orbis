@@ -269,7 +269,7 @@ pub struct ReportTemplateRepoImpl {
 }
 
 fn model_to_template(m: report_template::Model) -> ReportTemplate {
-    ReportTemplate {
+    let mut template = ReportTemplate {
         id: m.id,
         org_id: m.org_id,
         code: m.code,
@@ -299,7 +299,28 @@ fn model_to_template(m: report_template::Model) -> ReportTemplate {
         deleted_at: m.deleted_at.map(|d| d.into()),
         created_at: m.created_at.into(),
         updated_at: m.updated_at.into(),
+    };
+    // Existing organizations may still have an earlier factory design. Match
+    // the catalog sync rules so institutional edits and drafts always win.
+    if template.is_system
+        && template.version == 1
+        && template.published_version == Some(1)
+        && template.status == TemplateStatus::Published
+        && template.updated_at == template.created_at
+        && let Some(code) = template.code.as_deref()
+        && let Some(stock) = super::template_assets::stock_exam_layout(code)
+    {
+        let mut document = stock.document.clone();
+        if let Ok(previous) = serde_json::from_str::<serde_json::Value>(&template.document_json)
+            && let Some(pack) = previous.pointer("/meta/countryPack")
+        {
+            document["meta"]["countryPack"] = pack.clone();
+        }
+        template.orientation = stock.orientation.into();
+        template.page_size = stock.page_size.into();
+        template.document_json = document.to_string();
     }
+    template
 }
 
 #[async_trait]

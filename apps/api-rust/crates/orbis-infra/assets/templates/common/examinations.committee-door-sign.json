@@ -17,7 +17,12 @@
       "pageSetup": {
         "size": "A4",
         "orientation": "landscape",
-        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "margins": {
+          "top": 10,
+          "bottom": 10,
+          "left": 10,
+          "right": 10
+        },
         "unit": "mm"
       }
     },
@@ -38,7 +43,12 @@
               "strokeWidth": 2.5,
               "cornerRadius": 0
             },
-            "position": { "x": 10, "y": 10, "width": 277, "height": 190 }
+            "position": {
+              "x": 10,
+              "y": 10,
+              "width": 277,
+              "height": 190
+            }
           },
           {
             "type": "Shape",
@@ -50,7 +60,12 @@
               "strokeWidth": 0.9,
               "cornerRadius": 0
             },
-            "position": { "x": 13, "y": 13, "width": 271, "height": 184 }
+            "position": {
+              "x": 13,
+              "y": 13,
+              "width": 271,
+              "height": 184
+            }
           },
           {
             "type": "Shape",
@@ -62,14 +77,18 @@
               "strokeWidth": 2.2,
               "cornerRadius": 0
             },
-            "position": { "x": 22, "y": 54, "width": 253, "height": 116 }
+            "position": {
+              "x": 22,
+              "y": 54,
+              "width": 253,
+              "height": 116
+            }
           },
           {
             "type": "Table",
             "id": "door-sign-table",
             "props": {
               "dataSource": "rows",
-              "columnsSource": "tableColumns",
               "columns": [
                 {
                   "header": "Committee",
@@ -95,7 +114,12 @@
                 "padding": 4
               }
             },
-            "position": { "x": 24, "y": 60, "width": 249, "height": 108 }
+            "position": {
+              "x": 24,
+              "y": 60,
+              "width": 249,
+              "height": 108
+            }
           }
         ]
       }

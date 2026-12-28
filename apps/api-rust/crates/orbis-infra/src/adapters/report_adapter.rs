@@ -236,7 +236,7 @@ impl DocumentRenderer for CsvRenderer {
     async fn render(
         &self,
         dataset: &ReportDataset,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
         _template: Option<&ReportTemplate>,
         _master: Option<&ReportTemplate>,
     ) -> Result<ExportResult, DomainError> {
@@ -247,7 +247,13 @@ impl DocumentRenderer for CsvRenderer {
             .columns
             .iter()
             .filter(|c| c.visible)
-            .map(|c| c.header.as_str())
+            .map(|c| {
+                if matches!(locale, ReportLocale::Ar) && !c.header_ar.is_empty() {
+                    c.header_ar.as_str()
+                } else {
+                    c.header.as_str()
+                }
+            })
             .collect();
         csv_data.push_str(
             &headers
@@ -311,7 +317,7 @@ impl DocumentRenderer for XlsxRenderer {
     async fn render(
         &self,
         dataset: &ReportDataset,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
         _template: Option<&ReportTemplate>,
         _master: Option<&ReportTemplate>,
     ) -> Result<ExportResult, DomainError> {
@@ -321,14 +327,47 @@ impl DocumentRenderer for XlsxRenderer {
             .filter(|column| column.visible)
             .collect();
         let mut worksheet = String::from(
-            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#,
+            r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">"#,
         );
+        if matches!(locale, ReportLocale::Ar) {
+            worksheet.push_str(r#"<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews>"#);
+        }
+        let arabic = matches!(locale, ReportLocale::Ar);
+        if dataset.report_code.starts_with("rep.exam.") {
+            worksheet.push_str("<cols>");
+            for (index, column) in visible_columns.iter().enumerate() {
+                let number = index + 1;
+                let content_width = dataset
+                    .rows
+                    .iter()
+                    .take(120)
+                    .filter_map(|row| row.get(&column.key).and_then(serde_json::Value::as_str))
+                    .map(|v| v.chars().count())
+                    .max()
+                    .unwrap_or(0);
+                let label = if arabic {
+                    &column.header_ar
+                } else {
+                    &column.header
+                };
+                let width = (label.chars().count().max(content_width) + 4).clamp(10, 48);
+                worksheet.push_str(&format!(
+                    r#"<col min="{number}" max="{number}" width="{width}" customWidth="1"/>"#
+                ));
+            }
+            worksheet.push_str("</cols>");
+        }
+        worksheet.push_str("<sheetData>");
         worksheet.push_str("<row r=\"1\">");
         for (index, column) in visible_columns.iter().enumerate() {
             worksheet.push_str(&xlsx_cell(
                 index + 1,
                 1,
-                &serde_json::Value::String(column.header.clone()),
+                &serde_json::Value::String(if arabic && !column.header_ar.is_empty() {
+                    column.header_ar.clone()
+                } else {
+                    column.header.clone()
+                }),
             ));
         }
         worksheet.push_str("</row>");
@@ -342,7 +381,15 @@ impl DocumentRenderer for XlsxRenderer {
             }
             worksheet.push_str("</row>");
         }
-        worksheet.push_str("</sheetData></worksheet>");
+        worksheet.push_str("</sheetData>");
+        if !visible_columns.is_empty() && dataset.report_code.starts_with("rep.exam.") {
+            let last_column = xlsx_column_name(visible_columns.len());
+            let last_row = dataset.rows.len() + 1;
+            worksheet.push_str(&format!(
+                r#"<autoFilter ref="A1:{last_column}{last_row}"/>"#
+            ));
+        }
+        worksheet.push_str("</worksheet>");
 
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
         let options =
@@ -781,7 +828,7 @@ mod xlsx_tests {
     #[tokio::test]
     async fn xlsx_renderer_creates_a_valid_workbook_with_escaped_cell_content() {
         let dataset = ReportDataset {
-            report_code: "finance.fee_collection".into(),
+            report_code: "rep.exam.control-grade-sheet".into(),
             report_name: "Fee collection".into(),
             report_name_ar: "تحصيل الرسوم".into(),
             org: OrgReportContext::default(),
@@ -834,6 +881,9 @@ mod xlsx_tests {
             .read_to_string(&mut sheet)
             .expect("worksheet xml should be readable");
 
+        assert!(sheet.contains("rightToLeft=\"1\""));
+        assert!(sheet.contains(r#"<autoFilter ref="A1:B2"/>"#));
+        assert!(sheet.contains("الطالب"));
         assert!(sheet.contains("A&amp;B &lt;Student&gt;"));
         assert!(sheet.contains("<c r=\"B2\"><v>125.5</v></c>"));
     }
@@ -1342,7 +1392,7 @@ impl DocumentRenderer for PdfRenderer {
         template: Option<&ReportTemplate>,
         _master: Option<&ReportTemplate>,
     ) -> Result<ExportResult, DomainError> {
-        let (doc, context_val) = if let Some(template) = template {
+        let (doc, mut context_val) = if let Some(template) = template {
             let mut doc =
                 serde_json::from_str::<docforge_engine::model::document::TemplateDocument>(
                     &template.document_json,
@@ -1368,15 +1418,32 @@ impl DocumentRenderer for PdfRenderer {
                 "columns".into(),
                 serde_json::to_value(&dataset.columns).unwrap_or_default(),
             );
+            if dataset.report_code == "rep.exam.schedule-sheet"
+                || dataset.report_code == "control.exam_schedule"
+            {
+                let detailed = dataset
+                    .rows
+                    .first()
+                    .and_then(|r| r["detailed"].as_bool())
+                    .unwrap_or(false);
+                ctx_obj.insert(
+                    "scheduleColumns".into(),
+                    super::control_report_provider::schedule_table_columns(
+                        detailed,
+                        dataset.columns.iter().any(|c| c.key == "room_name"),
+                    ),
+                );
+            }
             ctx_obj.insert(
                 "rows".into(),
                 serde_json::Value::Array(dataset.rows.clone()),
             );
-            ctx_obj.insert(
-                "subjects".into(),
-                serde_json::Value::Array(dataset.rows.clone()),
-            );
-
+            if !dataset.report_code.starts_with("rep.exam.") {
+                ctx_obj.insert(
+                    "subjects".into(),
+                    serde_json::Value::Array(dataset.rows.clone()),
+                );
+            }
             if let Some(aggs) = &dataset.aggregations {
                 ctx_obj.insert("totals".into(), aggs.totals.clone());
                 ctx_obj.insert("summary".into(), aggs.totals.clone());
@@ -1421,9 +1488,85 @@ impl DocumentRenderer for PdfRenderer {
         };
 
         let fonts = docforge_engine::render::font_cache::FontCache::with_system_fonts();
-        let layout = docforge_engine::layout::engine::LayoutEngine::new(&fonts)
-            .layout(&doc, &context_val)
-            .map_err(|error| DomainError::Internal(format!("DocForge layout error: {error:?}")))?;
+        let engine = docforge_engine::layout::engine::LayoutEngine::new(&fonts);
+        let mut layout = docforge_engine::render::types::LayoutResult { pages: Vec::new() };
+        let mut append = |context: &serde_json::Value| -> Result<(), DomainError> {
+            let result = engine.layout(&doc, context).map_err(|error| {
+                DomainError::Internal(format!("DocForge layout error: {error:?}"))
+            })?;
+            layout.pages.extend(result.pages);
+            Ok(())
+        };
+        let stock_code = template.and_then(|t| t.code.as_deref());
+        let is_door_roster = stock_code == Some("examinations.committee-door-roster")
+            || dataset.report_code == "rep.exam.committee-door-roster";
+        if is_door_roster && dataset.rows.is_empty() {
+            return Err(DomainError::Validation(if locale.is_rtl() {
+                "لا يوجد طلاب موزعون على اللجان ضمن هذا الاختيار. تحقق من توزيع الطلاب واختيار اللجنة."
+            } else {
+                "No students assigned to committees for this selection. Check the committee assignments."
+            }.into()));
+        }
+        let page_size = if template
+            .is_some_and(|t| t.document_type.eq_ignore_ascii_case("EXAM_CARD"))
+        {
+            1
+        } else if is_door_roster {
+            docforge_engine::layout::engine::table_rows_per_page(&doc).unwrap_or(20)
+        } else {
+            match stock_code {
+                Some("examinations.student-exam-card" | "examinations.committee-door-sign") => 1,
+                Some("examinations.secret-grade-sheet") => 35,
+                Some(
+                    "examinations.hall-register"
+                    | "examinations.committee-distribution"
+                    | "examinations.seating-distribution",
+                ) => usize::MAX,
+                _ => 0,
+            }
+        };
+        if page_size == 0 || dataset.rows.is_empty() {
+            append(&context_val)?;
+        } else {
+            // Use the resolved images, and keep each student's and committee's context isolated.
+            let rows = context_val["rows"].take();
+            let rows = rows
+                .as_array()
+                .ok_or_else(|| DomainError::Internal("Expected exam report rows".into()))?;
+            let context = serde_json::json!({"$org":context_val["$org"],"org":context_val["org"],"columns":context_val["columns"]});
+            for group in rows.chunk_by(|a, b| a["r_committee_id"] == b["r_committee_id"]) {
+                let repacked;
+                let effective_group: &[serde_json::Value] = if is_door_roster {
+                    repacked = repack_door_roster_group(group, page_size);
+                    &repacked
+                } else {
+                    group
+                };
+                for (chunk_idx, chunk) in effective_group.chunks(page_size).enumerate() {
+                    let mut page = context.clone();
+                    if let Some(fields) = chunk[0].as_object() {
+                        page.as_object_mut()
+                            .expect("page object")
+                            .extend(fields.clone());
+                    }
+                    let mut chunk_rows = chunk.to_vec();
+                    if page_size == usize::MAX {
+                        for (idx, row) in chunk_rows.iter_mut().enumerate() {
+                            if let Some(obj) = row.as_object_mut()
+                                && obj.contains_key("seq")
+                            {
+                                obj.insert(
+                                    "seq".into(),
+                                    serde_json::json!(chunk_idx * page_size + idx + 1),
+                                );
+                            }
+                        }
+                    }
+                    page["rows"] = serde_json::Value::Array(chunk_rows);
+                    append(&page)?;
+                }
+            }
+        }
         let config = docforge_engine::render::pdf_renderer::PdfRenderConfig {
             title: Some(doc.meta.name.clone()),
             ..Default::default()
@@ -1441,6 +1584,77 @@ impl DocumentRenderer for PdfRenderer {
             data: bytes,
         })
     }
+}
+
+/// Re-pairs side-by-side committee door roster rows using the template's actual `per_half` row capacity.
+fn repack_door_roster_group(
+    group: &[serde_json::Value],
+    per_half: usize,
+) -> Vec<serde_json::Value> {
+    if per_half == 0 || per_half == 20 {
+        return group.to_vec();
+    }
+    struct Entry<'a> {
+        seq: &'a serde_json::Value,
+        name: &'a serde_json::Value,
+        seat: &'a serde_json::Value,
+        grade: &'a serde_json::Value,
+        committee: &'a serde_json::Value,
+        committee_id: &'a serde_json::Value,
+        committee_name: &'a serde_json::Value,
+    }
+    let mut entries = Vec::with_capacity(group.len() * 2);
+    for chunk in group.chunks(20) {
+        for row in chunk {
+            if !row["r_seq"].is_null() {
+                entries.push(Entry {
+                    seq: &row["r_seq"],
+                    name: &row["r_name"],
+                    seat: &row["r_seat"],
+                    grade: &row["r_grade"],
+                    committee: &row["r_committee"],
+                    committee_id: &row["r_committee_id"],
+                    committee_name: &row["r_committee_name"],
+                });
+            }
+        }
+        for row in chunk {
+            if !row["l_seq"].is_null() {
+                entries.push(Entry {
+                    seq: &row["l_seq"],
+                    name: &row["l_name"],
+                    seat: &row["l_seat"],
+                    grade: &row["l_grade"],
+                    committee: &row["l_committee"],
+                    committee_id: &row["r_committee_id"],
+                    committee_name: &row["r_committee_name"],
+                });
+            }
+        }
+    }
+    let mut paired = Vec::new();
+    let empty_str = serde_json::Value::String(String::new());
+    for page_chunk in entries.chunks(per_half * 2) {
+        for row_idx in 0..per_half.min(page_chunk.len()) {
+            let right = page_chunk.get(row_idx);
+            let left = page_chunk.get(per_half + row_idx);
+            paired.push(serde_json::json!({
+                "r_committee_id": right.map(|x| x.committee_id).unwrap_or(&serde_json::Value::Null),
+                "r_committee_name": right.map(|x| x.committee_name).unwrap_or(&empty_str),
+                "r_seq": right.map(|x| x.seq).unwrap_or(&serde_json::Value::Null),
+                "r_name": right.map(|x| x.name).unwrap_or(&empty_str),
+                "r_seat": right.map(|x| x.seat).unwrap_or(&empty_str),
+                "r_grade": right.map(|x| x.grade).unwrap_or(&empty_str),
+                "r_committee": right.map(|x| x.committee).unwrap_or(&empty_str),
+                "l_seq": left.map(|x| x.seq).unwrap_or(&serde_json::Value::Null),
+                "l_name": left.map(|x| x.name).unwrap_or(&empty_str),
+                "l_seat": left.map(|x| x.seat).unwrap_or(&empty_str),
+                "l_grade": left.map(|x| x.grade).unwrap_or(&empty_str),
+                "l_committee": left.map(|x| x.committee).unwrap_or(&empty_str),
+            }));
+        }
+    }
+    paired
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -5105,6 +5319,7 @@ impl ReportDataProvider for ExamEnvelopeFormDataProvider {
         let arabic = locale.is_rtl();
         let schedule_id = parse_uuid_param(parameters, "exam_schedule_id")?
             .ok_or_else(|| DomainError::Validation("exam_schedule_id is required".into()))?;
+        let session_id = parse_uuid_param(parameters, "exam_session_id")?;
         let session_expr = if arabic {
             "COALESCE(NULLIF(trim(xs.name_ar), ''), xs.name, '')"
         } else {
@@ -5126,17 +5341,17 @@ impl ReportDataProvider for ExamEnvelopeFormDataProvider {
                     {section_expr} AS section_name, {subject_expr} AS subject_name \
              FROM exam_schedules sch \
              INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id \
-             LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id \
-             LEFT JOIN sections sec ON sec.id = ss.section_id \
-             LEFT JOIN subjects sub ON sub.id = ss.subject_id \
-             WHERE xs.org_id = $1 AND sch.id = $2"
+             LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id AND ss.org_id=xs.org_id \
+             LEFT JOIN sections sec ON sec.id = COALESCE(sch.section_id,ss.section_id) AND sec.org_id=xs.org_id \
+             LEFT JOIN subjects sub ON sub.id = COALESCE(sch.subject_id,ss.subject_id) AND sub.org_id=xs.org_id \
+             WHERE xs.org_id = $1 AND sch.id = $2 AND (sch.org_id=$1 OR sch.org_id IS NULL) AND (xs.id=$3 OR $3 IS NULL)"
         );
         let row = self
             .db
             .query_one(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
                 &sql,
-                vec![org_id.into(), schedule_id.into()],
+                vec![org_id.into(), schedule_id.into(), session_id.into()],
             ))
             .await
             .map_err(|error| {
@@ -5333,13 +5548,13 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                    INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
                    INNER JOIN rooms r ON r.id = ep.room_id AND r.org_id = xs.org_id
                    INNER JOIN employees e ON e.id = ep.teacher_id AND e.org_id = xs.org_id
-                   LEFT JOIN persons p ON p.id = e.person_id
-                   LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
-                   LEFT JOIN sections sec ON sec.id = ss.section_id
-                   LEFT JOIN subjects sub ON sub.id = ss.subject_id
-                   WHERE xs.org_id = $1 AND xs.id = $2
-                   ORDER BY sch.exam_date, sch.start_time, r.name, ep.is_chief DESC, person_name
-                   LIMIT 5000"#,
+                   LEFT JOIN persons p ON p.id = e.person_id AND (p.org_id=xs.org_id OR p.org_id IS NULL)
+                   LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id AND ss.org_id=xs.org_id
+                   LEFT JOIN sections sec ON sec.id = COALESCE(sch.section_id,ss.section_id) AND sec.org_id=xs.org_id
+                   LEFT JOIN subjects sub ON sub.id = COALESCE(sch.subject_id,ss.subject_id) AND sub.org_id=xs.org_id
+                   WHERE xs.org_id = $1 AND xs.id = $2 AND (sch.org_id=xs.org_id OR sch.org_id IS NULL)
+                   /*exam-filters*/ ORDER BY sch.exam_date, sch.start_time, r.name, ep.is_chief DESC, person_name
+                   "#,
             )
         } else {
             (
@@ -5352,34 +5567,72 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                               COALESCE(sub.name_ar, sub.name, '') AS subject_name,
                               COALESCE(s.student_number, '') AS person_number,
                               COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, s.student_number, '') AS person_name,
-                              COALESCE(g.notes, '') AS notes,
+                              COALESCE(g.notes, '') AS notes,g.is_absent,
                               ROW_NUMBER() OVER (
-                                  PARTITION BY g.student_id, g.section_subject_id
-                                  ORDER BY g.updated_at DESC
+                                  PARTITION BY g.student_id, sch.id
+                                  ORDER BY g.updated_at DESC, g.id DESC
                               ) AS rn
                        FROM grades g
                        INNER JOIN students s ON s.id = g.student_id AND s.org_id = g.org_id
-                       INNER JOIN exam_schedules sch ON sch.section_subject_id = g.section_subject_id
+                       INNER JOIN exam_schedules sch ON sch.id=g.exam_schedule_id AND sch.exam_session_id=g.exam_session_id
                        INNER JOIN exam_sessions xs ON xs.id = sch.exam_session_id
                        LEFT JOIN persons p ON p.id = s.person_id
-                       LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id
-                       LEFT JOIN sections sec ON sec.id = ss.section_id
-                       LEFT JOIN subjects sub ON sub.id = ss.subject_id
+                       LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id AND ss.org_id=xs.org_id
+                       LEFT JOIN sections sec ON sec.id = COALESCE(sch.section_id,ss.section_id) AND sec.org_id=xs.org_id
+                       LEFT JOIN subjects sub ON sub.id = COALESCE(sch.subject_id,ss.subject_id) AND sub.org_id=xs.org_id
                        WHERE g.org_id = $1 AND xs.org_id = $1 AND xs.id = $2
-                         AND g.period_id = xs.period_id AND g.is_absent = TRUE
+                         AND (g.period_id = xs.period_id OR g.period_id IS NULL)
+                       /*exam-filters*/
                    )
                    SELECT action_date, section_name, subject_name, person_number, person_name, notes
                    FROM ranked_absences
-                   WHERE rn = 1
-                   LIMIT 5000"#,
+                   WHERE rn = 1 AND is_absent = TRUE ORDER BY action_date, section_name, subject_name, person_name
+                   "#,
             )
         };
+        let mut predicates = String::new();
+        let mut args: Vec<sea_orm::Value> = vec![org_id.into(), exam_session_id.into()];
+        for (key, column) in [
+            ("exam_schedule_id", "sch.id"),
+            ("section_id", "COALESCE(sch.section_id,ss.section_id)"),
+            ("subject_id", "COALESCE(sch.subject_id,ss.subject_id)"),
+            ("teacher_id", "ep.teacher_id"),
+            ("room_id", "ep.room_id"),
+        ] {
+            if let Some(id) = parse_uuid_param(parameters, key)? {
+                if key == "teacher_id" || key == "room_id" {
+                    if !is_proctor_roster {
+                        return Err(DomainError::Validation(format!(
+                            "Unsupported filter: {key}"
+                        )));
+                    }
+                }
+                args.push(id.into());
+                predicates.push_str(&format!(" AND {column}=${}", args.len()));
+            }
+        }
+        if is_proctor_roster {
+            if let Some(committee) = parse_uuid_param(parameters, "committee_id")? {
+                args.push(committee.into());
+                predicates.push_str(&format!(" AND EXISTS (SELECT 1 FROM exam_committees ec WHERE ec.id=${} AND ec.org_id=xs.org_id AND ec.exam_session_id=xs.id AND ec.room_id=ep.room_id)",args.len()));
+            }
+            if let Some(value) = parameters
+                .get("date")
+                .and_then(ParamValue::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
+                let date = chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
+                    .map_err(|_| DomainError::Validation("Invalid exam date".into()))?;
+                args.push(date.into());
+                predicates.push_str(&format!(" AND sch.exam_date=${}", args.len()));
+            }
+        }
         let rows = self
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
-                sql,
-                vec![org_id.into(), exam_session_id.into()],
+                sql.replace("/*exam-filters*/", &predicates),
+                args,
             ))
             .await
             .map_err(|e| DomainError::Internal(format!("Exam operations report failed: {e}")))?;
@@ -5406,8 +5659,15 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                     data["end_time"] = serde_json::json!(
                         row.try_get::<String>("", "end_time").unwrap_or_default()
                     );
-                    data["is_chief"] =
-                        serde_json::json!(row.try_get::<bool>("", "is_chief").unwrap_or(false));
+                    data["is_chief"] = serde_json::json!(match (
+                        _locale.is_rtl(),
+                        row.try_get::<bool>("", "is_chief").unwrap_or(false)
+                    ) {
+                        (true, true) => "رئيس اللجنة",
+                        (true, false) => "مراقب",
+                        (false, true) => "Chief",
+                        (false, false) => "Proctor",
+                    });
                 } else {
                     data["notes"] =
                         serde_json::json!(row.try_get::<String>("", "notes").unwrap_or_default());
@@ -5497,7 +5757,7 @@ impl ReportDataProvider for ExamOperationsReportDataProvider {
                     "is_chief",
                     "Chief",
                     "رئيس",
-                    ColumnDataType::Boolean,
+                    ColumnDataType::Text,
                     "8%",
                     Some(ColumnAlign::Center),
                 ),
@@ -5595,9 +5855,11 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
             "COALESCE(NULLIF(trim(ay.name), ''), NULLIF(trim(ay.name_ar), ''), NULLIF(trim(ap.name), ''), ap.name_ar, '')"
         };
 
+        let committee_id = parse_uuid_param(parameters, "committee_id")?;
         let sql = format!(
             "SELECT \
                 sn.id, sn.seating_number, \
+                COALESCE(CAST(ec.id AS TEXT), CAST(r.id AS TEXT), '') as committee_group_key, \
                 COALESCE(st.student_number, '') as student_number, \
                 COALESCE(p.avatar_url, '') as avatar_url, \
                 {student_name_expr} as student_name, \
@@ -5606,17 +5868,17 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
                 {section_name_expr} as section_name, \
                 {academic_year_expr} as academic_year_name \
              FROM seating_numbers sn \
-             LEFT JOIN students st ON sn.student_id = st.id \
-             LEFT JOIN persons p ON st.person_id = p.id \
-             LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.student_id = sn.student_id AND eca.exam_schedule_id IS NULL \
-             LEFT JOIN exam_committees ec ON COALESCE(sn.committee_id, eca.committee_id) = ec.id \
-             LEFT JOIN rooms r ON COALESCE(sn.room_id, ec.room_id) = r.id \
-             LEFT JOIN sections sec ON sn.section_id = sec.id \
+             JOIN students st ON sn.student_id = st.id AND st.org_id=$1 \
+             LEFT JOIN persons p ON st.person_id = p.id AND (p.org_id=$1 OR p.org_id IS NULL) \
+             LEFT JOIN exam_committee_assignments eca ON eca.exam_session_id = sn.exam_session_id AND eca.org_id=$1 AND eca.student_id = sn.student_id AND eca.exam_schedule_id IS NULL \
+             LEFT JOIN exam_committees ec ON COALESCE(eca.committee_id, sn.committee_id) = ec.id AND ec.org_id=$1 AND ec.exam_session_id=sn.exam_session_id \
+             LEFT JOIN rooms r ON COALESCE(ec.room_id,sn.room_id) = r.id AND r.org_id=$1 \
+             LEFT JOIN sections sec ON sn.section_id = sec.id AND sec.org_id=$1 \
              LEFT JOIN exam_sessions es ON sn.exam_session_id = es.id \
              LEFT JOIN academic_periods ap ON es.period_id = ap.id \
              LEFT JOIN academic_periods ay ON ap.parent_id = ay.id \
-             WHERE es.org_id = $1 AND es.id = $2 \
-             ORDER BY COALESCE(sn.sort_order, 2147483647), r.name, sn.seating_number LIMIT 5000"
+             WHERE es.org_id = $1 AND es.id = $2 AND (sn.org_id=$1 OR sn.org_id IS NULL) AND (ec.id=$3 OR $3 IS NULL) \
+             ORDER BY ec.sort_order, ec.id, r.name, COALESCE(sn.sort_order, 2147483647), sn.seating_number"
         );
 
         let rows = self
@@ -5624,7 +5886,7 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
                 &sql,
-                vec![org_id.into(), exam_session_id.into()],
+                vec![org_id.into(), exam_session_id.into(), committee_id.into()],
             ))
             .await
             .map_err(|e| DomainError::Internal(format!("Exam seating plan query failed: {e}")))?;
@@ -5651,11 +5913,15 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
             let section_name = row
                 .try_get::<String>("", "section_name")
                 .unwrap_or_default();
+            let committee_group_key = row
+                .try_get::<String>("", "committee_group_key")
+                .unwrap_or_default();
             let academic_year_name = row
                 .try_get::<String>("", "academic_year_name")
                 .unwrap_or_default();
             data_rows.push(serde_json::json!({
                 "seq": seq,
+                "r_committee_id": committee_group_key,
                 "seating_number": seating_number,
                 "student_name": student_name,
                 "student_number": student_number,
@@ -5675,6 +5941,7 @@ impl ReportDataProvider for ExamSeatingPlanDataProvider {
                     "sectionName": section_name,
                     "section_name": section_name,
                     "photo_url": avatar_url,
+                    "image_url": avatar_url,
                     "avatarUrl": avatar_url,
                     "avatar_url": avatar_url,
                 },
@@ -7070,41 +7337,51 @@ impl ReportDataProvider for SecretNumberReportDataProvider {
         } else {
             "''"
         };
-        let (sql, values): (String, Vec<sea_orm::Value>) = if let Some(sch_id) = schedule_id {
-            (
-                format!(
-                    "SELECT sec.secret_number, sn.seating_number, COALESCE(r.name, '') AS room_name, \
-                     COALESCE(sub.name_ar, sub.name, '') AS subject_name, {identity_expr} AS student_name \
-                     FROM exam_schedules sch \
-                     JOIN exam_sessions es ON es.id = sch.exam_session_id AND es.org_id = $1 \
-                     JOIN secret_numbers sec ON sec.exam_session_id = es.id AND sec.exam_schedule_id IS NULL \
-                     LEFT JOIN students st ON st.id = sec.student_id AND st.org_id = es.org_id \
-                     LEFT JOIN persons p ON p.id = st.person_id \
-                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = es.id AND sn.student_id = sec.student_id \
-                     LEFT JOIN rooms r ON r.id = sn.room_id \
-                     LEFT JOIN section_subjects ss ON ss.id = sch.section_subject_id \
-                     LEFT JOIN subjects sub ON sub.id = ss.subject_id \
-                     WHERE sch.id = $2 ORDER BY r.name, sn.seating_number, sec.secret_number LIMIT 5000"
-                ),
-                vec![org_id.into(), sch_id.into()],
+        // Anonymous registers must not link a secret number to a seat, room or name.
+        let identity = if self.reveal_identity {
+            format!(
+                ", sn.seating_number, COALESCE(r.name_ar,r.name,'') AS room_name, {identity_expr} AS student_name"
             )
         } else {
-            (
-                format!(
-                    "SELECT sec.secret_number, sn.seating_number, COALESCE(r.name, '') AS room_name, \
-                     '' AS subject_name, {identity_expr} AS student_name \
-                     FROM secret_numbers sec \
-                     JOIN exam_sessions es ON es.id = sec.exam_session_id AND es.org_id = $1 \
-                     LEFT JOIN students st ON st.id = sec.student_id AND st.org_id = es.org_id \
-                     LEFT JOIN persons p ON p.id = st.person_id \
-                     LEFT JOIN seating_numbers sn ON sn.exam_session_id = es.id AND sn.student_id = sec.student_id \
-                     LEFT JOIN rooms r ON r.id = sn.room_id \
-                     WHERE sec.exam_session_id = $2 AND sec.exam_schedule_id IS NULL \
-                     ORDER BY r.name, sn.seating_number, sec.secret_number LIMIT 5000"
-                ),
-                vec![org_id.into(), session_id.unwrap().into()],
-            )
+            String::new()
         };
+        let joins = if self.reveal_identity {
+            "JOIN students st ON st.id=sec.student_id AND st.org_id=es.org_id
+             LEFT JOIN persons p ON p.id=st.person_id AND (p.org_id=es.org_id OR p.org_id IS NULL)
+             LEFT JOIN rooms r ON r.id=sn.room_id AND r.org_id=es.org_id"
+        } else {
+            ""
+        };
+        let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
+        let mut predicates = String::new();
+        if schedule_id.is_none() {
+            predicates.push_str(" AND sec.exam_schedule_id IS NULL");
+        }
+        if let Some(id) = session_id {
+            values.push(id.into());
+            predicates.push_str(" AND es.id=$2");
+        }
+        let mut subject = "''";
+        let mut schedule_join = String::new();
+        if let Some(id) = schedule_id {
+            values.push(id.into());
+            subject = "COALESCE(NULLIF(sub.name_ar,''), sub.name,'')";
+            schedule_join = format!("JOIN exam_schedules sch ON sch.exam_session_id=es.id AND (sch.org_id=es.org_id OR sch.org_id IS NULL) AND sch.id=${}
+                LEFT JOIN section_subjects ss ON ss.id=sch.section_subject_id AND ss.org_id=es.org_id
+                LEFT JOIN subjects sub ON sub.id=COALESCE(sch.subject_id,ss.subject_id) AND sub.org_id=es.org_id",values.len());
+            predicates.push_str(" AND (sec.exam_schedule_id=sch.id OR (sec.exam_schedule_id IS NULL AND NOT EXISTS (
+                    SELECT 1 FROM secret_numbers n WHERE (n.org_id=es.org_id OR n.org_id IS NULL) AND n.exam_session_id=es.id
+                      AND n.student_id=sec.student_id AND n.exam_schedule_id=sch.id)))
+                AND (COALESCE(sch.section_id,ss.section_id) IS NULL OR sn.section_id=COALESCE(sch.section_id,ss.section_id))
+                AND (sch.grade_level_id IS NULL OR sn.grade_level_id=sch.grade_level_id)");
+        }
+        let sql = format!("SELECT sec.secret_number,{subject} AS subject_name {identity}
+            FROM exam_sessions es
+            JOIN secret_numbers sec ON sec.exam_session_id=es.id AND (sec.org_id=es.org_id OR sec.org_id IS NULL)
+            LEFT JOIN seating_numbers sn ON sn.exam_session_id=es.id AND sn.student_id=sec.student_id
+                AND (sn.org_id=es.org_id OR sn.org_id IS NULL)
+            {joins} {schedule_join}
+            WHERE es.org_id=$1 {predicates} ORDER BY sec.secret_number");
         let rows = self
             .db
             .query_all(Statement::from_sql_and_values(
@@ -7120,16 +7397,19 @@ impl ReportDataProvider for SecretNumberReportDataProvider {
         for (index, row) in rows.iter().enumerate() {
             let mut data = serde_json::json!({
                 "sequence": index + 1,
-                "secret_number": row.try_get::<String>("", "secret_number").unwrap_or_default(),
-                "seating_number": row.try_get::<Option<String>>("", "seating_number").ok().flatten().unwrap_or_default(),
-                "room_name": row.try_get::<String>("", "room_name").unwrap_or_default(),
-                "subject_name": row.try_get::<String>("", "subject_name").unwrap_or_default(),
+                "secret_number": row.try_get::<String>("", "secret_number").map_err(|e| DomainError::Internal(e.to_string()))?,
+                "subject_name": row.try_get::<String>("", "subject_name").map_err(|e| DomainError::Internal(e.to_string()))?,
             });
             if self.reveal_identity {
-                data["student_name"] = serde_json::Value::String(
-                    row.try_get::<String>("", "student_name")
-                        .unwrap_or_default(),
-                );
+                for key in ["student_name", "room_name", "seating_number"] {
+                    data[key] = row
+                        .try_get::<Option<String>>("", key)
+                        .map_err(|e| DomainError::Internal(e.to_string()))?
+                        .unwrap_or_default()
+                        .into();
+                }
+            } else {
+                data["score"] = "".into();
             }
             data_rows.push(data);
         }
@@ -7175,6 +7455,17 @@ impl ReportDataProvider for SecretNumberReportDataProvider {
                 None,
             ),
         ];
+        if !self.reveal_identity {
+            columns.retain(|col| !matches!(col.key.as_str(), "seating_number" | "room_name"));
+            columns.push(col_def(
+                "score",
+                "Score",
+                "الدرجة",
+                ColumnDataType::Text,
+                "22%",
+                Some(ColumnAlign::Center),
+            ));
+        }
         if self.reveal_identity {
             columns.push(col_def(
                 "student_name",
@@ -7246,23 +7537,27 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
                 )
             })?;
 
+        let committee_id = parse_uuid_param(parameters, "committee_id")?;
         let rows = self
             .db
             .query_all(Statement::from_sql_and_values(
                 self.db.get_database_backend(),
                 r#"SELECT
                     sn.id, sn.seating_number,
+                    COALESCE(CAST(cm.id AS TEXT), CAST(r.id AS TEXT), '') as committee_group_key,
                     COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, st.student_number, '') as student_name,
-                    COALESCE(r.name, '') as room_name,
+                    COALESCE(r.name_ar,r.name,cm.name_ar,cm.name,'') as room_name,
                     COALESCE(es.name, '') as session_name
                 FROM seating_numbers sn
-                LEFT JOIN students st ON sn.student_id = st.id
-                LEFT JOIN persons p ON st.person_id = p.id
-                LEFT JOIN rooms r ON sn.room_id = r.id
+                JOIN students st ON sn.student_id = st.id AND st.org_id=$1
+                LEFT JOIN persons p ON st.person_id = p.id AND (p.org_id=$1 OR p.org_id IS NULL)
+                LEFT JOIN exam_committee_assignments ca ON ca.exam_session_id=sn.exam_session_id AND ca.org_id=$1 AND ca.student_id=sn.student_id AND ca.exam_schedule_id IS NULL
+                LEFT JOIN exam_committees cm ON cm.id=COALESCE(ca.committee_id,sn.committee_id) AND cm.org_id=$1 AND cm.exam_session_id=sn.exam_session_id
+                LEFT JOIN rooms r ON COALESCE(cm.room_id,sn.room_id) = r.id AND r.org_id=$1
                 LEFT JOIN exam_sessions es ON sn.exam_session_id = es.id
-                WHERE es.org_id = $1 AND es.id = $2
-                ORDER BY r.name, sn.seating_number LIMIT 5000"#,
-                vec![org_id.into(), exam_session_id.into()],
+                WHERE es.org_id = $1 AND es.id = $2 AND (sn.org_id=$1 OR sn.org_id IS NULL) AND (cm.id=$3 OR $3 IS NULL)
+                ORDER BY cm.sort_order,cm.id,r.name, sn.sort_order,sn.seating_number"#,
+                vec![org_id.into(), exam_session_id.into(), committee_id.into()],
             ))
             .await
             .map_err(|e| DomainError::Internal(format!("Exam attendance sheet query failed: {e}")))?;
@@ -7274,6 +7569,7 @@ impl ReportDataProvider for ExamAttendanceSheetDataProvider {
             seq += 1;
             data_rows.push(serde_json::json!({
                 "seq": seq,
+                "r_committee_id": row.try_get::<String>("", "committee_group_key").unwrap_or_default(),
                 "seating_number": row.try_get::<String>("", "seating_number").unwrap_or_default(),
                 "student_name": row.try_get::<String>("", "student_name").unwrap_or_default(),
                 "room_name": row.try_get::<String>("", "room_name").unwrap_or_default(),

@@ -21,12 +21,12 @@ import type { AttendanceDto } from "@/lib/api/types";
 import { useI18n } from "@/lib/i18n";
 import { formatDateKey } from "@/lib/i18n/format";
 import type { TranslationKey } from "@/lib/i18n/types";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import { useEffectiveContext } from "@/providers/effective-context";
 import { Check, Search, XMark } from "@orbis/icons/native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { memo, useCallback, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -636,7 +636,7 @@ export default function ClassAttendanceScreen() {
               }`}
             >
               {mutation.isPending ? (
-                <ActivityIndicator size="small" color="#ffffff" />
+                <LoadingIndicator size="sm" color="#ffffff" />
               ) : null}
               <Text
                 numberOfLines={1}

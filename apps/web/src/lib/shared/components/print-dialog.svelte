@@ -747,8 +747,9 @@ function updateConfigFromTemplate(template: Record<string, any>) {
   );
   const defaults = createDefaultMultiUpConfig(width, height);
   const preferences = getSavedPrintPreferences(printScopeKey, template.id);
+  const isExamCard = effectiveReportCode === "rep.exam.student-exam-card";
   const useTemplatePaper =
-    fullPageReport || (size !== "ID_CARD" && size !== "BADGE");
+    fullPageReport || (!isExamCard && size !== "ID_CARD" && size !== "BADGE");
   multiUpConfig = {
     ...defaults,
     ...(useTemplatePaper
@@ -890,7 +891,7 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
   previewError = null;
   try {
     const generatedBytes =
-      unifiedReport && !unifiedReport.preferBatchPrint
+      fullPageReport && unifiedReport
         ? await api.executeReport({
             reportCode: unifiedReport.reportCode,
             scope: effectiveUnifiedScope ?? unifiedReport.scope,
@@ -1533,6 +1534,11 @@ function applySuggestion(suggestion: MultiUpLayout) {
             </div>
           </div>
 
+          {:else if !fullPageReport && !preprintedA4 && effectiveReportCode}
+            <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>{m.common_print_multi_up_items_per_sheet()}</span>
+              <Badge variant="secondary" class="tabular-nums">{multiUpLayout.itemsPerSheet}</Badge>
+            </div>
           {/if}
           <Separator />
 
@@ -1614,7 +1620,7 @@ function applySuggestion(suggestion: MultiUpLayout) {
             <TabsContent value="layout" class="min-h-0 min-w-0 flex-1 flex items-center justify-center p-2 md:p-3 border border-border rounded-xl bg-muted/10 mt-2 overflow-hidden">
               <MultiUpPreview
                 layout={multiUpLayout}
-                totalRecords={effectiveEntityIds.length}
+                totalRecords={effectiveEntityIds.length || (effectiveReportCode ? multiUpLayout.itemsPerSheet : 0)}
                 cutLineWidthMm={multiUpConfig.cutLineWidthMm}
                 cutLineColor={multiUpConfig.cutLineColor}
                 sheetMargins={multiUpConfig.sheetMargins}

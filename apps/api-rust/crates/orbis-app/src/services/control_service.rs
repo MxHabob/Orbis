@@ -1185,6 +1185,40 @@ impl ControlService {
         self.seating_number_repo.delete(ctx, &seating).await
     }
 
+    pub async fn delete_seating_numbers_bulk(
+        &self,
+        ctx: &RequestContext,
+        ids: &[Uuid],
+    ) -> Result<usize, DomainError> {
+        self.permission_checker
+            .check(ctx, Permission::SeatingNumberGenerate)
+            .await?;
+        let mut deleted = 0usize;
+        let mut unlocked_sessions: HashSet<Uuid> = HashSet::new();
+        for &id in ids {
+            let Some(seating) = self.seating_number_repo.find_by_id(id).await? else {
+                continue;
+            };
+            if !unlocked_sessions.contains(&seating.exam_session_id) {
+                let session = self.get_session(ctx, seating.exam_session_id).await?;
+                if session.seating_locked {
+                    return Err(DomainError::Conflict(
+                        "Seating numbers are locked for this session".into(),
+                    ));
+                }
+                unlocked_sessions.insert(seating.exam_session_id);
+            }
+            if seating.is_locked {
+                return Err(DomainError::Conflict(
+                    "Seating numbers are locked for this session".into(),
+                ));
+            }
+            self.seating_number_repo.delete(ctx, &seating).await?;
+            deleted += 1;
+        }
+        Ok(deleted)
+    }
+
     // ------------------------------------------------------------------------
     // 5. Secret Numbers Engine (Independent, Preview & Generate & Handover)
     // ------------------------------------------------------------------------
@@ -2362,7 +2396,7 @@ pub fn compute_secret_plan_with_sort(
     config: &SecretGenerationConfig,
     sort_settings: &StudentSortSettings,
 ) -> Result<SecretPreviewResponse, DomainError> {
-    if config.length == 0 || config.length > 16 {
+    if config.length > 16 || (config.generation_mode != "sequential" && config.length == 0) {
         return Err(DomainError::Validation(
             "Secret number length must be between 1 and 16".into(),
         ));
@@ -2404,7 +2438,11 @@ pub fn compute_secret_plan_with_sort(
     if config.generation_mode == "sequential" {
         let mut cursor = config.start_number;
         while generated_pool.len() < need_count {
-            let token = format!("{prefix}{:0width$}{suffix}", cursor, width = config.length);
+            let token = if config.length == 0 {
+                format!("{prefix}{cursor}{suffix}")
+            } else {
+                format!("{prefix}{:0width$}{suffix}", cursor, width = config.length)
+            };
             cursor = cursor.saturating_add(config.step.max(1));
             if used_secrets.insert(token.clone()) {
                 generated_pool.push(token);
@@ -2704,7 +2742,6 @@ pub fn compute_committee_distribution(
         let pool_len = remaining_pool.len();
         let committee_count = remaining_committees_list.len().max(1);
         let recommended_per_committee = pool_len.div_ceil(committee_count);
-        let mut cursor = 0usize;
 
         if pool_len > total_capacity && !config.allow_capacity_override {
             warnings.push(format!(
@@ -2714,8 +2751,11 @@ pub fn compute_committee_distribution(
 
         let mut remaining_students = pool_len;
         let mut remaining_committees = remaining_committees_list.len();
+        let mut committee_slots: Vec<(&ExamCommittee, usize, usize)> =
+            Vec::with_capacity(remaining_committees_list.len());
+        let mut total_taken = 0usize;
 
-        for committee in remaining_committees_list {
+        for committee in &remaining_committees_list {
             let cap = committee.capacity.max(1) as usize;
             let pinned_in_comm = pinned
                 .iter()
@@ -2728,18 +2768,34 @@ pub fn compute_committee_distribution(
                 0
             };
             let take = if config.allow_capacity_override {
-                fair_share.min(pool_len.saturating_sub(cursor))
+                fair_share.min(pool_len.saturating_sub(total_taken))
             } else {
                 available
                     .min(fair_share)
-                    .min(pool_len.saturating_sub(cursor))
+                    .min(pool_len.saturating_sub(total_taken))
             };
             remaining_committees = remaining_committees.saturating_sub(1);
             remaining_students = remaining_students.saturating_sub(take);
+            total_taken += take;
+            committee_slots.push((committee, pinned_in_comm, take));
+        }
 
-            let slice = &remaining_pool[cursor..cursor + take];
-            cursor += take;
+        let max_groups = mixed_rules
+            .iter()
+            .map(|r| r.max_groups_per_committee)
+            .filter(|&m| m > 0)
+            .min()
+            .unwrap_or(0);
+        let allocated_slices = distribute_mixed_groups_proportionally(
+            &remaining_pool,
+            &committee_slots,
+            total_taken,
+            max_groups,
+        );
 
+        for ((committee, pinned_in_comm, _), slice) in
+            committee_slots.into_iter().zip(allocated_slices)
+        {
             let mut subgroup_counts_map: BTreeMap<String, usize> = BTreeMap::new();
             for (idx, c) in slice.iter().enumerate() {
                 used_student_ids.insert(c.student.id);
@@ -3251,4 +3307,316 @@ mod tests {
         assert_eq!(unique.len(), 25);
         assert!(plan.items.iter().all(|i| i.secret_number.starts_with("S-")));
     }
+
+    #[test]
+    fn mixed_groups_distributes_proportionally_across_existing_committees() {
+        let session = make_session();
+        let mut candidates = Vec::new();
+        for g in 0..4 {
+            let level = format!("grade_{}", g + 1);
+            for i in 0..30 {
+                candidates.push(make_candidate(
+                    g * 30 + i,
+                    &level,
+                    &level,
+                    &format!("طالب {g}-{i}"),
+                ));
+            }
+        }
+        let committees: Vec<ExamCommittee> = (0..4)
+            .map(|i| ExamCommittee {
+                id: Uuid::new_v4(),
+                org_id: session.org_id,
+                exam_session_id: session.id,
+                room_id: None,
+                code: format!("{}", i + 1),
+                name: format!("Room {}", i + 1),
+                name_ar: Some(format!("قاعة {}", i + 1)),
+                location: None,
+                capacity: 30,
+                committee_type: "mixed".into(),
+                rule_group: None,
+                sort_order: i as i32 + 1,
+                notes: None,
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+            })
+            .collect();
+        let cfg = CommitteeDistributionConfig {
+            exam_schedule_id: None,
+            start_committee_number: 1,
+            auto_create_committees: false,
+            rules: vec![CommitteeDistributionRule {
+                name: "Mixed".into(),
+                mode: "mixed_groups".into(),
+                levels: vec![],
+                section_ids: vec![],
+                max_capacity: 30,
+                max_groups_per_committee: 2,
+                strategy: "balanced_columns".into(),
+            }],
+            exclude_section_ids: vec![],
+            exclude_levels: vec![],
+            allow_capacity_override: false,
+        };
+
+        let (preview, _, assignments) =
+            compute_committee_distribution(&session, &candidates, &committees, &[], &cfg);
+        assert_eq!(preview.assigned_count, 120);
+        assert_eq!(assignments.len(), 120);
+        // Every committee must have multiple grades (not all of one grade in one room)
+        for summary in &preview.committees {
+            assert_eq!(summary.assigned_count, 30);
+            assert_eq!(summary.subgroups.len(), 2);
+            assert_eq!(summary.subgroups[0].count, 15);
+            assert_eq!(summary.subgroups[1].count, 15);
+        }
+    }
+}
+
+/// Hamilton (largest-remainder) integer apportionment of `total` across `weights`
+/// bounded by `caps` when provided.
+fn apportion_hamilton(total: usize, weights: &[usize], caps: Option<&[usize]>) -> Vec<usize> {
+    let n = weights.len();
+    if n == 0 || total == 0 {
+        return vec![0; n];
+    }
+    let mut alloc = vec![0usize; n];
+    let mut remaining = total;
+    let mut active: Vec<bool> = (0..n)
+        .map(|i| caps.is_none_or(|c| c[i] > 0) && weights[i] > 0)
+        .collect();
+
+    while remaining > 0 {
+        let sum_w: usize = (0..n).filter(|&i| active[i]).map(|i| weights[i]).sum();
+        if sum_w == 0 {
+            break;
+        }
+        let mut remainders: Vec<(usize, u128)> = Vec::new();
+        let mut distributed = 0usize;
+        for i in 0..n {
+            if !active[i] {
+                continue;
+            }
+            let num = (remaining as u128) * (weights[i] as u128);
+            let mut floor_share = (num / (sum_w as u128)) as usize;
+            let rem = num % (sum_w as u128);
+            if let Some(c) = caps {
+                let headroom = c[i].saturating_sub(alloc[i]);
+                if floor_share >= headroom {
+                    floor_share = headroom;
+                    active[i] = false;
+                }
+            }
+            alloc[i] += floor_share;
+            distributed += floor_share;
+            if active[i] {
+                remainders.push((i, rem));
+            }
+        }
+        remaining = remaining.saturating_sub(distributed);
+        if remaining == 0 {
+            break;
+        }
+        remainders.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        let mut progressed = false;
+        for (idx, _) in remainders {
+            if remaining == 0 {
+                break;
+            }
+            if let Some(c) = caps
+                && alloc[idx] >= c[idx]
+            {
+                active[idx] = false;
+                continue;
+            }
+            alloc[idx] += 1;
+            remaining -= 1;
+            progressed = true;
+            if let Some(c) = caps
+                && alloc[idx] >= c[idx]
+            {
+                active[idx] = false;
+            }
+        }
+        if !progressed {
+            break;
+        }
+    }
+    alloc
+}
+
+/// Distributes `remaining_pool` across `committee_slots` proportionally by grade/level,
+/// respecting `max_groups_per_committee` and interleaving seats within each committee.
+fn distribute_mixed_groups_proportionally<'a>(
+    remaining_pool: &[&'a CandidateRecord],
+    committee_slots: &[(&ExamCommittee, usize, usize)],
+    total_taken: usize,
+    max_groups_per_committee: usize,
+) -> Vec<Vec<&'a CandidateRecord>> {
+    let k = committee_slots.len();
+    if k == 0 || total_taken == 0 {
+        return vec![Vec::new(); k];
+    }
+
+    let mut groups_map: BTreeMap<String, Vec<&'a CandidateRecord>> = BTreeMap::new();
+    for &c in remaining_pool {
+        groups_map.entry(c.level_label.clone()).or_default().push(c);
+    }
+    let mut groups: Vec<Vec<&'a CandidateRecord>> = groups_map.into_values().collect();
+    let total_pool: usize = groups.iter().map(|g| g.len()).sum();
+
+    // If total_taken < total_pool, trim each group proportionally so every grade is represented fairly.
+    if total_taken < total_pool {
+        let weights: Vec<usize> = groups.iter().map(|g| g.len()).collect();
+        let kept = apportion_hamilton(total_taken, &weights, Some(&weights));
+        for (g, keep) in groups.iter_mut().zip(kept) {
+            g.truncate(keep);
+        }
+        groups.retain(|g| !g.is_empty());
+    }
+
+    let g_len = groups.len();
+    let effective_max = if max_groups_per_committee == 0 {
+        g_len.max(1)
+    } else {
+        max_groups_per_committee.max(2)
+    };
+    let chunk_size = if effective_max >= g_len {
+        g_len.max(1)
+    } else {
+        effective_max
+    };
+
+    let group_chunks: Vec<Vec<usize>> = (0..g_len)
+        .collect::<Vec<_>>()
+        .chunks(chunk_size)
+        .map(|c| c.to_vec())
+        .collect();
+
+    // Allocate committees to each group chunk proportionally to chunk student counts.
+    let chunk_student_counts: Vec<usize> = group_chunks
+        .iter()
+        .map(|ch| ch.iter().map(|&gi| groups[gi].len()).sum())
+        .collect();
+    let mut chunk_comm_counts = if k >= group_chunks.len() {
+        let mut base = vec![1usize; group_chunks.len()];
+        let extra = apportion_hamilton(k - group_chunks.len(), &chunk_student_counts, None);
+        for (b, e) in base.iter_mut().zip(extra) {
+            *b += e;
+        }
+        base
+    } else {
+        apportion_hamilton(k, &chunk_student_counts, None)
+    };
+
+    // Ensure any chunk with students has at least 1 committee when k >= 1.
+    for ci in 0..chunk_comm_counts.len() {
+        if chunk_comm_counts[ci] == 0
+            && chunk_student_counts[ci] > 0
+            && let Some(max_ci) = chunk_comm_counts
+                .iter()
+                .enumerate()
+                .max_by_key(|&(_, v)| v)
+                .map(|(idx, _)| idx)
+            && chunk_comm_counts[max_ci] > 1
+        {
+            chunk_comm_counts[max_ci] -= 1;
+            chunk_comm_counts[ci] += 1;
+        }
+    }
+
+    let mut per_committee_groups: Vec<Vec<Vec<&'a CandidateRecord>>> = vec![Vec::new(); k];
+    let mut group_cursors = vec![0usize; g_len];
+    let mut comm_offset = 0usize;
+
+    for (chunk_idx, g_indices) in group_chunks.iter().enumerate() {
+        let c_count = chunk_comm_counts[chunk_idx];
+        if c_count == 0 {
+            continue;
+        }
+        let c_end = (comm_offset + c_count).min(k);
+        let comm_caps: Vec<usize> = (comm_offset..c_end)
+            .map(|ci| committee_slots[ci].2)
+            .collect();
+        let mut comm_rem = comm_caps.clone();
+
+        for &gi in g_indices {
+            let remaining_in_group = groups[gi].len().saturating_sub(group_cursors[gi]);
+            if remaining_in_group == 0 {
+                continue;
+            }
+            let total_comm_rem: usize = comm_rem.iter().sum();
+            let to_place = remaining_in_group.min(total_comm_rem);
+            if to_place == 0 {
+                continue;
+            }
+            let shares = apportion_hamilton(to_place, &comm_rem, Some(&comm_rem));
+            for (local_ci, share) in shares.into_iter().enumerate() {
+                if share == 0 {
+                    continue;
+                }
+                let start = group_cursors[gi];
+                let slice = groups[gi][start..start + share].to_vec();
+                group_cursors[gi] += share;
+                comm_rem[local_ci] = comm_rem[local_ci].saturating_sub(share);
+                per_committee_groups[comm_offset + local_ci].push(slice);
+            }
+        }
+        comm_offset = c_end;
+    }
+
+    // Place any remaining unplaced students (due to chunk rounding) into any committee with spare capacity.
+    let mut comm_rem_all: Vec<usize> = (0..k)
+        .map(|ci| {
+            let used: usize = per_committee_groups[ci].iter().map(|v| v.len()).sum();
+            committee_slots[ci].2.saturating_sub(used)
+        })
+        .collect();
+    for gi in 0..g_len {
+        let remaining_in_group = groups[gi].len().saturating_sub(group_cursors[gi]);
+        if remaining_in_group == 0 {
+            continue;
+        }
+        let total_rem: usize = comm_rem_all.iter().sum();
+        let to_place = remaining_in_group.min(total_rem);
+        if to_place == 0 {
+            continue;
+        }
+        let shares = apportion_hamilton(to_place, &comm_rem_all, Some(&comm_rem_all));
+        for (ci, share) in shares.into_iter().enumerate() {
+            if share == 0 {
+                continue;
+            }
+            let start = group_cursors[gi];
+            let slice = groups[gi][start..start + share].to_vec();
+            group_cursors[gi] += share;
+            comm_rem_all[ci] = comm_rem_all[ci].saturating_sub(share);
+            per_committee_groups[ci].push(slice);
+        }
+    }
+
+    // Interleave students across groups inside each committee (round-robin seating).
+    per_committee_groups
+        .into_iter()
+        .map(|grp_lists| {
+            let total: usize = grp_lists.iter().map(|v| v.len()).sum();
+            let mut out = Vec::with_capacity(total);
+            let mut idx = 0usize;
+            loop {
+                let mut pushed = false;
+                for list in &grp_lists {
+                    if let Some(&student) = list.get(idx) {
+                        out.push(student);
+                        pushed = true;
+                    }
+                }
+                if !pushed {
+                    break;
+                }
+                idx += 1;
+            }
+            out
+        })
+        .collect()
 }

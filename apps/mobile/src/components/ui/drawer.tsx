@@ -284,6 +284,7 @@ export function Drawer({
             const shouldClose =
               (nextHeight < minSheetHeight - height * 0.14 &&
                 event.translationY > 0) ||
+              (event.translationY > 40 && event.velocityY > 900) ||
               (dragStart.value <= minSheetHeight + 2 && event.velocityY > 650);
             if (shouldClose) {
               sheetHeight.value = withTiming(

@@ -1372,3 +1372,49 @@ mod scope_tests {
         assert_eq!(b2.offset(), 200);
     }
 }
+
+/// Canonical design for each examination report, shared by seeding and execution.
+pub fn exam_template_code(code: &str) -> Option<&'static str> {
+    match code {
+        "rep.exam.seating-distribution" => Some("examinations.seating-distribution"),
+        "rep.exam.proctor-roster" => Some("examinations.proctor-roster"),
+        "rep.exam.secret-mapping" => Some("examinations.secret-mapping"),
+        "rep.exam.secret-marking-roster" => Some("examinations.secret-marking-roster"),
+        "rep.exam.unattended-log" => Some("examinations.unattended-log"),
+        "rep.exam.committee-distribution" => Some("examinations.committee-distribution"),
+        "rep.exam.seating-numbers" => Some("examinations.seating-numbers"),
+        "rep.exam.hall-attendance" => Some("examinations.hall-register"),
+        "rep.exam.committee-door-roster" => Some("examinations.committee-door-roster"),
+        "rep.exam.committee-door-sign" => Some("examinations.committee-door-sign"),
+        "rep.exam.secret-handover" => Some("examinations.secret-handover"),
+        "rep.exam.secret-grade-sheet" => Some("examinations.secret-grade-sheet"),
+        "rep.exam.control-grade-sheet" => Some("examinations.control-grade-sheet"),
+        "rep.exam.schedule-sheet" => Some("examinations.exam-schedule"),
+        "rep.exam.reconciliation-audit" => Some("examinations.control-reconciliation-audit"),
+        "rep.exam.student-exam-card" => Some("examinations.student-exam-card"),
+        "rep.exam.envelope-opening-form" => Some("exam.envelope-opening-form"),
+        "rep.exam.envelope-closing-form" => Some("exam.envelope-closing-form"),
+        _ => None,
+    }
+}
+
+/// Whether a template `document_type` is valid for report execution and binding.
+pub fn is_report_template_document_type(document_type: &str) -> bool {
+    matches!(
+        document_type.trim().to_ascii_uppercase().as_str(),
+        "REPORT"
+            | "EXAM_CARD"
+            | "EXAM_CONTROL"
+            | "EXAM_REGISTER"
+            | "GRADE_SHEET"
+            | "ACCOUNTING_REPORT"
+            | "STATEMENT"
+            | "FINANCE_REPORT"
+            | "MONTHLY_REPORT"
+            | "SCHEDULE"
+            | "CERTIFICATE"
+            | "TERM_CERTIFICATE"
+            | "ANNUAL_CERTIFICATE"
+            | "TRANSCRIPT"
+    )
+}

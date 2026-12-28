@@ -192,3 +192,50 @@ export async function deleteLiveSession(sessionId: string): Promise<void> {
     throw new Error("Failed to delete live session");
   }
 }
+
+export async function moderateLiveParticipant(
+  sessionId: string,
+  body: {
+    identity: string;
+    remove?: boolean;
+    can_publish_audio?: boolean;
+    can_publish_video?: boolean;
+    can_publish_data?: boolean;
+  },
+): Promise<void> {
+  const res = await api.client.post({
+    url: `/api/v1/live/sessions/${sessionId}/moderation/participant`,
+    body,
+  });
+  if (res.error) {
+    throw new Error("Failed to moderate participant");
+  }
+}
+
+export async function muteAllLiveParticipants(
+  sessionId: string,
+): Promise<{ muted_count: number }> {
+  const res = await api.client.post({
+    url: `/api/v1/live/sessions/${sessionId}/moderation/mute-all`,
+  });
+  if (res.error) {
+    throw new Error("Failed to mute participants");
+  }
+  return unwrapObject<{ muted_count: number }>(res.data);
+}
+
+export async function updateLiveRoomModeration(
+  sessionId: string,
+  body: { chat_locked: boolean; slow_mode_seconds?: number },
+): Promise<{ chat_locked: boolean; slow_mode_seconds: number }> {
+  const res = await api.client.post({
+    url: `/api/v1/live/sessions/${sessionId}/moderation/room`,
+    body,
+  });
+  if (res.error) {
+    throw new Error("Failed to update room moderation");
+  }
+  return unwrapObject<{ chat_locked: boolean; slow_mode_seconds: number }>(
+    res.data,
+  );
+}

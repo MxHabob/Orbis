@@ -712,6 +712,7 @@
   "common_print_multi_up_layout_2": "2 per sheet",
   "common_print_multi_up_layout_4": "4 per sheet (2×2)",
   "common_print_multi_up_layout_6": "6 per sheet",
+  "common_print_multi_up_layout_10": "10 per sheet",
   "common_print_multi_up_layout_auto": "Auto (1:1)",
   "common_print_multi_up_layout_custom": "Custom (Cols × Rows)",
   "common_print_multi_up_layout_mode": "Sheet Layout",

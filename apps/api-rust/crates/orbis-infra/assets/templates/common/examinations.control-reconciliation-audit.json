@@ -17,7 +17,12 @@
       "pageSetup": {
         "size": "A4",
         "orientation": "landscape",
-        "margins": { "top": 10, "bottom": 10, "left": 10, "right": 10 },
+        "margins": {
+          "top": 10,
+          "bottom": 10,
+          "left": 10,
+          "right": 10
+        },
         "unit": "mm"
       }
     },
@@ -40,84 +45,104 @@
               "textAlign": "center",
               "direction": "rtl"
             },
-            "position": { "x": 10, "y": 10, "width": 277, "height": 12 }
+            "position": {
+              "x": 10,
+              "y": 10,
+              "width": 277,
+              "height": 12
+            }
           },
           {
             "type": "Table",
             "id": "audit-table",
             "props": {
               "dataSource": "rows",
-              "columnsSource": "tableColumns",
               "columns": [
                 {
+                  "field": "seq",
                   "header": "#",
                   "headerAr": "م",
-                  "field": "seq",
-                  "width": "6%",
+                  "width": "4%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
-                  "header": "Stage",
-                  "headerAr": "المرحلة",
-                  "field": "stage",
-                  "width": "12%",
+                  "field": "exam_date",
+                  "header": "Exam date",
+                  "headerAr": "تاريخ الاختبار",
+                  "width": "10%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
+                  "field": "subject_name",
+                  "header": "Subject",
+                  "headerAr": "المادة",
+                  "width": "13%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "field": "section_name",
+                  "header": "Section",
+                  "headerAr": "الشعبة",
+                  "width": "10%",
+                  "alignment": "center",
+                  "headerAlignment": "center"
+                },
+                {
+                  "field": "total_candidates",
                   "header": "Candidates",
                   "headerAr": "المتقدمون",
-                  "field": "total_candidates",
-                  "width": "11%",
+                  "width": "9%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
+                  "field": "present_count",
                   "header": "Present",
                   "headerAr": "الحضور",
-                  "field": "present_count",
-                  "width": "10%",
+                  "width": "8%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
+                  "field": "absent_count",
                   "header": "Absent",
                   "headerAr": "الغياب",
-                  "field": "absent_count",
-                  "width": "10%",
+                  "width": "8%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
+                  "field": "graded_count",
                   "header": "Graded",
                   "headerAr": "المرصود",
-                  "field": "graded_count",
-                  "width": "10%",
+                  "width": "8%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
+                  "field": "passed_count",
                   "header": "Passed",
                   "headerAr": "الناجحون",
-                  "field": "passed_count",
-                  "width": "10%",
+                  "width": "8%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
+                  "field": "failed_count",
                   "header": "Failed",
                   "headerAr": "الراسبون",
-                  "field": "failed_count",
-                  "width": "10%",
+                  "width": "8%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 },
                 {
+                  "field": "approved_at",
                   "header": "Approved At",
                   "headerAr": "تاريخ الاعتماد",
-                  "field": "approved_at",
-                  "width": "21%",
+                  "width": "14%",
                   "alignment": "center",
                   "headerAlignment": "center"
                 }
@@ -141,7 +166,12 @@
                 "padding": 2
               }
             },
-            "position": { "x": 10, "y": 26, "width": 277, "height": 150 }
+            "position": {
+              "x": 10,
+              "y": 26,
+              "width": 277,
+              "height": 150
+            }
           },
           {
             "type": "Text",
@@ -155,7 +185,12 @@
               "textAlign": "center",
               "direction": "rtl"
             },
-            "position": { "x": 10, "y": 182, "width": 277, "height": 12 }
+            "position": {
+              "x": 10,
+              "y": 182,
+              "width": 277,
+              "height": 12
+            }
           }
         ]
       }

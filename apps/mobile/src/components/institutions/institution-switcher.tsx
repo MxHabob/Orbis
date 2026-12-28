@@ -8,8 +8,9 @@
 import { BuildingOffice, ChevronDown, Plus } from "@orbis/icons/native";
 import { useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { LinkedInstitutionsSheet } from "@/components/institutions/linked-institutions-sheet";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -121,7 +122,7 @@ export function InstitutionSwitcher({
               {organizationName}
             </Text>
             {isSwitching ? (
-              <ActivityIndicator size="small" color={theme.primary} />
+              <LoadingIndicator size="sm" color={theme.primary} />
             ) : (
               <ChevronDown size={16} color={theme.textSecondary} />
             )}

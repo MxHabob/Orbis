@@ -1,10 +1,23 @@
-import { Pencil, Trash } from "@orbis/icons/native";
-import React from "react";
-import { View } from "react-native";
+import {
+  EllipsisHorizontal,
+  Pencil,
+  Play,
+  Trash,
+  XMark,
+} from "@orbis/icons/native";
+import React, { memo } from "react";
+import { Pressable, View } from "react-native";
 import { Divider } from "@/components/layout/divider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/drop-down-menu";
 import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/use-theme";
 import type { MobileLiveSession } from "@/lib/api/live";
@@ -22,7 +35,7 @@ export interface LiveSessionCardProps {
   onCancel: (sessionId: string) => void;
 }
 
-export function LiveSessionCard({
+export const LiveSessionCard = memo(function LiveSessionCard({
   session,
   canManage,
   isBusy = false,
@@ -37,8 +50,9 @@ export function LiveSessionCard({
   const theme = useTheme();
 
   const title = isArabic && session.title_ar ? session.title_ar : session.title;
-  const isJoinable =
-    session.status !== "ended" && session.status !== "cancelled";
+  const isLive = session.status === "live";
+  const isScheduled = session.status === "scheduled";
+  const isJoinable = isLive || isScheduled;
   const showFooter = canManage || isJoinable;
 
   function statusLabel(status: string): string {
@@ -64,10 +78,10 @@ export function LiveSessionCard({
     return "outline";
   }
 
-  function providerLabel(provider: string): string {
+  function externalProviderLabel(provider: string): string | null {
     switch (provider) {
       case "livekit":
-        return t("live_provider_livekit");
+        return null;
       case "external_zoom":
         return t("live_provider_zoom");
       case "external_meet":
@@ -79,108 +93,123 @@ export function LiveSessionCard({
     }
   }
 
+  const externalProvider = externalProviderLabel(session.provider);
+  const subtitleParts = [
+    session.scheduled_start_at ? formatDate(session.scheduled_start_at) : null,
+    externalProvider,
+  ].filter(Boolean);
+
   return (
     <Card padding="none" className="overflow-hidden">
-      {/* Header */}
-      <View className="flex-row items-center justify-between gap-2 px-four pt-three pb-two">
-        <Text
-          numberOfLines={2}
-          className="flex-1 text-sm font-bold leading-snug text-foreground"
-        >
-          {title}
-        </Text>
-        <Badge size="sm" variant={statusBadgeVariant(session.status)}>
-          {statusLabel(session.status)}
-        </Badge>
-      </View>
+      <View className="gap-1.5 px-four pb-three pt-three">
+        <View className="flex-row items-start justify-between gap-2">
+          <View className="min-w-0 flex-1 flex-row items-center gap-2">
+            {isLive ? (
+              <View
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ backgroundColor: theme.success }}
+              />
+            ) : null}
+            <Text
+              numberOfLines={2}
+              className="flex-1 text-[15px] font-bold leading-snug text-foreground"
+            >
+              {title}
+            </Text>
+          </View>
+          <Badge size="sm" variant={statusBadgeVariant(session.status)}>
+            {statusLabel(session.status)}
+          </Badge>
+        </View>
 
-      {/* Metadata */}
-      <View className="flex-row flex-wrap items-center gap-2 px-four pb-three">
-        <Badge size="sm" variant="secondary">
-          {providerLabel(session.provider)}
-        </Badge>
-        {session.scheduled_start_at ? (
-          <Text className="text-xs text-muted-foreground">
-            {formatDate(session.scheduled_start_at)}
+        {subtitleParts.length > 0 ? (
+          <Text numberOfLines={1} className="text-xs text-muted-foreground">
+            {subtitleParts.join(" · ")}
           </Text>
         ) : null}
       </View>
 
-      {/* Actions Footer */}
       {showFooter ? (
         <>
           <Divider />
-          <View className="flex-row flex-wrap items-center justify-between gap-2 px-four py-2.5">
-            {canManage ? (
-              <Button
-                variant="destructive"
-                size="icon-xs"
-                disabled={isBusy}
-                accessibilityLabel={t("common_delete")}
-                icon={<Trash size={13} color={theme.destructiveForeground} />}
-                onPress={() => onDelete(session)}
-              />
-            ) : (
-              <View />
-            )}
-
-            <View className="flex-row flex-wrap items-center gap-1.5">
-              {canManage ? (
-                <Button
-                  variant="outline"
-                  size="icon-xs"
-                  disabled={isBusy}
-                  accessibilityLabel={t("live_edit_session")}
-                  icon={<Pencil size={13} color={theme.foreground} />}
-                  onPress={() => onEdit(session)}
-                />
-              ) : null}
-
-              {canManage && session.status === "scheduled" ? (
-                <>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={isBusy}
-                    onPress={() => onCancel(session.id)}
-                  >
-                    {t("common_cancel")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    disabled={isBusy}
-                    onPress={() => onStart(session.id)}
-                  >
-                    {t("live_start")}
-                  </Button>
-                </>
-              ) : null}
-
-              {canManage && session.status === "live" ? (
-                <Button
-                  variant="destructive"
-                  size="xs"
-                  disabled={isBusy}
-                  onPress={() => onEnd(session.id)}
-                >
-                  {t("live_end")}
-                </Button>
-              ) : null}
-
+          <View className="flex-row items-center justify-between gap-2 px-four py-2.5">
+            <View className="flex-1 flex-row items-center gap-2">
               {isJoinable ? (
                 <Button
-                  size="xs"
+                  size="sm"
+                  variant={isLive ? "primary" : "secondary"}
                   disabled={isBusy}
                   onPress={() => onJoin(session)}
                 >
                   {t("live_join")}
                 </Button>
               ) : null}
+              {canManage && isScheduled ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={isBusy}
+                  onPress={() => onStart(session.id)}
+                >
+                  {t("live_start")}
+                </Button>
+              ) : null}
             </View>
+
+            {canManage ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("live_edit_session")}
+                    disabled={isBusy}
+                    hitSlop={6}
+                    className="h-10 w-10 items-center justify-center rounded-full border border-border bg-card active:opacity-75"
+                  >
+                    <EllipsisHorizontal size={18} color={theme.foreground} />
+                  </Pressable>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent menuWidth={190}>
+                  {isScheduled ? (
+                    <DropdownMenuItem
+                      icon={<Play size={16} color={theme.foreground} />}
+                      onSelect={() => onStart(session.id)}
+                    >
+                      {t("live_start")}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {isLive ? (
+                    <DropdownMenuItem
+                      icon={<XMark size={16} color={theme.destructive} />}
+                      onSelect={() => onEnd(session.id)}
+                    >
+                      {t("live_end")}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {isScheduled ? (
+                    <DropdownMenuItem onSelect={() => onCancel(session.id)}>
+                      {t("common_cancel")}
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem
+                    icon={<Pencil size={16} color={theme.foreground} />}
+                    onSelect={() => onEdit(session)}
+                  >
+                    {t("live_edit_session")}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    icon={<Trash size={16} color={theme.destructive} />}
+                    onSelect={() => onDelete(session)}
+                  >
+                    {t("common_delete")}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
           </View>
         </>
       ) : null}
     </Card>
   );
-}
+});

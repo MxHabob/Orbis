@@ -40,6 +40,7 @@ class LiveSessionModule : Module() {
   private var active = false
   private var allowPip = false
   private var owner: ComponentActivity? = null
+  private var receiverRegistered = false
   private var stopLabel = ""
   private var mediaSettings: MediaSettings? = null
   private var requestedMedia: MediaSettings? = null
@@ -89,14 +90,19 @@ class LiveSessionModule : Module() {
     if (Build.VERSION.SDK_INT >= 26) {
       owner?.let { activity ->
         if (!activity.isDestroyed && activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-          activity.setPictureInPictureParams(pipParams(activity))
+          runCatching { activity.setPictureInPictureParams(pipParams(activity)) }
         }
       }
     }
-    owner?.unregisterReceiver(receiver)
-    owner?.removeOnPictureInPictureModeChangedListener(listener)
+    if (receiverRegistered) {
+      runCatching { owner?.unregisterReceiver(receiver) }
+      receiverRegistered = false
+    }
+    runCatching { owner?.removeOnPictureInPictureModeChangedListener(listener) }
     owner = null
-    appContext.reactContext?.let { it.stopService(Intent(it, LiveSessionService::class.java)) }
+    runCatching {
+      appContext.reactContext?.let { it.stopService(Intent(it, LiveSessionService::class.java)) }
+    }
   }
 
   // Only media changes require service updates. PiP actions and sheets are independent.
@@ -140,11 +146,17 @@ class LiveSessionModule : Module() {
       val activity = appContext.currentActivity as? ComponentActivity
         ?: owner ?: return@AsyncFunction false
       if (owner !== activity) {
-        owner?.removeOnPictureInPictureModeChangedListener(listener)
-        owner?.unregisterReceiver(receiver)
-        ContextCompat.registerReceiver(activity, receiver, IntentFilter(stopAction), ContextCompat.RECEIVER_NOT_EXPORTED)
+        runCatching { owner?.removeOnPictureInPictureModeChangedListener(listener) }
+        if (receiverRegistered) {
+          runCatching { owner?.unregisterReceiver(receiver) }
+          receiverRegistered = false
+        }
+        runCatching {
+          ContextCompat.registerReceiver(activity, receiver, IntentFilter(stopAction), ContextCompat.RECEIVER_NOT_EXPORTED)
+          receiverRegistered = true
+        }
         owner = activity
-        activity.addOnPictureInPictureModeChangedListener(listener)
+        runCatching { activity.addOnPictureInPictureModeChangedListener(listener) }
       }
       active = true
       stopLabel = options.stopLabel
@@ -152,7 +164,7 @@ class LiveSessionModule : Module() {
         activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
       allowPip = supported && options.allowPip
       if (Build.VERSION.SDK_INT >= 26 && supported) {
-        activity.setPictureInPictureParams(pipParams(activity))
+        runCatching { activity.setPictureInPictureParams(pipParams(activity)) }
       }
       updateMedia(activity, MediaSettings(options.mic, options.camera, options.title))
       supported

@@ -2932,6 +2932,7 @@ export interface OrbisApiClient {
   listSeating(sessionId: string): Promise<SeatingDto[]>;
   generateSeating(req: GenerateSeatingRequest): Promise<SeatingDto[]>;
   deleteSeating(id: string): Promise<void>;
+  bulkDeleteSeating(ids: string[]): Promise<{ deleted: number }>;
   previewSecrets(req: GenerateSecretsRequest): Promise<SecretPreviewDto>;
   listSecrets(sessionId: string, scheduleId?: string): Promise<SecretDto[]>;
   generateSecrets(req: GenerateSecretsRequest): Promise<SecretDto[]>;
@@ -3369,6 +3370,21 @@ export interface OrbisApiClient {
     sessionId: string,
     mode?: import("./domains/live").LiveJoinMode,
   ): Promise<import("./domains/live").JoinTokenResponseDto>;
+  moderateLiveParticipant(
+    sessionId: string,
+    body: {
+      identity: string;
+      remove?: boolean;
+      can_publish_audio?: boolean;
+      can_publish_video?: boolean;
+      can_publish_data?: boolean;
+    },
+  ): Promise<void>;
+  muteAllLiveParticipants(sessionId: string): Promise<{ muted_count: number }>;
+  updateLiveRoomModeration(
+    sessionId: string,
+    body: { chat_locked: boolean; slow_mode_seconds?: number },
+  ): Promise<{ chat_locked: boolean; slow_mode_seconds: number }>;
 
   // ── ORBIS LEARNING ──────────────────────────────────────
   listLearningCourses(
