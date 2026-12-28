@@ -528,7 +528,7 @@ function cellStyle(row: GridRow): string {
 }
 
 async function handleSave() {
-  if (!scheduleId || !isDirty) return;
+  if (!activeScheduleId || !isDirty) return;
   const compMap = new Map(activeComponents.map((c) => [c.code, c]));
   const byComp = new Map<
     string,
@@ -586,7 +586,7 @@ async function handleSave() {
     for (const [compCode, entries] of byComp) {
       if (entries.length === 0) continue;
       const receipt = await batchMutation.mutateAsync({
-        scheduleId,
+        scheduleId: activeScheduleId,
         data: {
           component_code: compCode,
           entries,
@@ -596,7 +596,11 @@ async function handleSave() {
     }
     draftEdits = {};
     await queryClient.invalidateQueries({
-      queryKey: [...queryKeys.exam.all, "secret-grades-matrix", scheduleId],
+      queryKey: [
+        ...queryKeys.exam.all,
+        "secret-grades-matrix",
+        activeScheduleId,
+      ],
     });
     toast.success(
       m.exams_secret_saved_count({
@@ -611,7 +615,11 @@ async function handleSave() {
 async function handleSecretsGenerated() {
   if (!selectedSchedule) return;
   await queryClient.invalidateQueries({
-    queryKey: [...queryKeys.exam.all, "secret-grades", selectedSchedule.id],
+    queryKey: [
+      ...queryKeys.exam.all,
+      "secret-grades-matrix",
+      selectedSchedule.id,
+    ],
   });
   if (canRevealSecrets) {
     await queryClient.invalidateQueries({
@@ -661,7 +669,7 @@ async function handleSecretsGenerated() {
         icon={Refresh}
         variant="outline"
         size="sm"
-        disabled={!scheduleId}
+        disabled={!activeScheduleId}
         actions={toolbarSplitActions}
         onprimary={() => secretGradesQuery.refetch()}
       />
@@ -684,7 +692,7 @@ async function handleSecretsGenerated() {
 
   <!-- Blind Grading Spreadsheet Grid -->
   <div class="min-h-[440px] flex-1 overflow-hidden rounded-md border border-border/80 bg-card">
-    {#if !scheduleId}
+    {#if !activeScheduleId}
       <EmptyState
         title={m.exams_secret_select_schedule()}
         description={m.exams_seating_empty_no_schedules()}
@@ -746,7 +754,7 @@ async function handleSecretsGenerated() {
         onCommitted={async () => {
           isImportOpen = false;
           await queryClient.invalidateQueries({
-            queryKey: [...queryKeys.exam.all, "secret-grades", scheduleId],
+            queryKey: [...queryKeys.exam.all, "secret-grades-matrix", activeScheduleId],
           });
         }}
       />

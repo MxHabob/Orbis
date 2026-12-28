@@ -37,6 +37,7 @@ import { createAllEmployeesQuery } from "#lib/features/employees/queries";
 import { createStudentsQuery } from "#lib/features/students/queries";
 import {
   createDeleteProctorMutation,
+  createBulkDeleteSeatingMutation,
   createDeleteSeatingMutation,
   createExamProctorsQuery,
   createExamSeatingQuery,
@@ -278,6 +279,7 @@ export function createExamSessionStudioState(
   const updateSessionMutation = createUpdateSessionMutation();
   const updateExamHallMutation = createUpdateExamHallMutation(getOrgId);
   const generateSeatingMutation = createGenerateSeatingMutation();
+  const bulkDeleteSeatingMutation = createBulkDeleteSeatingMutation();
   const deleteSeatingMutation = createDeleteSeatingMutation();
   const deleteProctorMutation = createDeleteProctorMutation();
 
@@ -520,11 +522,10 @@ export function createExamSessionStudioState(
   async function deleteSeatingIds(ids: string[]) {
     if (!session || ids.length === 0) return false;
     try {
-      await Promise.all(
-        ids.map((id) =>
-          deleteSeatingMutation.mutateAsync({ id, sessionId: session.id }),
-        ),
-      );
+      await bulkDeleteSeatingMutation.mutateAsync({
+        ids,
+        sessionId: session.id,
+      });
       toast.success(m.common_alert_deleted_successfully());
       return true;
     } catch (err) {

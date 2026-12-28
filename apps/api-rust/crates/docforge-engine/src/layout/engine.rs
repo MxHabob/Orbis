@@ -504,6 +504,90 @@ impl<'a> LayoutEngine<'a> {
 
 // ── Table Pagination Helper ────────────────────────────────────
 
+fn compute_table_rows_per_page(
+    pos: &crate::model::document::Position,
+    show_header: bool,
+    style: Option<&crate::model::nodes::TableStyle>,
+    page_height: f32,
+    bottom_margin: f32,
+) -> usize {
+    let table_y = mm_to_pt(pos.y);
+    let max_bottom = (page_height - bottom_margin).max(table_y + 20.0);
+    let pos_height_mm = pos
+        .height
+        .as_ref()
+        .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse::<f64>().ok()));
+    let avail_h = match pos_height_mm {
+        Some(h) if h > 0.0 => mm_to_pt(h).min(max_bottom - table_y),
+        _ => max_bottom - table_y,
+    };
+    let header_font_size = style.and_then(|s| s.header_font_size).unwrap_or(9.0) as f32;
+    let padding = style.and_then(|s| s.padding).unwrap_or(3.5) as f32;
+    let header_h = if show_header {
+        style
+            .and_then(|s| s.header_height)
+            .unwrap_or_else(|| (header_font_size as f64 * 1.35 + padding as f64 * 2.0).max(22.0))
+            as f32
+    } else {
+        0.0
+    };
+    let row_h = style.and_then(|s| s.row_height).unwrap_or(20.0).max(6.0) as f32;
+    ((avail_h - header_h) / row_h).floor().max(1.0) as usize
+}
+
+fn find_first_table_capacity(
+    node: &TemplateNode,
+    page_height: f32,
+    bottom_margin: f32,
+) -> Option<usize> {
+    match node {
+        TemplateNode::Table(t) => {
+            let pos = t.position.as_ref()?;
+            let (show_header, style) = match &t.props {
+                crate::model::nodes::TablePropsWrapper::Typed(p) => {
+                    (p.show_header, p.style.as_ref())
+                }
+                crate::model::nodes::TablePropsWrapper::Legacy(_) => (true, None),
+            };
+            Some(compute_table_rows_per_page(
+                pos,
+                show_header,
+                style,
+                page_height,
+                bottom_margin,
+            ))
+        }
+        TemplateNode::Page(p) => p
+            .children
+            .iter()
+            .find_map(|c| find_first_table_capacity(c, page_height, bottom_margin)),
+        TemplateNode::Frame(f) => f
+            .children
+            .iter()
+            .find_map(|ch| find_first_table_capacity(ch, page_height, bottom_margin)),
+        TemplateNode::Grid(g) => g
+            .children
+            .iter()
+            .find_map(|ch| find_first_table_capacity(ch, page_height, bottom_margin)),
+        _ => None,
+    }
+}
+
+/// Computes how many data rows fit in the template's first table per page.
+pub fn table_rows_per_page(doc: &TemplateDocument) -> Option<usize> {
+    let (_, page_height) = get_page_dimensions(&doc.meta.page_setup);
+    let bottom_margin = mm_to_pt(doc.meta.page_setup.margins.bottom);
+    if !doc.pages.is_empty() {
+        doc.pages.iter().find_map(|p| {
+            p.children
+                .iter()
+                .find_map(|c| find_first_table_capacity(c, page_height, bottom_margin))
+        })
+    } else {
+        find_first_table_capacity(&doc.root, page_height, bottom_margin)
+    }
+}
+
 fn paginate_table_pages(
     pages_nodes: Vec<Vec<EvaluatedNode>>,
     page_height: f32,
@@ -520,28 +604,13 @@ fn paginate_table_pages(
                 return None;
             }
             let pos = t.position.as_ref()?;
-            let table_y = mm_to_pt(pos.y);
-            let max_bottom = (page_height - bottom_margin).max(table_y + 20.0);
-            let pos_height_mm = pos
-                .height
-                .as_ref()
-                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse::<f64>().ok()));
-            let avail_h = match pos_height_mm {
-                Some(h) if h > 0.0 => mm_to_pt(h).min(max_bottom - table_y),
-                _ => max_bottom - table_y,
-            };
-            let style = t.props.style.as_ref();
-            let header_font_size = style.and_then(|s| s.header_font_size).unwrap_or(9.0) as f32;
-            let padding = style.and_then(|s| s.padding).unwrap_or(3.5) as f32;
-            let header_h = if t.props.show_header {
-                style.and_then(|s| s.header_height).unwrap_or_else(|| {
-                    (header_font_size as f64 * 1.35 + padding as f64 * 2.0).max(22.0)
-                }) as f32
-            } else {
-                0.0
-            };
-            let row_h = style.and_then(|s| s.row_height).unwrap_or(20.0).max(6.0) as f32;
-            let rows_per_page = ((avail_h - header_h) / row_h).floor().max(1.0) as usize;
+            let rows_per_page = compute_table_rows_per_page(
+                pos,
+                t.props.show_header,
+                t.props.style.as_ref(),
+                page_height,
+                bottom_margin,
+            );
             if rows.len() > rows_per_page {
                 Some((idx, rows_per_page))
             } else {
@@ -1551,7 +1620,7 @@ pub fn layout_table_elements(
                     },
                     line_height: font_size * 1.2,
                     clip: true,
-                    auto_shrink: false,
+                    auto_shrink: style.is_some_and(|style| style.auto_shrink),
                 }));
             }
 
@@ -2583,6 +2652,7 @@ mod tests {
             fit_to_bounds: false,
             direction: Some("rtl".to_string()),
             style: Some(TableStyle {
+                auto_shrink: false,
                 border_color: Some("#334155".to_string()),
                 border_width: Some(1.0),
                 header_bg_color: Some("#e2e8f0".to_string()),

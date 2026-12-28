@@ -1,5 +1,10 @@
 import { configureLiveAudio, routeAudio } from "@/lib/live/audio-routing";
 import {
+  moderateLiveParticipant,
+  muteAllLiveParticipants,
+  updateLiveRoomModeration,
+} from "@/lib/api/live";
+import {
   AudioSession,
   LiveKitRoom,
   VideoTrack,
@@ -11,7 +16,7 @@ import {
   useParticipants,
   useTracks,
 } from "@livekit/react-native";
-import { Users } from "@orbis/icons/native";
+import { Camera, Users } from "@orbis/icons/native";
 import { usePathname, useRouter } from "expo-router";
 import {
   DisconnectReason,
@@ -32,12 +37,13 @@ import React, {
 import {
   Alert,
   BackHandler,
+  FlatList,
   Platform,
   Pressable,
-  ScrollView,
   View,
   useWindowDimensions,
 } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { ensureMediaPermission } from "@/lib/live/media-permission";
 import { selectStageTracks } from "@/lib/live/stage-tracks";
 import { useLiveBackground } from "@/lib/live/use-live-background";
@@ -67,7 +73,7 @@ import {
 } from "@/lib/live/preferences";
 
 const STAGE_SOURCES = [Track.Source.Camera, Track.Source.ScreenShare];
-const LIVE_ROOM_OPTIONS = { adaptiveStream: true };
+const LIVE_ROOM_OPTIONS = { adaptiveStream: true, dynacast: true };
 const IOS_PIP_OPTIONS = {
   enabled: true,
   startAutomatically: true,
@@ -83,10 +89,11 @@ function ensureWebRtcGlobals() {
 }
 
 function LiveClassroomStage({
+  sessionId,
   title,
   role,
-  canPublishAudio,
-  canPublishVideo,
+  canPublishAudio: initialCanPublishAudio,
+  canPublishVideo: initialCanPublishVideo,
   canPublishScreen,
   initialPreferences,
   onLeave,
@@ -94,6 +101,7 @@ function LiveClassroomStage({
   onMinimize,
   onRestore,
 }: {
+  sessionId: string;
   title: string;
   role: string;
   canPublishAudio: boolean;
@@ -144,20 +152,41 @@ function LiveClassroomStage({
   const tracks = useTracks(STAGE_SOURCES);
 
   const isHost = role === "host";
+  const [liveCanPublishAudio, setLiveCanPublishAudio] = useState(
+    initialCanPublishAudio,
+  );
+  const [liveCanPublishVideo, setLiveCanPublishVideo] = useState(
+    initialCanPublishVideo,
+  );
+  const canPublishAudio =
+    isHost ||
+    (connectionState === ConnectionState.Connected
+      ? (localParticipant.permissions?.canPublish ?? liveCanPublishAudio)
+      : liveCanPublishAudio);
+  const canPublishVideo =
+    isHost ||
+    (connectionState === ConnectionState.Connected
+      ? (localParticipant.permissions?.canPublish ?? liveCanPublishVideo)
+      : liveCanPublishVideo);
+
   const [facingMode, setFacingMode] = useState<"user" | "environment">(
     initialPreferences?.facingMode ?? "user",
   );
   const [micWanted, setMicWanted] = useState(
-    canPublishAudio ? (initialPreferences?.joinMicOn ?? false) : false,
+    initialCanPublishAudio ? (initialPreferences?.joinMicOn ?? false) : false,
   );
   const [camWanted, setCamWanted] = useState(
-    canPublishVideo ? (initialPreferences?.joinCamOn ?? false) : false,
+    initialCanPublishVideo ? (initialPreferences?.joinCamOn ?? false) : false,
   );
   const [speakerOn, setSpeakerOn] = useState(
     initialPreferences?.speakerOn ?? true,
   );
+  const [audioOnlyMode, setAudioOnlyMode] = useState(false);
+  const [chatLocked, setChatLocked] = useState(false);
+  const [slowModeSeconds, setSlowModeSeconds] = useState(0);
   const [handRaised, setHandRaised] = useState(false);
-  const [raisedHands, setRaisedHands] = useState<Record<string, boolean>>({});
+  const handRaisedAt = useRef<number>(0);
+  const [raisedHands, setRaisedHands] = useState<Record<string, number>>({});
   const [pinnedKey, setPinnedKey] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [participantsOpen, setParticipantsOpen] = useState(false);
@@ -167,17 +196,94 @@ function LiveClassroomStage({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [togglingCam, setTogglingCam] = useState(false);
   const [togglingMic, setTogglingMic] = useState(false);
+
+  useEffect(() => {
+    function syncMetadata(raw?: string) {
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw) as {
+          chatLocked?: boolean;
+          slowModeSeconds?: number;
+        };
+        if (typeof parsed.chatLocked === "boolean") {
+          setChatLocked(parsed.chatLocked);
+        }
+        if (typeof parsed.slowModeSeconds === "number") {
+          setSlowModeSeconds(parsed.slowModeSeconds);
+        }
+      } catch {
+        // Ignore non-JSON metadata
+      }
+    }
+    syncMetadata(liveRoom.metadata);
+    const onMetadataChanged = (metadata: string) => syncMetadata(metadata);
+    const onPermissionsChanged = (
+      _prev: unknown,
+      participant: {
+        isLocal?: boolean;
+        permissions?: { canPublish?: boolean };
+      },
+    ) => {
+      if (!participant?.isLocal) return;
+      const allowed = Boolean(participant.permissions?.canPublish);
+      setLiveCanPublishAudio(allowed);
+      if (!allowed) {
+        setLiveCanPublishVideo(false);
+        setMicWanted(false);
+        setCamWanted(false);
+      }
+      toast({
+        message: allowed ? t("live_allow_speak") : t("live_revoke_speak"),
+        variant: "info",
+        duration: 2000,
+      });
+    };
+    const onParticipantConnected = () => {
+      if (!handRaisedAt.current) return;
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({
+          type: "hand",
+          raised: true,
+          ts: handRaisedAt.current,
+        }),
+      );
+      void localParticipant
+        .publishData(bytes, { reliable: true })
+        .catch(() => {});
+    };
+
+    liveRoom.on(RoomEvent.RoomMetadataChanged, onMetadataChanged);
+    liveRoom.on(RoomEvent.ParticipantPermissionsChanged, onPermissionsChanged);
+    liveRoom.on(RoomEvent.ParticipantConnected, onParticipantConnected);
+    return () => {
+      liveRoom.off(RoomEvent.RoomMetadataChanged, onMetadataChanged);
+      liveRoom.off(
+        RoomEvent.ParticipantPermissionsChanged,
+        onPermissionsChanged,
+      );
+      liveRoom.off(RoomEvent.ParticipantConnected, onParticipantConnected);
+    };
+  }, [liveRoom, localParticipant, t, toast]);
+
   useDataChannel((msg) => {
     try {
       const parsed = JSON.parse(new TextDecoder().decode(msg.payload)) as {
         type?: string;
         raised?: boolean;
+        ts?: number;
       };
+      if (parsed.type === "lower_all_hands") {
+        handRaisedAt.current = 0;
+        setHandRaised(false);
+        setRaisedHands({});
+        return;
+      }
       if (parsed.type === "hand" && msg.from?.identity) {
         const senderId = msg.from.identity;
+        const ts = parsed.raised === true ? (parsed.ts ?? Date.now()) : 0;
         setRaisedHands((prev) => ({
           ...prev,
-          [senderId]: Boolean(parsed.raised),
+          [senderId]: ts,
         }));
       }
     } catch {
@@ -201,6 +307,11 @@ function LiveClassroomStage({
       }
       if (connectionState === ConnectionState.Disconnected) return;
       await localParticipant.setMicrophoneEnabled(next);
+      toast({
+        message: next ? t("prejoin_mic_on") : t("prejoin_mic_off"),
+        variant: "info",
+        duration: 1500,
+      });
     } catch (err) {
       setMicWanted(!next);
       toast.error(err instanceof Error ? err.message : t("common_error"));
@@ -229,6 +340,11 @@ function LiveClassroomStage({
       } else {
         await localParticipant.setCameraEnabled(false);
       }
+      toast({
+        message: next ? t("prejoin_cam_on") : t("prejoin_cam_off"),
+        variant: "info",
+        duration: 1500,
+      });
     } catch (err) {
       setCamWanted(!next);
       toast.error(err instanceof Error ? err.message : t("common_error"));
@@ -260,6 +376,11 @@ function LiveClassroomStage({
         });
       }
       setFacingMode(nextFacing);
+      toast({
+        message: t("live_flip_camera"),
+        variant: "info",
+        duration: 1500,
+      });
       void saveMobileLivePreferences({
         facingMode: nextFacing,
         speakerOn,
@@ -282,6 +403,11 @@ function LiveClassroomStage({
     setSharingBusy(true);
     try {
       await localParticipant.setScreenShareEnabled(enabled);
+      toast({
+        message: enabled ? t("live_screen_share") : t("live_stop_screen_share"),
+        variant: "info",
+        duration: 1500,
+      });
     } catch (err) {
       if (
         enabled &&
@@ -324,6 +450,11 @@ function LiveClassroomStage({
     try {
       await routeAudio(next);
       setSpeakerOn(next);
+      toast({
+        message: next ? t("live_speaker") : t("live_earpiece"),
+        variant: "info",
+        duration: 1500,
+      });
       await saveMobileLivePreferences({
         facingMode,
         speakerOn: next,
@@ -337,15 +468,81 @@ function LiveClassroomStage({
 
   async function toggleHand() {
     const next = !handRaised;
+    const ts = next ? Date.now() : 0;
+    handRaisedAt.current = ts;
     setHandRaised(next);
     setRaisedHands((prev) => ({
       ...prev,
-      [localParticipant.identity]: next,
+      [localParticipant.identity]: ts,
     }));
     const bytes = new TextEncoder().encode(
-      JSON.stringify({ type: "hand", raised: next }),
+      JSON.stringify({ type: "hand", raised: next, ts }),
     );
     await localParticipant.publishData(bytes, { reliable: true });
+    toast({
+      message: next ? t("live_raise_hand") : t("live_lower_hand"),
+      variant: "info",
+      duration: 1500,
+    });
+  }
+
+  async function handleMuteAll() {
+    try {
+      await muteAllLiveParticipants(sessionId);
+      toast.info(t("live_mute_all"));
+    } catch {
+      toast.error(t("common_error"));
+    }
+  }
+
+  async function handleLowerAllHands() {
+    handRaisedAt.current = 0;
+    setHandRaised(false);
+    setRaisedHands({});
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ type: "lower_all_hands" }),
+    );
+    await localParticipant.publishData(bytes, { reliable: true });
+    toast.info(t("live_lower_all_hands"));
+  }
+
+  async function handleToggleChatLock() {
+    const next = !chatLocked;
+    try {
+      const updated = await updateLiveRoomModeration(sessionId, {
+        chat_locked: next,
+        slow_mode_seconds: slowModeSeconds,
+      });
+      setChatLocked(updated.chat_locked);
+      setSlowModeSeconds(updated.slow_mode_seconds);
+      toast.info(
+        updated.chat_locked ? t("live_lock_chat") : t("live_unlock_chat"),
+      );
+    } catch {
+      toast.error(t("common_error"));
+    }
+  }
+
+  async function handleToggleParticipantMic(identity: string, allow: boolean) {
+    try {
+      await moderateLiveParticipant(sessionId, {
+        identity,
+        can_publish_audio: allow,
+        can_publish_video: false,
+      });
+      toast.info(allow ? t("live_allow_speak") : t("live_revoke_speak"));
+    } catch {
+      toast.error(t("common_error"));
+    }
+  }
+
+  async function handleRemoveParticipant(identity: string) {
+    try {
+      await moderateLiveParticipant(sessionId, { identity, remove: true });
+      toast.info(t("live_remove_participant"));
+    } catch {
+      toast.error(t("common_error"));
+    }
   }
 
   const closeChat = useCallback(() => setChatOpen(false), []);
@@ -360,16 +557,31 @@ function LiveClassroomStage({
     : connectionState === ConnectionState.Connected
       ? isCameraEnabled
       : camWanted;
-  const raisedCount = Object.values(raisedHands).filter(Boolean).length;
+  const raisedCount = Object.values(raisedHands).filter((ts) => ts > 0).length;
   const isReconnecting = connectionState === ConnectionState.Reconnecting;
   const isDisconnected = connectionState === ConnectionState.Disconnected;
 
-  const { orderedTracks, pipTrack } = useMemo(
-    () => selectStageTracks(tracks, pinnedKey, camActive),
-    [tracks, pinnedKey, camActive],
-  );
+  const { orderedTracks, pipTrack } = useMemo(() => {
+    const base = selectStageTracks(tracks, pinnedKey, camActive);
+    if (!pinnedKey && base.orderedTracks.length > 1) {
+      const hasShare =
+        base.orderedTracks[0]?.source === Track.Source.ScreenShare;
+      if (!hasShare) {
+        const speakerIdx = base.orderedTracks.findIndex(
+          (tr) => !tr.participant.isLocal && tr.participant.isSpeaking,
+        );
+        if (speakerIdx > 0) {
+          const next = [...base.orderedTracks];
+          const [speaker] = next.splice(speakerIdx, 1);
+          next.unshift(speaker);
+          return { orderedTracks: next, pipTrack: base.pipTrack };
+        }
+      }
+    }
+    return base;
+  }, [tracks, pinnedKey, camActive]);
 
-  const hasVideo = orderedTracks.length > 0;
+  const hasVideo = !audioOnlyMode && orderedTracks.length > 0;
   const waitingForVideo = !hasVideo && !isScreenShareEnabled;
   const allowPip =
     !sharingBusy && (minimized || (!chatOpen && !participantsOpen));
@@ -395,6 +607,23 @@ function LiveClassroomStage({
     onBackgroundError: () => toast.warning(t("live_background_failed")),
   });
 
+  const showControls = controlsVisible || !hasVideo;
+  const edgeSwipeGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-24, 24])
+        .failOffsetY([-20, 20])
+        .runOnJS(true)
+        .onEnd((event) => {
+          if (Math.abs(event.translationX) < 28) return;
+          const swipeFromBarSide = isArabic
+            ? event.translationX < 0
+            : event.translationX > 0;
+          setControlsVisible(swipeFromBarSide);
+        }),
+    [isArabic],
+  );
+
   function collapseCall() {
     setChatOpen(false);
     setParticipantsOpen(false);
@@ -406,6 +635,9 @@ function LiveClassroomStage({
     <LiveChatDrawer
       key="live-chat"
       visible={chatOpen && !inPip && !minimized}
+      isHost={isHost}
+      chatLocked={chatLocked}
+      slowModeSeconds={slowModeSeconds}
       onUnreadChange={setUnreadCount}
       onClose={closeChat}
     />
@@ -491,7 +723,47 @@ function LiveClassroomStage({
               </Text>
             </View>
 
-            <View className="flex-row items-center gap-2">
+            <View className="flex-row items-center gap-1.5">
+              {!isHost && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    audioOnlyMode
+                      ? t("live_video_enabled")
+                      : t("live_audio_only")
+                  }
+                  onPress={() => {
+                    const next = !audioOnlyMode;
+                    setAudioOnlyMode(next);
+                    toast({
+                      message: next
+                        ? t("live_audio_only")
+                        : t("live_video_enabled"),
+                      variant: "info",
+                      duration: 1500,
+                    });
+                  }}
+                  className="h-[44px] w-[44px] items-center justify-center rounded-full active:opacity-70"
+                  style={{
+                    backgroundColor: audioOnlyMode
+                      ? theme.primary
+                      : theme.muted,
+                  }}
+                >
+                  <Camera
+                    size={20}
+                    color={
+                      audioOnlyMode ? theme.primaryForeground : theme.foreground
+                    }
+                  />
+                  {audioOnlyMode ? (
+                    <View
+                      className="absolute h-0.5 w-5 -rotate-45"
+                      style={{ backgroundColor: theme.primaryForeground }}
+                    />
+                  ) : null}
+                </Pressable>
+              )}
               {canPublishVideo && isCameraEnabled && (
                 <Pressable
                   accessibilityRole="button"
@@ -532,143 +804,33 @@ function LiveClassroomStage({
             </View>
           </View>
 
-          {hasVideo && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={title}
-              onPress={() => setControlsVisible((visible) => !visible)}
-              className="flex-1 px-four py-2"
-            >
-              {orderedTracks.length === 1 ? (
-                (() => {
-                  const trackRef = orderedTracks[0];
-                  const key = `${trackRef.participant.identity}-${trackRef.source}`;
-                  const isSpeaking = trackRef.participant.isSpeaking;
-                  const label = nameFor(trackRef.participant);
-                  return (
-                    <View
-                      key={key}
-                      className="flex-1 overflow-hidden rounded-xl bg-black"
-                      style={{
-                        borderWidth: isSpeaking ? 2 : 0,
-                        borderColor: theme.success,
-                      }}
-                    >
-                      <VideoTrack
-                        trackRef={trackRef}
-                        iosPIP={iosPip}
-                        objectFit={
-                          trackRef.source === Track.Source.ScreenShare
-                            ? "contain"
-                            : "cover"
-                        }
-                        mirror={
-                          trackRef.participant.isLocal &&
-                          trackRef.source === Track.Source.Camera &&
-                          facingMode === "user"
-                        }
-                        style={{ width: "100%", height: "100%" }}
-                      />
-                      <View className="absolute bottom-2.5 start-2.5 max-w-[90%] rounded-md bg-black/60 px-2 py-0.5">
-                        <Text
-                          numberOfLines={1}
-                          className="text-xs font-medium text-white"
-                        >
-                          {label}
-                        </Text>
-                      </View>
-                    </View>
-                  );
-                })()
-              ) : (
-                <View
-                  className={`flex-1 gap-2.5 ${isLandscape || isTablet ? "flex-row" : "flex-col"}`}
+          <GestureDetector gesture={edgeSwipeGesture}>
+            <View className="relative flex-1 overflow-hidden bg-background">
+              {hasVideo && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={title}
+                  onPress={() => setControlsVisible((visible) => !visible)}
+                  className="flex-1 px-four py-2"
                 >
-                  {/* Primary / Pinned Track */}
-                  {(() => {
-                    const primary = orderedTracks[0];
-                    const key = `${primary.participant.identity}-${primary.source}`;
-                    const isSpeaking = primary.participant.isSpeaking;
-                    const label = nameFor(primary.participant);
-                    return (
-                      <Pressable
-                        key={key}
-                        onPress={() =>
-                          setPinnedKey((prev) => (prev === key ? null : key))
-                        }
-                        className="flex-1 overflow-hidden rounded-xl bg-black"
-                        style={{
-                          borderWidth: isSpeaking ? 2 : 0,
-                          borderColor: theme.success,
-                        }}
-                      >
-                        <VideoTrack
-                          trackRef={primary}
-                          iosPIP={iosPip}
-                          objectFit={
-                            primary.source === Track.Source.ScreenShare
-                              ? "contain"
-                              : "cover"
-                          }
-                          mirror={
-                            primary.participant.isLocal &&
-                            primary.source === Track.Source.Camera &&
-                            facingMode === "user"
-                          }
-                          style={{ width: "100%", height: "100%" }}
-                        />
-                        <View className="absolute bottom-2.5 start-2.5 max-w-[90%] rounded-md bg-black/60 px-2 py-0.5">
-                          <Text
-                            numberOfLines={1}
-                            className="text-xs font-medium text-white"
-                          >
-                            {label}
-                          </Text>
-                        </View>
-                      </Pressable>
-                    );
-                  })()}
-
-                  {/* Secondary Track Strip */}
-                  <ScrollView
-                    horizontal={!(isLandscape || isTablet)}
-                    showsHorizontalScrollIndicator={false}
-                    showsVerticalScrollIndicator={false}
-                    style={
-                      isLandscape || isTablet
-                        ? { width: isTablet ? 200 : 156, flexGrow: 0 }
-                        : { height: isCompact ? 104 : 124, flexGrow: 0 }
-                    }
-                    contentContainerStyle={{ gap: 8 }}
-                  >
-                    {orderedTracks.slice(1).map((trackRef) => {
+                  {orderedTracks.length === 1 ? (
+                    (() => {
+                      const trackRef = orderedTracks[0];
                       const key = `${trackRef.participant.identity}-${trackRef.source}`;
                       const isSpeaking = trackRef.participant.isSpeaking;
                       const label = nameFor(trackRef.participant);
                       return (
-                        <Pressable
+                        <View
                           key={key}
-                          onPress={() => setPinnedKey(key)}
-                          className="overflow-hidden rounded-xl bg-black"
+                          className="flex-1 overflow-hidden rounded-xl bg-black"
                           style={{
-                            width:
-                              isLandscape || isTablet
-                                ? "100%"
-                                : isCompact
-                                  ? 136
-                                  : 160,
-                            height:
-                              isLandscape || isTablet
-                                ? isTablet
-                                  ? 132
-                                  : 104
-                                : "100%",
                             borderWidth: isSpeaking ? 2 : 0,
                             borderColor: theme.success,
                           }}
                         >
                           <VideoTrack
                             trackRef={trackRef}
+                            iosPIP={iosPip}
                             objectFit={
                               trackRef.source === Track.Source.ScreenShare
                                 ? "contain"
@@ -681,76 +843,218 @@ function LiveClassroomStage({
                             }
                             style={{ width: "100%", height: "100%" }}
                           />
-                          <View className="absolute bottom-1.5 start-1.5 max-w-[90%] rounded bg-black/60 px-1.5 py-0.5">
+                          <View className="absolute bottom-2.5 start-2.5 max-w-[90%] rounded-md bg-black/60 px-2 py-0.5">
                             <Text
                               numberOfLines={1}
-                              className="text-[11px] font-medium text-white"
+                              className="text-xs font-medium text-white"
                             >
                               {label}
                             </Text>
                           </View>
-                        </Pressable>
+                        </View>
                       );
-                    })}
-                  </ScrollView>
+                    })()
+                  ) : (
+                    <View
+                      className={`flex-1 gap-2.5 ${isLandscape || isTablet ? "flex-row" : "flex-col"}`}
+                    >
+                      {/* Primary / Pinned Track */}
+                      {(() => {
+                        const primary = orderedTracks[0];
+                        const key = `${primary.participant.identity}-${primary.source}`;
+                        const isSpeaking = primary.participant.isSpeaking;
+                        const label = nameFor(primary.participant);
+                        return (
+                          <Pressable
+                            key={key}
+                            onPress={() =>
+                              setPinnedKey((prev) =>
+                                prev === key ? null : key,
+                              )
+                            }
+                            className="flex-1 overflow-hidden rounded-xl bg-black"
+                            style={{
+                              borderWidth: isSpeaking ? 2 : 0,
+                              borderColor: theme.success,
+                            }}
+                          >
+                            <VideoTrack
+                              trackRef={primary}
+                              iosPIP={iosPip}
+                              objectFit={
+                                primary.source === Track.Source.ScreenShare
+                                  ? "contain"
+                                  : "cover"
+                              }
+                              mirror={
+                                primary.participant.isLocal &&
+                                primary.source === Track.Source.Camera &&
+                                facingMode === "user"
+                              }
+                              style={{ width: "100%", height: "100%" }}
+                            />
+                            <View className="absolute bottom-2.5 start-2.5 max-w-[90%] rounded-md bg-black/60 px-2 py-0.5">
+                              <Text
+                                numberOfLines={1}
+                                className="text-xs font-medium text-white"
+                              >
+                                {label}
+                              </Text>
+                            </View>
+                          </Pressable>
+                        );
+                      })()}
+
+                      {/* Secondary Track Strip (virtualized for large 250+ rooms) */}
+                      <FlatList
+                        horizontal={!(isLandscape || isTablet)}
+                        data={orderedTracks.slice(1)}
+                        keyExtractor={(trackRef) =>
+                          `${trackRef.participant.identity}-${trackRef.source}`
+                        }
+                        showsHorizontalScrollIndicator={false}
+                        showsVerticalScrollIndicator={false}
+                        initialNumToRender={4}
+                        maxToRenderPerBatch={4}
+                        windowSize={3}
+                        removeClippedSubviews
+                        style={
+                          isLandscape || isTablet
+                            ? { width: isTablet ? 200 : 156, flexGrow: 0 }
+                            : { height: isCompact ? 104 : 124, flexGrow: 0 }
+                        }
+                        contentContainerStyle={{ gap: 8 }}
+                        renderItem={({ item: trackRef }) => {
+                          const key = `${trackRef.participant.identity}-${trackRef.source}`;
+                          const isSpeaking = trackRef.participant.isSpeaking;
+                          const label = nameFor(trackRef.participant);
+                          return (
+                            <Pressable
+                              onPress={() => setPinnedKey(key)}
+                              className="overflow-hidden rounded-xl bg-black"
+                              style={{
+                                width:
+                                  isLandscape || isTablet
+                                    ? "100%"
+                                    : isCompact
+                                      ? 136
+                                      : 160,
+                                height:
+                                  isLandscape || isTablet
+                                    ? isTablet
+                                      ? 132
+                                      : 104
+                                    : "100%",
+                                borderWidth: isSpeaking ? 2 : 0,
+                                borderColor: theme.success,
+                              }}
+                            >
+                              <VideoTrack
+                                trackRef={trackRef}
+                                objectFit={
+                                  trackRef.source === Track.Source.ScreenShare
+                                    ? "contain"
+                                    : "cover"
+                                }
+                                mirror={
+                                  trackRef.participant.isLocal &&
+                                  trackRef.source === Track.Source.Camera &&
+                                  facingMode === "user"
+                                }
+                                style={{ width: "100%", height: "100%" }}
+                              />
+                              <View className="absolute bottom-1.5 start-1.5 max-w-[90%] rounded bg-black/60 px-1.5 py-0.5">
+                                <Text
+                                  numberOfLines={1}
+                                  className="text-[11px] font-medium text-white"
+                                >
+                                  {label}
+                                </Text>
+                              </View>
+                            </Pressable>
+                          );
+                        }}
+                      />
+                    </View>
+                  )}
+                </Pressable>
+              )}
+
+              {waitingForVideo && (
+                <View className="flex-1 items-center justify-center gap-4 px-four">
+                  {sharingBusy || isReconnecting ? (
+                    <LoadingIndicator size="md" />
+                  ) : (
+                    <>
+                      <Users size={40} color={theme.mutedForeground} />
+                      <Text className="text-center text-base text-muted-foreground">
+                        {isHost ? t("live_no_video") : t("live_waiting_stream")}
+                      </Text>
+                    </>
+                  )}
                 </View>
               )}
-            </Pressable>
-          )}
 
-          {waitingForVideo && (
-            <View className="flex-1 items-center justify-center gap-4 px-four">
-              {sharingBusy || isReconnecting ? (
-                <LoadingIndicator size="md" />
-              ) : (
-                <>
-                  <Users size={40} color={theme.mutedForeground} />
-                  <Text className="text-center text-base text-muted-foreground">
-                    {isHost ? t("live_no_video") : t("live_waiting_stream")}
-                  </Text>
-                </>
+              {isScreenShareEnabled && (
+                <LiveSharingStatus
+                  hasVideo={hasVideo}
+                  busy={sharingBusy}
+                  onStop={() => void changeSharing(false)}
+                />
               )}
+              <LiveControlsBar
+                visible={showControls}
+                initialDock={initialPreferences?.controlsDock}
+                initialRatioY={initialPreferences?.controlsRatioY}
+                onDockChange={(controlsDock, controlsRatioY) =>
+                  void saveMobileLivePreferences({
+                    facingMode,
+                    speakerOn,
+                    controlsDock,
+                    controlsRatioY,
+                  })
+                }
+                isHost={isHost}
+                isObserver={role === "observer"}
+                canPublishAudio={canPublishAudio}
+                canPublishVideo={canPublishVideo}
+                canPublishScreen={canPublishScreen}
+                micActive={micActive}
+                camActive={camActive}
+                isScreenShareEnabled={isScreenShareEnabled}
+                handRaised={handRaised}
+                speakerOn={speakerOn}
+                unreadCount={unreadCount}
+                sharingBusy={
+                  sharingBusy || connectionState !== ConnectionState.Connected
+                }
+                onToggleMic={() => void toggleMic()}
+                onToggleCam={() => void toggleCam()}
+                onToggleScreenShare={startSharing}
+                onToggleHand={() => void toggleHand()}
+                onToggleSpeaker={() => void selectSpeaker(!speakerOn)}
+                onOpenChat={() => setChatOpen(true)}
+                onLeave={onLeave}
+              />
             </View>
-          )}
-
-          {isScreenShareEnabled && (
-            <LiveSharingStatus
-              hasVideo={hasVideo}
-              busy={sharingBusy}
-              onStop={() => void changeSharing(false)}
-            />
-          )}
-          {(controlsVisible || !hasVideo) && (
-            <LiveControlsBar
-              isHost={isHost}
-              isObserver={role === "observer"}
-              canPublishAudio={canPublishAudio}
-              canPublishVideo={canPublishVideo}
-              canPublishScreen={canPublishScreen}
-              micActive={micActive}
-              camActive={camActive}
-              isScreenShareEnabled={isScreenShareEnabled}
-              handRaised={handRaised}
-              speakerOn={speakerOn}
-              unreadCount={unreadCount}
-              sharingBusy={
-                sharingBusy || connectionState !== ConnectionState.Connected
-              }
-              onToggleMic={() => void toggleMic()}
-              onToggleCam={() => void toggleCam()}
-              onToggleScreenShare={startSharing}
-              onToggleHand={() => void toggleHand()}
-              onToggleSpeaker={() => void selectSpeaker(!speakerOn)}
-              onOpenChat={() => setChatOpen(true)}
-              onLeave={onLeave}
-            />
-          )}
+          </GestureDetector>
 
           <LiveParticipantsDrawer
             visible={participantsOpen}
             localName={myName}
             participants={participants}
             raisedHands={raisedHands}
+            isHost={isHost}
+            chatLocked={chatLocked}
+            onMuteAll={() => void handleMuteAll()}
+            onLowerAllHands={() => void handleLowerAllHands()}
+            onToggleChatLock={() => void handleToggleChatLock()}
+            onToggleParticipantMic={(identity, allow) =>
+              void handleToggleParticipantMic(identity, allow)
+            }
+            onRemoveParticipant={(identity) =>
+              void handleRemoveParticipant(identity)
+            }
             onClose={() => setParticipantsOpen(false)}
           />
         </Screen>
@@ -848,6 +1152,7 @@ export default function ActiveCall({
       onError={reportJoinFailure}
     >
       <LiveClassroomStage
+        sessionId={sessionId}
         title={title}
         role={room.role}
         canPublishAudio={room.can_publish_audio ?? room.role === "host"}

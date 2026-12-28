@@ -2684,7 +2684,9 @@ impl AiOrchestrationService {
                 let templates = templates.into_iter().filter(|template| {
                     template.status == orbis_domain::entities::report::TemplateStatus::Published
                         && template.deleted_at.is_none()
-                        && template.document_type.eq_ignore_ascii_case("report")
+                        && orbis_domain::entities::report::is_report_template_document_type(
+                            &template.document_type,
+                        )
                 });
                 let templates = templates.collect::<Vec<_>>();
                 Ok(json!({

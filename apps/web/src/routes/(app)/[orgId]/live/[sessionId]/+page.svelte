@@ -138,6 +138,7 @@ onMount(() => {
   />
 {:else}
   <LiveRoomStage
+    {sessionId}
     serverUrl={activeRoom.server_url}
     token={activeRoom.token}
     {roomTitle}

@@ -82,7 +82,12 @@ function updateCustomDimension(
 
 function onOrientationChange(val: string) {
   if (val) {
-    config.sheetOrientation = val as "portrait" | "landscape";
+    const orientation = val as "portrait" | "landscape";
+    if (config.sheetOrientation !== orientation && config.forcedGrid) {
+      const { columns, rows } = config.forcedGrid;
+      config.forcedGrid = { columns: rows, rows: columns };
+    }
+    config.sheetOrientation = orientation;
     onConfigChange?.();
   }
 }
@@ -94,16 +99,23 @@ function onFillOrderChange(val: string) {
   }
 }
 
+const portraitGrids = [
+  { columns: 1, rows: 1 },
+  { columns: 1, rows: 2 },
+  { columns: 2, rows: 2 },
+  { columns: 2, rows: 3 },
+  { columns: 2, rows: 5 },
+];
+
 const layoutPreset = $derived.by(() => {
   if (!config.forcedGrid) return "auto";
   const { columns, rows } = config.forcedGrid;
-  if (columns === 1 && rows === 1) return "1";
-  if ((columns === 2 && rows === 1) || (columns === 1 && rows === 2))
-    return "2";
-  if (columns === 2 && rows === 2) return "4";
-  if ((columns === 3 && rows === 2) || (columns === 2 && rows === 3))
-    return "6";
-  return "custom";
+  const preset = portraitGrids.find(
+    (grid) =>
+      (grid.columns === columns && grid.rows === rows) ||
+      (grid.columns === rows && grid.rows === columns),
+  );
+  return preset ? String(columns * rows) : "custom";
 });
 
 const layoutOptions = $derived([
@@ -112,32 +124,27 @@ const layoutOptions = $derived([
   { value: "2", label: m.common_print_multi_up_layout_2() },
   { value: "4", label: m.common_print_multi_up_layout_4() },
   { value: "6", label: m.common_print_multi_up_layout_6() },
+  { value: "10", label: m.common_print_multi_up_layout_10() },
   { value: "custom", label: m.common_print_multi_up_layout_custom() },
 ]);
 
 function onLayoutPresetChange(val: string) {
   if (!val) return;
-  const isLandscape = config.sheetOrientation === "landscape";
   if (val === "auto") {
     config.forcedGrid = undefined;
-  } else if (val === "1") {
-    config.forcedGrid = { columns: 1, rows: 1 };
-    config.scaleToFit = true;
-  } else if (val === "2") {
-    config.forcedGrid = isLandscape
-      ? { columns: 2, rows: 1 }
-      : { columns: 1, rows: 2 };
-    config.scaleToFit = true;
-  } else if (val === "4") {
-    config.forcedGrid = { columns: 2, rows: 2 };
-    config.scaleToFit = true;
-  } else if (val === "6") {
-    config.forcedGrid = isLandscape
-      ? { columns: 3, rows: 2 }
-      : { columns: 2, rows: 3 };
-    config.scaleToFit = true;
-  } else if (val === "custom") {
-    config.forcedGrid = config.forcedGrid ?? { columns: 2, rows: 2 };
+  } else {
+    const preset = portraitGrids.find(
+      (grid) => grid.columns * grid.rows === Number(val),
+    );
+    if (preset) {
+      const { columns, rows } = preset;
+      config.forcedGrid =
+        config.sheetOrientation === "landscape"
+          ? { columns: rows, rows: columns }
+          : { columns, rows };
+    } else {
+      config.forcedGrid ??= { columns: 2, rows: 2 };
+    }
     config.scaleToFit = true;
   }
   onConfigChange?.();

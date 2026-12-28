@@ -2623,6 +2623,7 @@ dependencies = [
  "chrono",
  "jsonwebtoken",
  "orbis-entitlements",
+ "reqwest",
  "sea-orm",
  "serde",
  "serde_json",

@@ -44,9 +44,14 @@ class LiveSessionService : Service() {
         .build()
       if (Build.VERSION.SDK_INT >= 30) {
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-        if (intent.getBooleanExtra("mic", false) == true) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        if (intent.getBooleanExtra("camera", false) == true) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-        startForeground(7612, notification, type)
+        if (intent.getBooleanExtra("mic", false)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (intent.getBooleanExtra("camera", false)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        try {
+          startForeground(7612, notification, type)
+        } catch (securityError: SecurityException) {
+          Log.w("OrbisLive", "Falling back to mediaPlayback foreground service", securityError)
+          startForeground(7612, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        }
       } else {
         startForeground(7612, notification)
       }

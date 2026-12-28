@@ -963,7 +963,9 @@ pub async fn create_template_binding(
             template.org_id == ctx.tenant_id
                 && template.status == TemplateStatus::Published
                 && template.deleted_at.is_none()
-                && template.document_type.eq_ignore_ascii_case("report")
+                && orbis_domain::entities::report::is_report_template_document_type(
+                    &template.document_type,
+                )
         })
         .ok_or_else(|| ApiError::not_found("Published report template not found"))?;
     let existing = state
@@ -1502,7 +1504,9 @@ pub(super) async fn check_report_permissions(
                 .check(ctx, Permission::SecretNumberReveal)
                 .await?;
         }
-        "rep.exam.secret-grade-sheet" | "rep.exam.reconciliation-audit" => {
+        "rep.exam.secret-grade-sheet"
+        | "rep.exam.reconciliation-audit"
+        | "rep.exam.unattended-log" => {
             state
                 .permission_checker
                 .check(ctx, Permission::GradeRead)

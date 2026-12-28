@@ -17,7 +17,12 @@
       "pageSetup": {
         "size": "A4",
         "orientation": "portrait",
-        "margins": { "top": 8, "bottom": 8, "left": 8, "right": 8 },
+        "margins": {
+          "top": 8,
+          "bottom": 8,
+          "left": 8,
+          "right": 8
+        },
         "unit": "mm"
       }
     },
@@ -32,7 +37,7 @@
             "type": "Text",
             "id": "hall-register-title",
             "props": {
-              "content": "{{$org.name_ar}}\nكشف حضور وتوقيع الطلاب في لجان الاختبارات",
+              "content": "{{$org.name_ar}}\nكشف حضور وتوقيع الطلاب في لجان الاختبارات — {{room_name}}",
               "fontSize": 13,
               "fontFamily": "Noto Sans Arabic",
               "fontWeight": "bold",
@@ -41,14 +46,18 @@
               "direction": "rtl",
               "lineHeight": 1.35
             },
-            "position": { "x": 8, "y": 8, "width": 194, "height": 18 }
+            "position": {
+              "x": 8,
+              "y": 8,
+              "width": 194,
+              "height": 18
+            }
           },
           {
             "type": "Table",
             "id": "hall-attendance-grid",
             "props": {
               "dataSource": "rows",
-              "columnsSource": "tableColumns",
               "columns": [
                 {
                   "header": "#",
@@ -118,7 +127,12 @@
                 "padding": 1.5
               }
             },
-            "position": { "x": 8, "y": 28, "width": 194, "height": 261 }
+            "position": {
+              "x": 8,
+              "y": 28,
+              "width": 194,
+              "height": 261
+            }
           }
         ]
       }

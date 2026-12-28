@@ -15,11 +15,22 @@ const NETWORK_SECURITY_XML = `<?xml version="1.0" encoding="utf-8"?>
 </network-security-config>
 `;
 
+const DEBUG_NETWORK_SECURITY_XML = `<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <base-config cleartextTrafficPermitted="true">
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </base-config>
+</network-security-config>
+`;
+
 module.exports = function withAndroidNetworkSecurity(config) {
   config = withDangerousMod(config, [
     "android",
     async (modConfig) => {
-      const xmlDir = path.join(
+      const mainXmlDir = path.join(
         modConfig.modRequest.platformProjectRoot,
         "app",
         "src",
@@ -27,10 +38,25 @@ module.exports = function withAndroidNetworkSecurity(config) {
         "res",
         "xml",
       );
-      await fs.promises.mkdir(xmlDir, { recursive: true });
+      await fs.promises.mkdir(mainXmlDir, { recursive: true });
       await fs.promises.writeFile(
-        path.join(xmlDir, "network_security_config.xml"),
+        path.join(mainXmlDir, "network_security_config.xml"),
         NETWORK_SECURITY_XML,
+        "utf8",
+      );
+
+      const debugXmlDir = path.join(
+        modConfig.modRequest.platformProjectRoot,
+        "app",
+        "src",
+        "debug",
+        "res",
+        "xml",
+      );
+      await fs.promises.mkdir(debugXmlDir, { recursive: true });
+      await fs.promises.writeFile(
+        path.join(debugXmlDir, "network_security_config.xml"),
+        DEBUG_NETWORK_SECURITY_XML,
         "utf8",
       );
       return modConfig;

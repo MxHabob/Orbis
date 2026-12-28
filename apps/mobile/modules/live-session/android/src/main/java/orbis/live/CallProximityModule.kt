@@ -53,16 +53,16 @@ class CallProximityModule : Module() {
           it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
         }
     }
-    if (receiver && !lock.isHeld) lock.acquire()
-    if (!receiver && lock.isHeld) lock.release()
+    if (receiver && !lock.isHeld) runCatching { lock.acquire() }
+    if (!receiver && lock.isHeld) runCatching { lock.release() }
   }
 
   private fun stop() {
     main.removeCallbacks(refresh)
-    removeListener?.invoke()
+    runCatching { removeListener?.invoke() }
     removeListener = null
     audio = null
-    wakeLock?.let { if (it.isHeld) it.release() }
+    wakeLock?.let { if (it.isHeld) runCatching { it.release() } }
     wakeLock = null
   }
 

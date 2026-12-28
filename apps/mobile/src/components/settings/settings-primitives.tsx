@@ -6,7 +6,6 @@
 
 import type React from "react";
 import {
-  ActivityIndicator,
   type StyleProp,
   StyleSheet,
   type TextStyle,
@@ -16,6 +15,7 @@ import {
 } from "react-native";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { LoadingIndicator } from "@/components/ui/loading-indicator";
 import { NavigationChevron } from "@/components/ui/navigation-chevron";
 import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/use-theme";
@@ -98,8 +98,8 @@ export function SettingsRow({
       </View>
       <View style={styles.rowRight}>
         {isLoading ? (
-          <ActivityIndicator
-            size="small"
+          <LoadingIndicator
+            size="sm"
             color={theme.primary}
             style={{ marginEnd: 8 }}
           />

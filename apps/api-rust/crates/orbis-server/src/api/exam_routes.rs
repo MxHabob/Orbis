@@ -1134,6 +1134,24 @@ pub async fn delete_seating(
     Ok(ApiResponse::ok(()))
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct BulkDeleteSeatingRequest {
+    pub ids: Vec<Uuid>,
+}
+
+#[utoipa::path(post, path = "/api/v1/exam-seating/actions/bulk-delete", request_body = BulkDeleteSeatingRequest, responses((status = 200)), tag = "Control")]
+pub async fn bulk_delete_seating(
+    ctx: AuthContext,
+    State(state): State<AppState>,
+    Json(req): Json<BulkDeleteSeatingRequest>,
+) -> Result<Json<ApiResponse<serde_json::Value>>, ApiError> {
+    let deleted = state
+        .control_service
+        .delete_seating_numbers_bulk(&ctx.0, &req.ids)
+        .await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "deleted": deleted })))
+}
+
 #[utoipa::path(post, path = "/api/v1/exam-secrets/actions/preview", request_body = GenerateSecretsRequest, responses((status = 200, body = SecretPreviewDto)), tag = "Control")]
 pub async fn preview_secrets(
     ctx: AuthContext,
@@ -1438,6 +1456,10 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/exam-schedules/:id", delete(delete_schedule))
         .route("/api/v1/exam-seating", get(list_seating))
         .route("/api/v1/exam-seating/:id", delete(delete_seating))
+        .route(
+            "/api/v1/exam-seating/actions/bulk-delete",
+            post(bulk_delete_seating),
+        )
         .route(
             "/api/v1/exam-seating/actions/preview",
             post(preview_seating),

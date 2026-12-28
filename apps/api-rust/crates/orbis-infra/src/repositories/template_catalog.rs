@@ -272,6 +272,85 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
     )
     .await?;
 
+    // Deduplicate existing templates with the same (org_id, code) and cache all org templates in 1 query.
+    let backend = db.get_database_backend();
+    let all_rows = db
+        .query_all(Statement::from_sql_and_values(
+            backend,
+            "SELECT id, code, is_system, status, version, published_version, (updated_at = created_at) AS is_untouched, (deleted_at IS NOT NULL) AS is_deleted \
+             FROM report_templates WHERE org_id = $1 AND code IS NOT NULL \
+             ORDER BY is_system DESC, (deleted_at IS NULL) DESC, updated_at DESC, created_at ASC",
+            vec![org_id.into()],
+        ))
+        .await
+        .map_err(|error| DomainError::Internal(format!("Failed to list templates: {error}")))?;
+
+    let active_catalog_codes: std::collections::HashSet<&'static str> =
+        entries.iter().map(|e| e.code).collect();
+    let mut existing_by_code: std::collections::HashMap<String, sea_orm::QueryResult> =
+        std::collections::HashMap::with_capacity(all_rows.len());
+    let mut duplicate_ids: Vec<(Uuid, Uuid)> = Vec::new();
+    let mut obsolete_ids: Vec<Uuid> = Vec::new();
+    for row in all_rows {
+        let code: String = row.try_get("", "code").unwrap_or_default();
+        let id: Uuid = row
+            .try_get("", "id")
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let is_system: bool = row.try_get("", "is_system").unwrap_or(false);
+        let version: i32 = row.try_get("", "version").unwrap_or(0);
+        let published_version: Option<i32> = row.try_get("", "published_version").ok().flatten();
+        let is_untouched: bool = row.try_get("", "is_untouched").unwrap_or(false);
+
+        if is_system
+            && !active_catalog_codes.contains(code.as_str())
+            && (force_reset || (version == 1 && published_version == Some(1) && is_untouched))
+        {
+            obsolete_ids.push(id);
+            continue;
+        }
+
+        if let Some(canonical) = existing_by_code.get(&code) {
+            if let Ok(canonical_id) = canonical.try_get::<Uuid>("", "id") {
+                duplicate_ids.push((id, canonical_id));
+            }
+        } else {
+            existing_by_code.insert(code, row);
+        }
+    }
+    for obs_id in obsolete_ids {
+        let _ = db
+            .execute(Statement::from_sql_and_values(
+                backend,
+                "DELETE FROM report_template_bindings WHERE template_id = $1",
+                vec![obs_id.into()],
+            ))
+            .await;
+        let _ = db
+            .execute(Statement::from_sql_and_values(
+                backend,
+                "DELETE FROM report_templates WHERE id = $1 AND org_id = $2",
+                vec![obs_id.into(), org_id.into()],
+            ))
+            .await;
+        summary.templates_archived += 1;
+    }
+    for (dup_id, canonical_id) in duplicate_ids {
+        let _ = db
+            .execute(Statement::from_sql_and_values(
+                backend,
+                "UPDATE report_template_bindings SET template_id = $1 WHERE template_id = $2",
+                vec![canonical_id.into(), dup_id.into()],
+            ))
+            .await;
+        let _ = db
+            .execute(Statement::from_sql_and_values(
+                backend,
+                "DELETE FROM report_templates WHERE id = $1 AND org_id = $2",
+                vec![dup_id.into(), org_id.into()],
+            ))
+            .await;
+    }
+
     for entry in &entries {
         if !template_is_enabled_for_org(entry.entity_type, &institution_type)
             || !template_is_enabled_for_country(entry.country_code, &country_pack)
@@ -281,15 +360,7 @@ pub async fn sync_master_templates_for_org_with_options<C: ConnectionTrait>(
         let (doc_str, tags) = link_template_to_country_pack(&entry.document, &country_pack);
         let margins = entry.document["meta"]["pageSetup"]["margins"].to_string();
 
-        let existing = db
-            .query_one(Statement::from_sql_and_values(
-                db.get_database_backend(),
-                "SELECT id, is_system, status, version, published_version, (updated_at = created_at) AS is_untouched, (deleted_at IS NOT NULL) AS is_deleted \
-                 FROM report_templates WHERE org_id = $1 AND code = $2 LIMIT 1",
-                vec![org_id.into(), entry.code.into()],
-            ))
-            .await
-            .map_err(|error| DomainError::Internal(format!("Failed to check template {}: {error}", entry.code)))?;
+        let existing = existing_by_code.get(entry.code);
 
         match existing {
             None => {
@@ -604,11 +675,125 @@ mod tests {
         for (code, _, _, _, _, _, _, design) in &templates {
             let template: TemplateDocument = serde_json::from_value(design.clone())
                 .unwrap_or_else(|error| panic!("{code}: {error}"));
+            let portrait_register = matches!(
+                *code,
+                "examinations.seating-distribution"
+                    | "examinations.seating-numbers"
+                    | "examinations.committee-door-roster"
+            );
+            let mut context = serde_json::json!({});
+            if *code == "examinations.exam-schedule" {
+                let rows = (1..=48).map(|seq| serde_json::json!({
+                    "seq":seq,"day_name":"الأربعاء","exam_date":"2026-04-15","start_time":"08:30","end_time":"10:00",
+                    "audience":if seq==2 {"الصف الأول (أ)، الصف الأول (ب)، الصف الثالث، الصف الرابع، الصف الخامس، الصف السادس (ج)"}else{"من الصف الأول إلى الصف السادس"},"duration_minutes":90,"grade_name":"التاسع","section_name":"الشعبة أ","subject_name":"التربية الإسلامية",
+                    "room_name":"قاعة ١","max_score":100,"passing_score":50
+                })).collect::<Vec<_>>();
+                context = serde_json::json!({
+                    "$org":{"name_ar":"مدرسة الاختبار"},"session_name":"نهاية الفصل الأول","period_name":"الفصل الأول",
+                    "schedule_heading":"جدول الاختبارات","schedule_summary":"عدد المواعيد  48",
+                    "signature_left":"الاعتماد","signature_right":"إعداد",
+                    "scheduleColumns":crate::adapters::control_report_provider::schedule_table_columns(false, false),
+                    "rows":rows
+                });
+            }
+            if portrait_register {
+                context = serde_json::json!({
+                    "$org":{"name_ar":"مدرسة صنعاء النموذجية"},
+                    "r_committee_name":"اللجنة الأولى","room_name":"قاعة ١",
+                    "rows":(1..=20).map(|n| serde_json::json!({
+                        "seq":n, "seating_number":100+n, "student_number":format!("STD-2026-{n:04}"),
+                        "student_name":"عبد الرحمن محمد علي الحضرمي", "section_name":"الصف الأول", "room_name":"قاعة ١",
+                        "r_seq":n, "r_name":"عبد الرحمن محمد علي الحضرمي", "r_grade":"الأول", "r_seat":100+n,
+                        "l_seq":n+20, "l_name":"أحمد صالح عبد الله", "l_grade":"الثاني", "l_seat":120+n
+                    })).collect::<Vec<_>>()
+                });
+            }
             let layout = engine
-                .layout(&template, &serde_json::json!({}))
+                .layout(&template, &context)
                 .unwrap_or_else(|error| panic!("{code}: {error}"));
             let pdf = render_to_pdf(&layout, &fonts, &PdfRenderConfig::default())
                 .unwrap_or_else(|error| panic!("{code}: {error}"));
+            if *code == "examinations.student-exam-card" {
+                use docforge_engine::layout::multi_up::{
+                    ForcedGrid, MultiUpConfig, SheetMargins, SheetSize,
+                };
+                use docforge_engine::model::document::Orientation;
+                let cards: Vec<_> = (1..=11).map(|n| serde_json::json!({
+                    "$org":{"name_ar":"مدرسة الاختبار","primary_color":"#16364a"},
+                    "student":{"name":format!("الطالب رقم {n}"),"seatNumber":100+n, "studentNumber":format!("STD-{n}")},
+                    "exam":{"session":"نهاية الفصل","room":"اللجنة الأولى"},
+                    "AcademicCalendar":{"name":"2026-2027"}
+                })).collect();
+                let config = MultiUpConfig {
+                    sheet_size: SheetSize::A4,
+                    sheet_orientation: Orientation::Portrait,
+                    sheet_margins: SheetMargins::default(),
+                    template_width_mm: 210.0,
+                    template_height_mm: 148.0,
+                    gap_horizontal_mm: 3.0,
+                    gap_vertical_mm: 3.0,
+                    fill_order: Default::default(),
+                    cut_line_width_mm: 0.0,
+                    cut_line_color: "#cccccc".into(),
+                    forced_grid: Some(ForcedGrid {
+                        columns: 2,
+                        rows: 5,
+                    }),
+                    center_on_sheet: true,
+                    scale_to_fit: true,
+                };
+                let sheets = engine.layout_multi_up(&template, &cards, &config).unwrap();
+                assert_eq!(sheets.pages.len(), 2);
+                for (sheet, count) in sheets.pages.iter().zip([10, 1]) {
+                    let names = sheet.elements.iter().filter(|element| matches!(
+                        element, docforge_engine::render::types::PositionedElement::Text(t) if t.content.contains("الطالب رقم")
+                    )).count();
+                    assert_eq!(names, count);
+                }
+                assert!(
+                    render_to_pdf(&sheets, &fonts, &PdfRenderConfig::default())
+                        .unwrap()
+                        .bytes
+                        .starts_with(b"%PDF-")
+                );
+            }
+            if portrait_register {
+                assert_eq!(layout.pages.len(), 1, "{code}");
+                let page = &layout.pages[0];
+                assert!(page.height_pt > page.width_pt, "{code}");
+                assert!(
+                    page.elements.iter().any(|element| matches!(
+                        element, docforge_engine::render::types::PositionedElement::Text(t)
+                            if t.content.contains("عبد الرحمن محمد علي الحضرمي")
+                    )),
+                    "{code} missing register rows"
+                );
+            }
+            if *code == "examinations.exam-schedule" {
+                assert!(layout.pages[0].elements.iter().any(|element| matches!(
+                    element, docforge_engine::render::types::PositionedElement::Text(t)
+                        if t.content.contains("السادس (ج)") && t.auto_shrink
+                )));
+                let mut sample = context.clone();
+                sample["rows"].as_array_mut().unwrap().truncate(1);
+                sample["schedule_summary"] = "عدد المواعيد  1".into();
+                sample["rows"][0]["room_name"] = "".into();
+                let preview = engine.layout(&template, &sample).unwrap();
+                assert_eq!(preview.pages.len(), 1);
+                assert_eq!(layout.pages.len(), 6, "48 exams should fill six sheets");
+                context["scheduleColumns"] =
+                    crate::adapters::control_report_provider::schedule_table_columns(true, true);
+                let detailed = engine
+                    .layout(&template, &context)
+                    .expect("detailed schedule layout");
+                assert_eq!(detailed.pages.len(), 6);
+                assert!(
+                    render_to_pdf(&detailed, &fonts, &PdfRenderConfig::default())
+                        .unwrap()
+                        .bytes
+                        .starts_with(b"%PDF-")
+                );
+            }
             assert!(pdf.bytes.starts_with(b"%PDF-"), "{code}");
         }
     }

@@ -19,8 +19,8 @@ export function formatExamScheduleParts(
   const ss = s.section_subject_id
     ? maps.ssMap.get(s.section_subject_id)
     : undefined;
-  const sub = ss ? maps.subjectMap.get(ss.subject_id) : undefined;
-  const sec = ss ? maps.sectionMap.get(ss.section_id) : undefined;
+  const sub = maps.subjectMap.get(s.subject_id ?? ss?.subject_id ?? "");
+  const sec = maps.sectionMap.get(s.section_id ?? ss?.section_id ?? "");
 
   const subName = sub ? (maps.isAr ? sub.name_ar || sub.name : sub.name) : "";
   const secName = sec ? (maps.isAr ? sec.name_ar || sec.name : sec.name) : "";

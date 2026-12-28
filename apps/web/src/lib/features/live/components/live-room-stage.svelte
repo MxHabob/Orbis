@@ -1,7 +1,7 @@
 <!-- @component Live classroom. Session and device state stay here while the media stage and sidebar manage their own rendering. -->
 <script lang="ts">
 import { onDestroy, onMount } from "svelte";
-import { isDesktopApp, extractErrorMessage } from "#lib/api";
+import { api, isDesktopApp, extractErrorMessage } from "#lib/api";
 import {
   ConnectionQuality,
   DisconnectReason,
@@ -48,17 +48,19 @@ import {
 } from "@orbis/ui/dialog";
 
 let {
+  sessionId,
   serverUrl,
   token,
   roomTitle,
   role,
-  canPublishAudio = role === "host",
-  canPublishVideo = role === "host",
+  canPublishAudio: initialCanPublishAudio = role === "host",
+  canPublishVideo: initialCanPublishVideo = role === "host",
   canPublishScreen = role === "host",
   initialMicOn = false,
   initialCamOn = false,
   onLeave,
 }: {
+  sessionId?: string;
   serverUrl: string;
   token: string;
   roomTitle: string;
@@ -78,6 +80,18 @@ interface ChatMessage {
   at: string;
   mine: boolean;
 }
+
+const isHost = $derived(role === "host");
+let canPublishAudio = $state(false);
+let canPublishVideo = $state(false);
+$effect(() => {
+  canPublishAudio = initialCanPublishAudio;
+  canPublishVideo = initialCanPublishVideo;
+});
+let audioOnlyMode = $state(false);
+let chatLocked = $state(false);
+let slowModeSeconds = $state(0);
+let handRaisedAt = 0;
 
 let room = $state.raw<Room | null>(null);
 let isConnected = $state(false);
@@ -100,6 +114,7 @@ let participantList = $state<
     isLocal: boolean;
     isSpeaking: boolean;
     micOn: boolean;
+    canPublish?: boolean;
   }[]
 >([]);
 let sidebarTab = $state<"chat" | "participants">(initialWebPrefs.sidebarTab);
@@ -111,7 +126,7 @@ let audioInputs = $state<MediaDeviceInfo[]>([]);
 let videoInputs = $state<MediaDeviceInfo[]>([]);
 let selectedAudioId = $state(initialWebPrefs.audioInputId ?? "");
 let selectedVideoId = $state(initialWebPrefs.videoInputId ?? "");
-let raisedHands = $state<string[]>([]);
+let raisedHands = $state<Record<string, number>>({});
 let chatMessages = $state<ChatMessage[]>([]);
 let published = $state.raw<
   { track: Track; identity: string; name: string; local: boolean }[]
@@ -184,6 +199,7 @@ function syncParticipants(lkRoom: Room) {
       isLocal: true,
       isSpeaking: local.isSpeaking,
       micOn: local.isMicrophoneEnabled,
+      canPublish: local.permissions?.canPublish ?? false,
     },
     ...Array.from(lkRoom.remoteParticipants.values()).map((p) => ({
       identity: p.identity,
@@ -191,13 +207,28 @@ function syncParticipants(lkRoom: Room) {
       isLocal: false,
       isSpeaking: p.isSpeaking,
       micOn: p.isMicrophoneEnabled,
+      canPublish: p.permissions?.canPublish ?? false,
     })),
   ];
   participantList = list;
   participantCount = list.length;
 }
 
-const isHost = $derived(role === "host");
+function syncRoomMetadata(raw?: string) {
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw) as {
+      chatLocked?: boolean;
+      slowModeSeconds?: number;
+    };
+    if (typeof parsed.chatLocked === "boolean") chatLocked = parsed.chatLocked;
+    if (typeof parsed.slowModeSeconds === "number")
+      slowModeSeconds = parsed.slowModeSeconds;
+  } catch {
+    // Ignore non-JSON metadata
+  }
+}
+
 const ready = $derived(isConnected && !isConnecting);
 const isChat = $derived(sidebarVisible && sidebarTab === "chat");
 const showingPeople = $derived(sidebarVisible && sidebarTab === "participants");
@@ -283,11 +314,28 @@ async function connectRoom() {
     if (disposed || room !== lkRoom) return;
     isConnected = true;
     isConnecting = false;
+    syncRoomMetadata(lkRoom.metadata);
     syncLocal(lkRoom);
     await Promise.all([
       canPublishAudio && initialMicOn && toggleMic(),
       canPublishVideo && initialCamOn && toggleCam(),
     ]);
+  });
+
+  lkRoom.on(RoomEvent.RoomMetadataChanged, (metadata: string) => {
+    syncRoomMetadata(metadata);
+  });
+
+  lkRoom.on(RoomEvent.ParticipantPermissionsChanged, (_prev, participant) => {
+    if (participant.isLocal) {
+      const allowed = Boolean(participant.permissions?.canPublish);
+      canPublishAudio = isHost || allowed;
+      if (!canPublishAudio) {
+        canPublishVideo = false;
+      }
+      toast.info(allowed ? m.live_allow_speak() : m.live_revoke_speak());
+    }
+    syncParticipants(lkRoom);
   });
 
   lkRoom.on(RoomEvent.LocalTrackPublished, () => syncLocal(lkRoom));
@@ -338,10 +386,22 @@ async function connectRoom() {
 
   lkRoom.on(RoomEvent.ParticipantConnected, () => {
     syncParticipants(lkRoom);
+    if (handRaisedAt > 0) {
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({ type: "hand", raised: true, ts: handRaisedAt }),
+      );
+      void lkRoom.localParticipant
+        .publishData(bytes, { reliable: true })
+        .catch(() => {});
+    }
   });
 
   lkRoom.on(RoomEvent.ParticipantDisconnected, (p: RemoteParticipant) => {
-    raisedHands = raisedHands.filter((id) => id !== p.identity);
+    if (raisedHands[p.identity]) {
+      const next = { ...raisedHands };
+      delete next[p.identity];
+      raisedHands = next;
+    }
     syncParticipants(lkRoom);
   });
 
@@ -394,15 +454,24 @@ async function connectRoom() {
         const msg = JSON.parse(new TextDecoder().decode(payload));
         const sender = participant?.identity;
         if (!sender || room !== lkRoom) return;
+        if (msg.type === "lower_all_hands") {
+          handRaisedAt = 0;
+          handRaised = false;
+          raisedHands = {};
+          return;
+        }
         if (msg.type === "chat" && typeof msg.text === "string") {
           addMessage(sender, msg.text);
         } else if (msg.type === "hand") {
           if (msg.raised) {
-            if (!raisedHands.includes(sender)) {
-              raisedHands = [...raisedHands, sender];
-            }
-          } else {
-            raisedHands = raisedHands.filter((id) => id !== sender);
+            raisedHands = {
+              ...raisedHands,
+              [sender]: typeof msg.ts === "number" ? msg.ts : Date.now(),
+            };
+          } else if (raisedHands[sender]) {
+            const next = { ...raisedHands };
+            delete next[sender];
+            raisedHands = next;
           }
         }
       } catch {
@@ -525,17 +594,83 @@ async function toggleHand() {
   if (!room || !ready || handPending) return;
   handPending = true;
   const next = !handRaised;
+  const ts = next ? Date.now() : 0;
   try {
     const bytes = new TextEncoder().encode(
-      JSON.stringify({ type: "hand", raised: next }),
+      JSON.stringify({ type: "hand", raised: next, ts }),
     );
     await room.localParticipant.publishData(bytes, { reliable: true });
+    handRaisedAt = ts;
     handRaised = next;
   } catch (error) {
     console.warn("Hand signal failed", extractErrorMessage(error));
     toast.error(m.live_send_error());
   } finally {
     handPending = false;
+  }
+}
+
+async function handleMuteAll() {
+  if (!sessionId) return;
+  try {
+    await api.muteAllLiveParticipants(sessionId);
+    toast.info(m.live_mute_all());
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
+  }
+}
+
+async function handleLowerAllHands() {
+  if (!room || !ready) return;
+  handRaisedAt = 0;
+  handRaised = false;
+  raisedHands = {};
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({ type: "lower_all_hands" }),
+  );
+  await room.localParticipant.publishData(bytes, { reliable: true });
+  toast.info(m.live_lower_all_hands());
+}
+
+async function handleToggleChatLock() {
+  if (!sessionId) return;
+  try {
+    const updated = await api.updateLiveRoomModeration(sessionId, {
+      chat_locked: !chatLocked,
+      slow_mode_seconds: slowModeSeconds,
+    });
+    chatLocked = updated.chat_locked;
+    slowModeSeconds = updated.slow_mode_seconds;
+    toast.info(updated.chat_locked ? m.live_lock_chat() : m.live_unlock_chat());
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
+  }
+}
+
+async function handleToggleParticipantMic(identity: string, allow: boolean) {
+  if (!sessionId) return;
+  try {
+    await api.moderateLiveParticipant(sessionId, {
+      identity,
+      can_publish_audio: allow,
+      can_publish_video: false,
+    });
+    toast.info(allow ? m.live_allow_speak() : m.live_revoke_speak());
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
+  }
+}
+
+async function handleRemoveParticipant(identity: string) {
+  if (!sessionId) return;
+  try {
+    await api.moderateLiveParticipant(sessionId, {
+      identity,
+      remove: true,
+    });
+    toast.info(m.live_remove_participant());
+  } catch (error) {
+    toast.error(extractErrorMessage(error));
   }
 }
 
@@ -738,12 +873,18 @@ onDestroy(() => {
 
   <div class="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
     <div bind:this={stageEl} class="min-h-0 min-w-0 flex-1 bg-muted/25">
-      <LiveMediaStage {published} participants={participantList} speakerMode={layoutMode === "speaker" || liveWindow.compact} connecting={isConnecting} {roomTitle}/>
+      <LiveMediaStage published={audioOnlyMode ? [] : published} participants={participantList} speakerMode={layoutMode === "speaker" || liveWindow.compact} connecting={isConnecting} {roomTitle}/>
     </div>
     {#if sidebarVisible}
       <LiveSidebar tab={sidebarTab} participants={participantList} messages={chatMessages} raised={raisedHands}
+        {isHost} {chatLocked} {slowModeSeconds}
         bind:draft={chatInput} onSend={sendChat} sending={pendingSend} online={ready}
-        onTab={showSidebar} onClose={() => togglePanel(sidebarTab, true)} />
+        onTab={showSidebar} onClose={() => togglePanel(sidebarTab, true)}
+        onMuteAll={sessionId ? handleMuteAll : undefined}
+        onLowerAllHands={handleLowerAllHands}
+        onToggleChatLock={sessionId ? handleToggleChatLock : undefined}
+        onToggleParticipantMic={sessionId ? handleToggleParticipantMic : undefined}
+        onRemoveParticipant={sessionId ? handleRemoveParticipant : undefined} />
     {/if}
   </div>
 
@@ -772,6 +913,15 @@ onDestroy(() => {
         <ArrowUpCircle size={19}/>
       </Button>
     {/if}
+    {#if !isHost}
+      <Button size="sm" variant={audioOnlyMode ? "default" : "ghost"} class="h-10 rounded-full px-2.5 text-xs"
+        aria-pressed={audioOnlyMode} onclick={() => {
+          audioOnlyMode = !audioOnlyMode;
+          toast.info(audioOnlyMode ? m.live_audio_only_toggle() : m.live_video_enabled());
+        }}>
+        {m.live_audio_only_toggle()}
+      </Button>
+    {/if}
     {#if !liveWindow.compact}
       <Button size="icon" variant="ghost" class="size-10 rounded-full"
         title={layoutMode === "grid" ? m.live_speaker_view() : m.live_grid_view()}
@@ -787,7 +937,7 @@ onDestroy(() => {
       <Button size="sm" variant={showingPeople ? "secondary" : "ghost"} class="h-10 gap-1.5 rounded-full px-2.5"
         aria-pressed={showingPeople} title={m.live_participants_label()} aria-label={m.live_connected({count:String(participantCount)})} onclick={() => togglePanel("participants")}>
         <Users size={19}/>{participantCount}
-        {#if raisedHands.length}<span class="text-primary"><ArrowUpCircle size={15}/></span>{raisedHands.length}{/if}
+        {#if Object.keys(raisedHands).length}<span class="text-primary"><ArrowUpCircle size={15}/></span>{Object.keys(raisedHands).length}{/if}
       </Button>
       <Button size="sm" variant={isChat ? "secondary" : "ghost"} class="h-10 gap-1.5 rounded-full px-2.5"
         title={m.live_messages_label()} aria-label={m.live_messages_label()} aria-pressed={isChat} onclick={() => togglePanel("chat")}>

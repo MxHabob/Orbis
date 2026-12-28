@@ -452,6 +452,9 @@ pub struct TableColumnDef {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TableStyle {
+    /// Fit long cell values within their row without changing pagination.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_shrink: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub border_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

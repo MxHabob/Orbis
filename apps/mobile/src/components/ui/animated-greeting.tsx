@@ -8,11 +8,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
-import Animated, {
-  FadeIn,
-  FadeOut,
-  useReducedMotion,
-} from "react-native-reanimated";
+import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import { useTheme } from "@/hooks/use-theme";
 
 export interface AnimatedBrandTextProps {
@@ -91,16 +87,27 @@ export function AnimatedBrandText({
     : currentText.slice(0, charCount);
   const showDot = !reduceMotion && charCount < currentText.length;
 
+  // Compute a stable font size from the full phrase length so neither typing
+  // nor long institution names cause layout jumps or clipping.
+  const adaptiveTextStyle = useMemo(() => {
+    const len = currentText.length;
+    if (len > 42) return { fontSize: 19, lineHeight: 26 };
+    if (len > 26) return { fontSize: 22, lineHeight: 30 };
+    return { fontSize: 28, lineHeight: 36 };
+  }, [currentText.length]);
+
   return (
-    <View className="min-h-10 items-center justify-center">
+    <View className="h-[76px] w-full items-center justify-center overflow-hidden px-1">
       <Animated.Text
         key={activeIndex}
         entering={reduceMotion ? undefined : FadeIn.duration(180)}
-        exiting={reduceMotion ? undefined : FadeOut.duration(140)}
         accessibilityRole={accessibilityRole}
         numberOfLines={numberOfLines}
-        className={className}
-        style={{ color: currentColor }}
+        ellipsizeMode="tail"
+        adjustsFontSizeToFit
+        minimumFontScale={0.72}
+        className={`w-full ${className}`}
+        style={[{ color: currentColor }, adaptiveTextStyle]}
       >
         {displayed}
         {showDot ? " ●" : ""}
