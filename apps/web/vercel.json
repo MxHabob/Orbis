@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "bun run build:web",
-  "outputDirectory": "apps/web/build",
+  "buildCommand": "bun run build",
+  "outputDirectory": "build",
   "rewrites": [
     {
       "source": "/(.*)",
