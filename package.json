@@ -28,6 +28,7 @@
     "release:notes": "node scripts/release.mjs notes",
     "release:commit": "node scripts/release.mjs commit",
     "release:solver": "node scripts/release.mjs solver",
+    "release:ministry": "node scripts/release.mjs ministry",
     "i18n:audit": "bun run scripts/i18n-audit.ts",
     "i18n:genericize": "node scripts/genericize-ui-labels.mjs",
     "build": "turbo run build",
