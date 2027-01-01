@@ -763,11 +763,9 @@ fn layout_absolute_node(
         .unwrap_or(0.0);
 
     match node {
-        EvaluatedNode::Text(n) => {
-            Ok(vec![PositionedElement::Text(build_text_element(
-                &n.props, x, y, w, h,
-            ))])
-        }
+        EvaluatedNode::Text(n) => Ok(vec![PositionedElement::Text(build_text_element(
+            &n.props, x, y, w, h,
+        ))]),
         EvaluatedNode::Image(n) => Ok(vec![PositionedElement::Image(build_image_element(
             n, x, y, w, h,
         )?)]),
@@ -1735,7 +1733,8 @@ pub fn layout_table_elements(
                     }
 
                     let col = cols[col_idx];
-                    let align = TextAlign::from_str_opt(cell_align_str.or(col.alignment.as_deref()));
+                    let align =
+                        TextAlign::from_str_opt(cell_align_str.or(col.alignment.as_deref()));
                     let weight = cell_fw
                         .map(|w| FontWeight::from_str_opt(Some(w)))
                         .unwrap_or(col_font_weights[col_idx]);

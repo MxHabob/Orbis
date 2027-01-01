@@ -575,9 +575,11 @@ fn apply_column_overrides(
     overrides: &HashMap<String, crate::model::nodes::TableColumnOverride>,
 ) {
     for col in columns.iter_mut() {
-        let ov = overrides
-            .get(&col.field)
-            .or_else(|| (!col.id.is_empty()).then(|| overrides.get(&col.id)).flatten());
+        let ov = overrides.get(&col.field).or_else(|| {
+            (!col.id.is_empty())
+                .then(|| overrides.get(&col.id))
+                .flatten()
+        });
         let Some(ov) = ov else {
             continue;
         };
@@ -837,9 +839,19 @@ mod tests {
         let EvaluatedNode::Table(t) = &evaluated[0] else {
             panic!("expected evaluated table");
         };
-        let exam = t.props.columns.iter().find(|c| c.field == "t1_exam").unwrap();
+        let exam = t
+            .props
+            .columns
+            .iter()
+            .find(|c| c.field == "t1_exam")
+            .unwrap();
         assert!(!exam.is_visible);
-        let total = t.props.columns.iter().find(|c| c.field == "t1_total").unwrap();
+        let total = t
+            .props
+            .columns
+            .iter()
+            .find(|c| c.field == "t1_total")
+            .unwrap();
         assert_eq!(total.header_ar.as_deref(), Some("المجموع"));
         assert_eq!(total.header, "Total");
     }

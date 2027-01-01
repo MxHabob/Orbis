@@ -461,21 +461,22 @@ fn render_text_to_surface(
                 .metadata
                 .checked_sub(1)
                 .and_then(|idx| text_elem.runs.get(idx));
-            let run_color = glyphs[0].color_opt.map(|c| Color {
-                r: c.r(),
-                g: c.g(),
-                b: c.b(),
-                a: c.a(),
-            }).unwrap_or(*fill_color);
+            let run_color = glyphs[0]
+                .color_opt
+                .map(|c| Color {
+                    r: c.r(),
+                    g: c.g(),
+                    b: c.b(),
+                    a: c.a(),
+                })
+                .unwrap_or(*fill_color);
 
             if let Some(tr) = text_run_opt {
                 let slice_x = text_elem.x + glyphs[0].x;
                 let slice_w: f32 = glyphs
                     .iter()
                     .enumerate()
-                    .map(|(i, g)| {
-                        glyphs.get(i + 1).map_or(g.w, |next| next.x - g.x).max(0.0)
-                    })
+                    .map(|(i, g)| glyphs.get(i + 1).map_or(g.w, |next| next.x - g.x).max(0.0))
                     .sum();
                 let base_y = text_elem.y + vertical_offset + run.line_y;
 
@@ -515,7 +516,8 @@ fn render_text_to_surface(
                         if let Some(path) = pb.finish() {
                             surface.set_fill(None);
                             surface.set_stroke(Some(krilla::paint::Stroke {
-                                paint: rgb::Color::new(run_color.r, run_color.g, run_color.b).into(),
+                                paint: rgb::Color::new(run_color.r, run_color.g, run_color.b)
+                                    .into(),
                                 width: (font_size * 0.07).max(0.5),
                                 opacity: NormalizedF32::new(run_color.a as f32 / 255.0).unwrap(),
                                 ..Default::default()
@@ -1155,12 +1157,20 @@ mod tests {
     fn test_rich_text_runs_render_with_multiple_colors_in_pdf() {
         let fonts = FontCache::with_system_fonts();
         let family = if fonts
-            .get_font("Noto Sans Arabic", 400, crate::render::font_cache::FontStyleKind::Normal)
+            .get_font(
+                "Noto Sans Arabic",
+                400,
+                crate::render::font_cache::FontStyleKind::Normal,
+            )
             .is_some()
         {
             "Noto Sans Arabic"
         } else if fonts
-            .get_font("DejaVu Sans", 400, crate::render::font_cache::FontStyleKind::Normal)
+            .get_font(
+                "DejaVu Sans",
+                400,
+                crate::render::font_cache::FontStyleKind::Normal,
+            )
             .is_some()
         {
             "DejaVu Sans"
