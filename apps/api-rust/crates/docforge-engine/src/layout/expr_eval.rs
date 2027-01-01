@@ -208,8 +208,19 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
         TemplateNode::Text(n) => {
             let mut props = n.props.clone();
             props.position = props.position.or_else(|| n.position.clone());
-            props.content = evaluate_expression(&props.content, context);
             resolve_brand_color(&mut props.color, context);
+            if let Some(ref mut runs) = props.runs {
+                let mut combined = String::new();
+                for span in runs.iter_mut() {
+                    span.text = evaluate_expression(&span.text, context);
+                    resolve_brand_color(&mut span.color, context);
+                    resolve_brand_color(&mut span.background_color, context);
+                    combined.push_str(&span.text);
+                }
+                props.content = combined;
+            } else {
+                props.content = evaluate_expression(&props.content, context);
+            }
             vec![EvaluatedNode::Text(EvaluatedText {
                 id: n.id.clone(),
                 name: n.name.clone(),
@@ -267,6 +278,10 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
                 }
             }
 
+            if let Some(ref overrides) = props.column_overrides {
+                apply_column_overrides(&mut props.columns, overrides);
+            }
+
             // If props.data_source is provided, resolve rows from data_source in context
             if let Some(ref data_source) = props.data_source {
                 if let Some(val) = resolve_path(context, data_source) {
@@ -274,6 +289,8 @@ pub fn evaluate_node_tree(node: &TemplateNode, context: &Value) -> Vec<Evaluated
                         props.rows = Some(arr);
                     }
                 }
+            } else if let Some(ref mut static_rows) = props.rows {
+                evaluate_static_table_rows(static_rows, context);
             }
 
             vec![EvaluatedNode::Table(EvaluatedTable {
@@ -553,6 +570,94 @@ fn resolve_dynamic_table_columns(
     resolved
 }
 
+fn apply_column_overrides(
+    columns: &mut [crate::model::nodes::TableColumnDef],
+    overrides: &HashMap<String, crate::model::nodes::TableColumnOverride>,
+) {
+    for col in columns.iter_mut() {
+        let ov = overrides
+            .get(&col.field)
+            .or_else(|| (!col.id.is_empty()).then(|| overrides.get(&col.id)).flatten());
+        let Some(ov) = ov else {
+            continue;
+        };
+        if let Some(ref header) = ov.header {
+            col.header = header.clone();
+        }
+        if let Some(ref header_ar) = ov.header_ar {
+            col.header_ar = Some(header_ar.clone());
+        }
+        if let Some(ref pg) = ov.parent_group {
+            col.parent_group = Some(pg.clone());
+        }
+        if let Some(ref pg_ar) = ov.parent_group_ar {
+            col.parent_group_ar = Some(pg_ar.clone());
+        }
+        if let Some(visible) = ov.is_visible {
+            col.is_visible = visible;
+        }
+        if let Some(ref width) = ov.width {
+            col.width = Some(width.clone());
+        }
+        if let Some(ref align) = ov.alignment {
+            col.alignment = Some(align.clone());
+        }
+        if let Some(ref h_align) = ov.header_alignment {
+            col.header_alignment = Some(h_align.clone());
+        }
+        if let Some(ref fw) = ov.font_weight {
+            col.font_weight = Some(fw.clone());
+        }
+        if let Some(ref tc) = ov.text_color {
+            col.text_color = Some(tc.clone());
+        }
+        if let Some(ref tt) = ov.total_type {
+            col.total_type = Some(tt.clone());
+        }
+        if let Some(ref fmt) = ov.format {
+            col.format = Some(fmt.clone());
+        }
+    }
+}
+
+fn evaluate_static_table_rows(rows: &mut [Value], context: &Value) {
+    for row in rows.iter_mut() {
+        match row {
+            Value::Object(map) => {
+                if let Some(Value::Array(cells)) = map.get_mut("cells") {
+                    for cell in cells.iter_mut() {
+                        match cell {
+                            Value::String(s) => {
+                                *s = evaluate_expression(s, context);
+                            }
+                            Value::Object(cell_obj) => {
+                                if let Some(Value::String(v)) = cell_obj.get_mut("value") {
+                                    *v = evaluate_expression(v, context);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                } else {
+                    for val in map.values_mut() {
+                        if let Value::String(s) = val {
+                            *s = evaluate_expression(s, context);
+                        }
+                    }
+                }
+            }
+            Value::Array(cells) => {
+                for cell in cells.iter_mut() {
+                    if let Value::String(s) = cell {
+                        *s = evaluate_expression(s, context);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,5 +767,112 @@ mod tests {
         assert_eq!(table.props.columns[3].width.as_deref(), Some("20.000%"));
         assert_eq!(table.props.columns[4].field, "notes");
         assert_eq!(table.props.columns[4].width.as_deref(), Some("30%"));
+    }
+
+    #[test]
+    fn text_runs_evaluate_expressions_and_sync_content() {
+        let text: TemplateNode = serde_json::from_value(json!({
+            "type": "Text",
+            "id": "rich-1",
+            "props": {
+                "content": "",
+                "fontSize": 12,
+                "fontFamily": "Noto Sans Arabic",
+                "direction": "rtl",
+                "verticalAlign": "center",
+                "fontStyle": "italic",
+                "runs": [
+                    { "text": "الترتيب: ", "color": "#000000", "fontWeight": "bold" },
+                    { "text": "{{summary.rankText}}", "color": "#b91c1c", "fontWeight": "bold" }
+                ]
+            }
+        }))
+        .unwrap();
+        let context = json!({
+            "summary": { "rankText": "الثاني مكرر" }
+        });
+
+        let evaluated = evaluate_node_tree(&text, &context);
+        let EvaluatedNode::Text(node) = &evaluated[0] else {
+            panic!("expected evaluated text node");
+        };
+        assert_eq!(node.props.content, "الترتيب: الثاني مكرر");
+        let runs = node.props.runs.as_ref().expect("runs preserved");
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].text, "الترتيب: ");
+        assert_eq!(runs[1].text, "الثاني مكرر");
+        assert_eq!(runs[1].color.as_deref(), Some("#b91c1c"));
+        assert_eq!(node.props.vertical_align.as_deref(), Some("center"));
+        assert_eq!(node.props.font_style.as_deref(), Some("italic"));
+    }
+
+    #[test]
+    fn column_overrides_rename_and_hide_dynamic_table_columns() {
+        let table: TemplateNode = serde_json::from_value(json!({
+            "type": "Table",
+            "id": "grades-table",
+            "props": {
+                "columnsSource": "tableColumns",
+                "columns": [
+                    { "header": "Subject", "headerAr": "المادة", "field": "subjectName", "width": "40%" },
+                    { "kind": "dynamic-slot", "header": "Dynamic", "field": "$dynamic", "width": "60%" }
+                ],
+                "columnOverrides": {
+                    "t1_total": { "headerAr": "المجموع", "header": "Total" },
+                    "t1_exam": { "isVisible": false }
+                },
+                "dataSource": "subjects"
+            }
+        }))
+        .unwrap();
+        let context = json!({
+            "tableColumns": [
+                { "header": "S1 Exam", "headerAr": "اختبار ف1", "field": "t1_exam" },
+                { "header": "S1 Total", "headerAr": "مجموع ف1", "field": "t1_total" }
+            ],
+            "subjects": []
+        });
+
+        let evaluated = evaluate_node_tree(&table, &context);
+        let EvaluatedNode::Table(t) = &evaluated[0] else {
+            panic!("expected evaluated table");
+        };
+        let exam = t.props.columns.iter().find(|c| c.field == "t1_exam").unwrap();
+        assert!(!exam.is_visible);
+        let total = t.props.columns.iter().find(|c| c.field == "t1_total").unwrap();
+        assert_eq!(total.header_ar.as_deref(), Some("المجموع"));
+        assert_eq!(total.header, "Total");
+    }
+
+    #[test]
+    fn static_freeform_table_evaluates_cell_expressions() {
+        let table: TemplateNode = serde_json::from_value(json!({
+            "type": "Table",
+            "id": "freeform-1",
+            "props": {
+                "columns": [
+                    { "header": "A", "field": "c1", "width": "50%" },
+                    { "header": "B", "field": "c2", "width": "50%" }
+                ],
+                "staticRows": [
+                    {
+                        "cells": [
+                            { "value": "المجموع: {{summary.totalScore}}", "colSpan": 2, "backgroundColor": "#f1f5f9", "color": "#1e293b" }
+                        ]
+                    }
+                ]
+            }
+        }))
+        .unwrap();
+        let context = json!({ "summary": { "totalScore": 343 } });
+
+        let evaluated = evaluate_node_tree(&table, &context);
+        let EvaluatedNode::Table(t) = &evaluated[0] else {
+            panic!("expected evaluated table");
+        };
+        let rows = t.props.rows.as_ref().unwrap();
+        let cell = &rows[0]["cells"][0];
+        assert_eq!(cell["value"].as_str(), Some("المجموع: 343"));
+        assert_eq!(cell["colSpan"].as_u64(), Some(2));
     }
 }

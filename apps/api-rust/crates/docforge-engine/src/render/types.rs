@@ -31,6 +31,18 @@ pub enum PositionedElement {
     QrCodeSvg(SvgElement),
 }
 
+/// Styled inline span inside a rich `TextElement`.
+#[derive(Debug, Clone)]
+pub struct TextRun {
+    pub text: String,
+    pub color: Option<Color>,
+    pub font_weight: Option<FontWeight>,
+    pub font_style: Option<FontStyle>,
+    pub font_size: Option<f32>,
+    pub text_decoration: Option<String>,
+    pub background_color: Option<Color>,
+}
+
 /// Text element with pre-resolved content (expressions already evaluated).
 #[derive(Debug, Clone)]
 pub struct TextElement {
@@ -39,6 +51,7 @@ pub struct TextElement {
     pub width: f32,
     pub height: f32,
     pub content: String,
+    pub runs: Vec<TextRun>,
     pub font_family: String,
     pub font_size: f32,
     pub font_weight: FontWeight,
@@ -233,6 +246,15 @@ impl Default for FontStyle {
     }
 }
 
+impl FontStyle {
+    pub fn from_str_opt(s: Option<&str>) -> Self {
+        match s.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("italic") => FontStyle::Italic,
+            _ => FontStyle::Normal,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TextAlign {
@@ -270,6 +292,16 @@ pub enum VerticalAlign {
     Top,
     Middle,
     Bottom,
+}
+
+impl VerticalAlign {
+    pub fn from_str_opt(s: Option<&str>) -> Self {
+        match s.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("center") | Some("middle") => VerticalAlign::Middle,
+            Some("bottom") | Some("end") => VerticalAlign::Bottom,
+            _ => VerticalAlign::Top,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

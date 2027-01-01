@@ -168,6 +168,7 @@ impl<'a> LayoutEngine<'a> {
                         line_height: wm_size * 1.2,
                         clip: false,
                         auto_shrink: false,
+                        runs: Vec::new(),
                     }));
                 }
             }
@@ -215,6 +216,7 @@ impl<'a> LayoutEngine<'a> {
                                 ),
                                 clip: false,
                                 auto_shrink: false,
+                                runs: Vec::new(),
                             }));
                         }
                     }
@@ -351,6 +353,7 @@ impl<'a> LayoutEngine<'a> {
                                 ),
                                 clip: false,
                                 auto_shrink: false,
+                                runs: Vec::new(),
                             }));
                         }
                     }
@@ -378,6 +381,7 @@ impl<'a> LayoutEngine<'a> {
                             line_height: 11.0,
                             clip: false,
                             auto_shrink: false,
+                            runs: Vec::new(),
                         }));
                     }
                 }
@@ -760,33 +764,9 @@ fn layout_absolute_node(
 
     match node {
         EvaluatedNode::Text(n) => {
-            let weight = FontWeight::from_str_opt(n.props.font_weight.as_deref());
-            let align = TextAlign::from_str_opt(n.props.text_align.as_deref());
-            let dir = TextDirection::from_str_opt(n.props.direction.as_deref());
-            let col = Color::from_hex(n.props.color.as_deref().unwrap_or("#000000"))
-                .unwrap_or(Color::BLACK);
-
-            Ok(vec![PositionedElement::Text(TextElement {
-                x,
-                y,
-                width: w,
-                height: h,
-                content: n.props.content.clone(),
-                font_family: n.props.font_family.clone(),
-                font_size: n.props.font_size as f32,
-                font_weight: weight,
-                font_style: FontStyle::Normal,
-                color: col,
-                text_align: align,
-                vertical_align: VerticalAlign::Top,
-                direction: dir,
-                line_height: resolve_text_line_height(
-                    n.props.font_size as f32,
-                    n.props.line_height,
-                ),
-                clip: false,
-                auto_shrink: false,
-            })])
+            Ok(vec![PositionedElement::Text(build_text_element(
+                &n.props, x, y, w, h,
+            ))])
         }
         EvaluatedNode::Image(n) => Ok(vec![PositionedElement::Image(build_image_element(
             n, x, y, w, h,
@@ -1352,10 +1332,25 @@ pub fn layout_table_elements(
     let show_grid = table.props.show_grid;
     let show_border = table.props.show_border;
 
+    let has_grouped_header = table.props.show_header
+        && cols.iter().any(|c| {
+            let lbl = if is_rtl {
+                c.parent_group_ar.as_deref().or(c.parent_group.as_deref())
+            } else {
+                c.parent_group.as_deref().or(c.parent_group_ar.as_deref())
+            };
+            lbl.is_some_and(|s| !s.trim().is_empty())
+        });
+    let mut group_header_h = if has_grouped_header {
+        (header_h * 0.82).max(14.0)
+    } else {
+        0.0
+    };
+
     let rows_slice = table.props.rows.as_deref().unwrap_or(&[]);
     if table.props.fit_to_bounds && table_h > 0.0 {
         let natural_h = (if table.props.show_header {
-            header_h
+            group_header_h + header_h
         } else {
             0.0
         }) + (rows_slice.len() as f32) * row_h
@@ -1366,6 +1361,7 @@ pub fn layout_table_elements(
             });
         if natural_h > table_h && natural_h > 0.0 {
             let fit_scale = (table_h / natural_h).clamp(0.42, 1.0);
+            group_header_h *= fit_scale;
             header_h *= fit_scale;
             row_h *= fit_scale;
             header_font_size *= fit_scale;
@@ -1376,19 +1372,81 @@ pub fn layout_table_elements(
 
     let mut current_y = y;
 
-    // 5. Render Header Row
+    // 5. Render Header Row (supports 2-level grouped headers via parentGroup / parentGroupAr)
     if table.props.show_header {
+        let total_header_h = group_header_h + header_h;
         if let Some(bg) = header_bg_col {
             elements.push(PositionedElement::Rect(RectElement {
                 x,
                 y: current_y,
                 width: actual_table_w,
-                height: header_h,
+                height: total_header_h,
                 fill: Some(bg),
                 stroke: None,
                 stroke_width: 0.0,
                 border_radius: 0.0,
             }));
+        }
+
+        let col_group_label = |c: &crate::model::nodes::TableColumnDef| -> Option<String> {
+            let raw = if is_rtl {
+                c.parent_group_ar.as_deref().or(c.parent_group.as_deref())
+            } else {
+                c.parent_group.as_deref().or(c.parent_group_ar.as_deref())
+            };
+            raw.map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+
+        if has_grouped_header {
+            let mut gi = 0usize;
+            while gi < num_cols {
+                let Some(grp) = col_group_label(cols[gi]) else {
+                    gi += 1;
+                    continue;
+                };
+                let mut gj = gi + 1;
+                while gj < num_cols && col_group_label(cols[gj]).as_deref() == Some(grp.as_str()) {
+                    gj += 1;
+                }
+                let grp_w: f32 = resolved_col_widths[gi..gj].iter().sum();
+                let grp_x = if is_rtl { col_x[gj - 1] } else { col_x[gi] };
+                elements.push(PositionedElement::Text(TextElement {
+                    x: grp_x + padding,
+                    y: current_y + padding * 0.5,
+                    width: (grp_w - 2.0 * padding).max(1.0),
+                    height: (group_header_h - padding).max(header_font_size),
+                    content: grp,
+                    font_family: font_family.clone(),
+                    font_size: (header_font_size * 0.95).max(5.0),
+                    font_weight: header_font_weight,
+                    font_style: FontStyle::Normal,
+                    color: header_text_col,
+                    text_align: TextAlign::Center,
+                    vertical_align: VerticalAlign::Middle,
+                    direction: if is_rtl {
+                        TextDirection::Rtl
+                    } else {
+                        TextDirection::Ltr
+                    },
+                    line_height: header_font_size * 1.15,
+                    clip: true,
+                    auto_shrink: true,
+                    runs: Vec::new(),
+                }));
+                if show_grid {
+                    elements.push(PositionedElement::Line(LineElement {
+                        x1: grp_x,
+                        y1: current_y + group_header_h,
+                        x2: grp_x + grp_w,
+                        y2: current_y + group_header_h,
+                        color: border_color,
+                        width: border_width * 0.8,
+                    }));
+                }
+                gi = gj;
+            }
         }
 
         for (i, col) in cols.iter().enumerate() {
@@ -1403,13 +1461,23 @@ pub fn layout_table_elements(
             let align = TextAlign::from_str_opt(
                 col.header_alignment.as_deref().or(col.alignment.as_deref()),
             );
-            let text_y = current_y + padding;
+            let in_group = has_grouped_header && col_group_label(col).is_some();
+            let leaf_y = if has_grouped_header && in_group {
+                current_y + group_header_h
+            } else {
+                current_y
+            };
+            let leaf_h = if has_grouped_header && !in_group {
+                total_header_h
+            } else {
+                header_h
+            };
 
             elements.push(PositionedElement::Text(TextElement {
                 x: cell_x + padding,
-                y: text_y,
+                y: leaf_y + padding,
                 width: (col_w - 2.0 * padding).max(1.0),
-                height: (header_h - 2.0 * padding).max(header_font_size),
+                height: (leaf_h - 2.0 * padding).max(header_font_size),
                 content: text_content.to_string(),
                 font_family: font_family.clone(),
                 font_size: header_font_size,
@@ -1426,10 +1494,11 @@ pub fn layout_table_elements(
                 line_height: header_font_size * 1.2,
                 clip: true,
                 auto_shrink: true,
+                runs: Vec::new(),
             }));
         }
 
-        current_y += header_h;
+        current_y += total_header_h;
     }
 
     // 6. Prepare Rows: Filter -> Sort -> Group (optional)
@@ -1549,12 +1618,15 @@ pub fn layout_table_elements(
                 line_height: font_size * 1.2,
                 clip: true,
                 auto_shrink: false,
+                runs: Vec::new(),
             }));
             current_y += row_h;
         }
 
         // Render Data Rows in this group
-        for row in group_items {
+        let mut covered_cells: std::collections::HashSet<(usize, usize)> =
+            std::collections::HashSet::new();
+        for (group_row_idx, row) in group_items.iter().enumerate() {
             let (cond_bg, cond_fg) = evaluate_conditional_format_style(
                 row,
                 table.props.conditional_formatting.as_deref(),
@@ -1581,47 +1653,166 @@ pub fn layout_table_elements(
                 }));
             }
 
-            // Cell contents (supports nested dot-paths & col.format)
-            for (i, col) in cols.iter().enumerate() {
-                let col_w = resolved_col_widths[i];
-                let cell_x = col_x[i];
-                let raw_val = resolve_path(row, &col.field);
-                let formatted = format_table_cell(raw_val.as_ref(), col);
-                let cell_color = row_text_color
-                    .or(col_text_colors[i])
-                    .unwrap_or(table_text_color);
-                let cell_weight = col_font_weights[i];
+            // Cell contents (supports static `cells` array with colSpan + rowSpan + per-cell styling, or nested dot-paths & col.format)
+            if let Some(cells_arr) = row.get("cells").and_then(|v| v.as_array()) {
+                let mut col_idx = 0usize;
+                let mut cell_cursor = 0usize;
+                while col_idx < cols.len() && cell_cursor < cells_arr.len() {
+                    if covered_cells.contains(&(group_row_idx, col_idx)) {
+                        col_idx += 1;
+                        continue;
+                    }
+                    let cell_val = &cells_arr[cell_cursor];
+                    cell_cursor += 1;
 
-                let align = if let Some(ref a) = col.alignment {
-                    TextAlign::from_str_opt(Some(a.as_str()))
-                } else if raw_val.as_ref().map(|v| v.is_number()).unwrap_or(false) {
-                    TextAlign::Center
-                } else {
-                    TextAlign::Start
-                };
+                    let (text, span, row_span, cell_bg, cell_fg, cell_fw, cell_align_str) =
+                        match cell_val {
+                            serde_json::Value::String(s) => {
+                                (s.clone(), 1usize, 1usize, None, None, None, None)
+                            }
+                            serde_json::Value::Object(obj) => {
+                                let val_str = obj
+                                    .get("value")
+                                    .or_else(|| obj.get("content"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("")
+                                    .to_string();
+                                let span = obj
+                                    .get("colSpan")
+                                    .or_else(|| obj.get("colspan"))
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(1)
+                                    .max(1) as usize;
+                                let r_span = obj
+                                    .get("rowSpan")
+                                    .or_else(|| obj.get("rowspan"))
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(1)
+                                    .max(1) as usize;
+                                let bg = obj
+                                    .get("backgroundColor")
+                                    .and_then(|v| v.as_str())
+                                    .and_then(Color::from_hex);
+                                let fg = obj
+                                    .get("color")
+                                    .and_then(|v| v.as_str())
+                                    .and_then(Color::from_hex);
+                                let fw = obj.get("fontWeight").and_then(|v| v.as_str());
+                                let al = obj.get("alignment").and_then(|v| v.as_str());
+                                (val_str, span, r_span, bg, fg, fw, al)
+                            }
+                            _ => (String::new(), 1usize, 1usize, None, None, None, None),
+                        };
 
-                elements.push(PositionedElement::Text(TextElement {
-                    x: cell_x + padding,
-                    y: current_y + padding,
-                    width: (col_w - 2.0 * padding).max(1.0),
-                    height: (row_h - 2.0 * padding).max(font_size),
-                    content: formatted,
-                    font_family: font_family.clone(),
-                    font_size,
-                    font_weight: cell_weight,
-                    font_style: FontStyle::Normal,
-                    color: cell_color,
-                    text_align: align,
-                    vertical_align: VerticalAlign::Middle,
-                    direction: if is_rtl {
-                        TextDirection::Rtl
+                    let end_col = (col_idx + span).min(cols.len());
+                    let end_row = (group_row_idx + row_span).min(group_items.len());
+                    let actual_row_span = (end_row - group_row_idx).max(1);
+                    for r in (group_row_idx + 1)..end_row {
+                        for c in col_idx..end_col {
+                            covered_cells.insert((r, c));
+                        }
+                    }
+
+                    let span_w: f32 = resolved_col_widths[col_idx..end_col].iter().sum();
+                    let span_h: f32 = row_h * (actual_row_span as f32);
+                    let span_x = if is_rtl {
+                        col_x[end_col - 1]
                     } else {
-                        TextDirection::Ltr
-                    },
-                    line_height: font_size * 1.2,
-                    clip: true,
-                    auto_shrink: style.is_some_and(|style| style.auto_shrink),
-                }));
+                        col_x[col_idx]
+                    };
+
+                    if let Some(bg_fill) = cell_bg {
+                        elements.push(PositionedElement::Rect(RectElement {
+                            x: span_x,
+                            y: current_y,
+                            width: span_w,
+                            height: span_h,
+                            fill: Some(bg_fill),
+                            stroke: None,
+                            stroke_width: 0.0,
+                            border_radius: 0.0,
+                        }));
+                    }
+
+                    let col = cols[col_idx];
+                    let align = TextAlign::from_str_opt(cell_align_str.or(col.alignment.as_deref()));
+                    let weight = cell_fw
+                        .map(|w| FontWeight::from_str_opt(Some(w)))
+                        .unwrap_or(col_font_weights[col_idx]);
+                    let color = cell_fg
+                        .or(row_text_color)
+                        .or(col_text_colors[col_idx])
+                        .unwrap_or(table_text_color);
+
+                    elements.push(PositionedElement::Text(TextElement {
+                        x: span_x + padding,
+                        y: current_y + padding,
+                        width: (span_w - 2.0 * padding).max(1.0),
+                        height: (span_h - 2.0 * padding).max(font_size),
+                        content: text,
+                        font_family: font_family.clone(),
+                        font_size,
+                        font_weight: weight,
+                        font_style: FontStyle::Normal,
+                        color,
+                        text_align: align,
+                        vertical_align: VerticalAlign::Middle,
+                        direction: if is_rtl {
+                            TextDirection::Rtl
+                        } else {
+                            TextDirection::Ltr
+                        },
+                        line_height: font_size * 1.2,
+                        clip: true,
+                        auto_shrink: style.is_some_and(|style| style.auto_shrink),
+                        runs: Vec::new(),
+                    }));
+
+                    col_idx = end_col;
+                }
+            } else {
+                for (i, col) in cols.iter().enumerate() {
+                    let col_w = resolved_col_widths[i];
+                    let cell_x = col_x[i];
+                    let raw_val = resolve_path(row, &col.field);
+                    let formatted = format_table_cell(raw_val.as_ref(), col);
+                    let cell_color = row_text_color
+                        .or(col_text_colors[i])
+                        .unwrap_or(table_text_color);
+                    let cell_weight = col_font_weights[i];
+
+                    let align = if let Some(ref a) = col.alignment {
+                        TextAlign::from_str_opt(Some(a.as_str()))
+                    } else if raw_val.as_ref().map(|v| v.is_number()).unwrap_or(false) {
+                        TextAlign::Center
+                    } else {
+                        TextAlign::Start
+                    };
+
+                    elements.push(PositionedElement::Text(TextElement {
+                        x: cell_x + padding,
+                        y: current_y + padding,
+                        width: (col_w - 2.0 * padding).max(1.0),
+                        height: (row_h - 2.0 * padding).max(font_size),
+                        content: formatted,
+                        font_family: font_family.clone(),
+                        font_size,
+                        font_weight: cell_weight,
+                        font_style: FontStyle::Normal,
+                        color: cell_color,
+                        text_align: align,
+                        vertical_align: VerticalAlign::Middle,
+                        direction: if is_rtl {
+                            TextDirection::Rtl
+                        } else {
+                            TextDirection::Ltr
+                        },
+                        line_height: font_size * 1.2,
+                        clip: true,
+                        auto_shrink: style.is_some_and(|style| style.auto_shrink),
+                        runs: Vec::new(),
+                    }));
+                }
             }
 
             current_y += row_h;
@@ -1683,6 +1874,7 @@ pub fn layout_table_elements(
                         line_height: font_size * 1.2,
                         clip: true,
                         auto_shrink: false,
+                        runs: Vec::new(),
                     }));
                 }
             }
@@ -1753,6 +1945,7 @@ pub fn layout_table_elements(
                     line_height: font_size * 1.2,
                     clip: true,
                     auto_shrink: false,
+                    runs: Vec::new(),
                 }));
             }
         }
@@ -1766,7 +1959,7 @@ pub fn layout_table_elements(
     if show_grid {
         let mut row_cursor_y = y;
         if table.props.show_header {
-            row_cursor_y += header_h;
+            row_cursor_y += group_header_h + header_h;
             elements.push(PositionedElement::Line(LineElement {
                 x1: x,
                 y1: row_cursor_y,
@@ -1780,7 +1973,7 @@ pub fn layout_table_elements(
         let rendered_body_rows = ((current_y
             - y
             - if table.props.show_header {
-                header_h
+                group_header_h + header_h
             } else {
                 0.0
             }
@@ -2014,6 +2207,66 @@ fn measure_text_size(
     (max_run_width, final_height)
 }
 
+fn build_text_element(
+    props: &crate::model::nodes::TextProps,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> TextElement {
+    let font_size = props.font_size as f32;
+    let weight = FontWeight::from_str_opt(props.font_weight.as_deref());
+    let font_style = FontStyle::from_str_opt(props.font_style.as_deref());
+    let align = TextAlign::from_str_opt(props.text_align.as_deref());
+    let vertical_align = VerticalAlign::from_str_opt(props.vertical_align.as_deref());
+    let dir = TextDirection::from_str_opt(props.direction.as_deref());
+    let col = Color::from_hex(props.color.as_deref().unwrap_or("#000000")).unwrap_or(Color::BLACK);
+    let runs = props
+        .runs
+        .as_ref()
+        .map(|spans| {
+            spans
+                .iter()
+                .map(|span| TextRun {
+                    text: span.text.clone(),
+                    color: span.color.as_deref().and_then(Color::from_hex),
+                    font_weight: span
+                        .font_weight
+                        .as_deref()
+                        .map(|w| FontWeight::from_str_opt(Some(w))),
+                    font_style: span
+                        .font_style
+                        .as_deref()
+                        .map(|s| FontStyle::from_str_opt(Some(s))),
+                    font_size: span.font_size.map(|s| s as f32),
+                    text_decoration: span.text_decoration.clone(),
+                    background_color: span.background_color.as_deref().and_then(Color::from_hex),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    TextElement {
+        x,
+        y,
+        width,
+        height,
+        content: props.content.clone(),
+        runs,
+        font_family: props.font_family.clone(),
+        font_size,
+        font_weight: weight,
+        font_style,
+        color: col,
+        text_align: align,
+        vertical_align,
+        direction: dir,
+        line_height: resolve_text_line_height(font_size, props.line_height),
+        clip: false,
+        auto_shrink: false,
+    }
+}
+
 fn resolve_text_line_height(font_size: f32, line_height: Option<f64>) -> f32 {
     let value = line_height
         .map(|value| value as f32)
@@ -2049,33 +2302,9 @@ fn extract_positioned_elements(
 
     match evaluated_node {
         EvaluatedNode::Text(n) => {
-            let weight = FontWeight::from_str_opt(n.props.font_weight.as_deref());
-            let align = TextAlign::from_str_opt(n.props.text_align.as_deref());
-            let dir = TextDirection::from_str_opt(n.props.direction.as_deref());
-            let col = Color::from_hex(n.props.color.as_deref().unwrap_or("#000000"))
-                .unwrap_or(Color::BLACK);
-
-            elements.push(PositionedElement::Text(TextElement {
-                x: abs_x,
-                y: abs_y,
-                width: w,
-                height: h,
-                content: n.props.content.clone(),
-                font_family: n.props.font_family.clone(),
-                font_size: n.props.font_size as f32,
-                font_weight: weight,
-                font_style: FontStyle::Normal,
-                color: col,
-                text_align: align,
-                vertical_align: VerticalAlign::Top,
-                direction: dir,
-                line_height: resolve_text_line_height(
-                    n.props.font_size as f32,
-                    n.props.line_height,
-                ),
-                clip: false,
-                auto_shrink: false,
-            }));
+            elements.push(PositionedElement::Text(build_text_element(
+                &n.props, abs_x, abs_y, w, h,
+            )));
         }
         EvaluatedNode::Separator(n) => {
             let col = Color::from_hex(n.props.color.as_deref().unwrap_or("#cccccc"))
@@ -2265,12 +2494,15 @@ mod tests {
                     position: None,
                     props: TextProps {
                         content: "Hello {{name}}".to_string(),
+                        runs: None,
                         position: None,
                         font_size: 12.0,
                         font_family: "Noto Sans Arabic".to_string(),
                         font_weight: Some("normal".to_string()),
+                        font_style: None,
                         color: Some("#ff0000".to_string()),
                         text_align: Some("start".to_string()),
+                        vertical_align: None,
                         direction: Some("ltr".to_string()),
                         line_height: Some(15.0),
                     },
@@ -2281,12 +2513,15 @@ mod tests {
                     position: None,
                     props: TextProps {
                         content: "Orbis TMS".to_string(),
+                        runs: None,
                         position: None,
                         font_size: 10.0,
                         font_family: "Noto Sans Arabic".to_string(),
                         font_weight: Some("bold".to_string()),
+                        font_style: None,
                         color: Some("#00ff00".to_string()),
                         text_align: Some("center".to_string()),
+                        vertical_align: None,
                         direction: Some("ltr".to_string()),
                         line_height: Some(12.0),
                     },
@@ -2404,12 +2639,15 @@ mod tests {
                     position: None,
                     props: TextProps {
                         content: "مرحبا بك يا {{name}} في نظام Orbis TMS v3 الجديد".to_string(),
+                        runs: None,
                         position: None,
                         font_size: 16.0,
                         font_family: font_family.to_string(),
                         font_weight: Some("bold".to_string()),
+                        font_style: None,
                         color: Some("#003366".to_string()),
                         text_align: Some("center".to_string()),
+                        vertical_align: None,
                         direction: Some("rtl".to_string()),
                         line_height: Some(22.0),
                     },
@@ -2584,6 +2822,8 @@ mod tests {
                     preview_count: None,
                     header: "م".to_string(),
                     header_ar: Some("م".to_string()),
+                    parent_group: None,
+                    parent_group_ar: None,
                     field: "seq".to_string(),
                     width: Some("10%".to_string()),
                     alignment: Some("center".to_string()),
@@ -2601,6 +2841,8 @@ mod tests {
                     preview_count: None,
                     header: "المادة".to_string(),
                     header_ar: Some("المادة".to_string()),
+                    parent_group: None,
+                    parent_group_ar: None,
                     field: "subject".to_string(),
                     width: Some("50%".to_string()),
                     alignment: Some("right".to_string()),
@@ -2618,6 +2860,8 @@ mod tests {
                     preview_count: None,
                     header: "الدرجة".to_string(),
                     header_ar: Some("الدرجة".to_string()),
+                    parent_group: None,
+                    parent_group_ar: None,
                     field: "score".to_string(),
                     width: Some("40%".to_string()),
                     alignment: Some("center".to_string()),
@@ -2631,6 +2875,7 @@ mod tests {
                 },
             ],
             columns_source: None,
+            column_overrides: None,
             data_source: Some("subjects".to_string()),
             rows: None,
             show_header: true,
@@ -3098,5 +3343,72 @@ mod tests {
             (pass.color.r, pass.color.g, pass.color.b),
             (0xdc, 0x26, 0x26)
         );
+    }
+
+    #[test]
+    fn grouped_headers_and_rowspan_layout_correctly() {
+        let doc_json = r##"{
+            "version": "1.0",
+            "meta": {
+                "name": "Grouped + RowSpan",
+                "documentType": "CERTIFICATE",
+                "entityType": "STUDENT",
+                "locale": "ar",
+                "pageSetup": { "size": "A4", "orientation": "portrait", "margins": { "top": 10, "right": 10, "bottom": 10, "left": 10 } }
+            },
+            "variables": {},
+            "assets": {},
+            "root": {
+                "type": "Page",
+                "id": "p1",
+                "children": [
+                    {
+                        "type": "Table",
+                        "id": "t1",
+                        "position": { "x": 10, "y": 20, "width": 190, "height": 90 },
+                        "props": {
+                            "direction": "rtl",
+                            "showHeader": true,
+                            "columns": [
+                                { "id": "sub", "header": "Subject", "headerAr": "المادة", "field": "sub", "width": "40%" },
+                                { "id": "cw", "header": "CW", "headerAr": "محصلة", "parentGroupAr": "الفصل الأول", "field": "cw", "width": "30%" },
+                                { "id": "ex", "header": "Exam", "headerAr": "اختبار", "parentGroupAr": "الفصل الأول", "field": "ex", "width": "30%" }
+                            ],
+                            "staticRows": [
+                                { "cells": [{ "value": "الرياضيات", "rowSpan": 2 }, "20", "30"] },
+                                { "cells": ["18", "28"] }
+                            ]
+                        }
+                    }
+                ]
+            }
+        }"##;
+
+        let doc: TemplateDocument = serde_json::from_str(doc_json).expect("valid template");
+        let fonts = FontCache::new("DejaVuSans");
+        let engine = LayoutEngine::new(&fonts);
+        let result = engine
+            .layout(&doc, &serde_json::json!({}))
+            .expect("grouped table layout should succeed");
+
+        let texts: Vec<&TextElement> = result.pages[0]
+            .elements
+            .iter()
+            .filter_map(|e| match e {
+                PositionedElement::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect();
+
+        let grp = texts.iter().find(|t| t.content == "الفصل الأول").unwrap();
+        let sub_hdr = texts.iter().find(|t| t.content == "المادة").unwrap();
+        // Ungrouped leaf header spans vertically across group + leaf header height
+        assert!(sub_hdr.height > grp.height);
+
+        let math = texts.iter().find(|t| t.content == "الرياضيات").unwrap();
+        let cell_20 = texts.iter().find(|t| t.content == "20").unwrap();
+        let cell_18 = texts.iter().find(|t| t.content == "18").unwrap();
+        assert!(math.height > cell_20.height * 1.5);
+        assert!(cell_18.y > cell_20.y);
     }
 }

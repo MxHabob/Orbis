@@ -137,18 +137,43 @@ pub struct TextNode {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TextSpan {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_style: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_decoration: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TextProps {
+    #[serde(default)]
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs: Option<Vec<TextSpan>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub position: Option<Position>,
     pub font_size: f64,
     pub font_family: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_weight: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_style: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_align: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical_align: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub direction: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -312,6 +337,7 @@ impl TablePropsWrapper {
                 serde_json::from_value(val).unwrap_or_else(|_| TableProps {
                     columns: Vec::new(),
                     columns_source: None,
+                    column_overrides: None,
                     data_source: None,
                     rows: None,
                     show_header: true,
@@ -344,11 +370,14 @@ pub struct TableProps {
     /// Optional context path for dynamic columns (e.g. "tableColumns").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns_source: Option<String>,
+    /// Per-column overrides keyed by column field or id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_overrides: Option<std::collections::HashMap<String, TableColumnOverride>>,
     /// Data source identifier (e.g. "term_certificate.subjects").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_source: Option<String>,
     /// Static row data (alternative to data_source).
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, alias = "staticRows", skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<serde_json::Value>>,
     /// Whether to show the header row. Default true.
     #[serde(default = "default_true")]
@@ -416,6 +445,12 @@ pub struct TableColumnDef {
     /// Arabic header text (for bilingual templates).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header_ar: Option<String>,
+    /// Optional grouped header label (rendered as a spanning header row above columns).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_group: Option<String>,
+    /// Arabic grouped header label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_group_ar: Option<String>,
     /// Data field path to bind (e.g. "totalScore", "student.name").
     #[serde(default, alias = "key")]
     pub field: String,
@@ -446,6 +481,36 @@ pub struct TableColumnDef {
     /// Optional per-column content text color (hex).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text_color: Option<String>,
+}
+
+/// Per-column override applied on top of dynamic or static columns.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TableColumnOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_ar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_group_ar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_visible: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header_alignment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
 }
 
 /// Table-level style properties.

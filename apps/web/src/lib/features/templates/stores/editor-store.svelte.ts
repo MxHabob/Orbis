@@ -81,6 +81,7 @@ export function createEditorStore(initialDoc: TemplateDocument) {
   let activeGroupId = $state<string | null>(null);
   let activePageIndex = $state(0);
   let editingNodeId = $state<string | null>(null);
+  let textSelection = $state<{ nodeId: string; start: number; end: number } | null>(null);
 
   // ── Viewport ─────────────────────────────────────────────
   let viewport = $state<ViewportTransform>(createDefaultViewport());
@@ -1067,6 +1068,13 @@ export function createEditorStore(initialDoc: TemplateDocument) {
     },
     set editingNodeId(id: string | null) {
       editingNodeId = id;
+      if (!id) textSelection = null;
+    },
+    get textSelection() {
+      return textSelection;
+    },
+    set textSelection(sel: { nodeId: string; start: number; end: number } | null) {
+      textSelection = sel;
     },
     get selectedIds() {
       return selectedIds;

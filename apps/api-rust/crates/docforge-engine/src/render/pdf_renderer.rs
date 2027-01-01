@@ -331,7 +331,47 @@ fn render_text_to_surface(
             buf.set_wrap(font_system, cosmic_text::Wrap::Word);
         }
         buf.set_size(font_system, Some(text_elem.width), Some(text_elem.height));
-        buf.set_text(font_system, &content, attrs, cosmic_text::Shaping::Advanced);
+        if text_elem.runs.is_empty() {
+            buf.set_text(font_system, &content, attrs, cosmic_text::Shaping::Advanced);
+        } else {
+            let dir_prefix = match text_elem.direction {
+                TextDirection::Rtl => Some("\u{200f}"),
+                TextDirection::Ltr => Some("\u{200e}"),
+                TextDirection::Auto => None,
+            };
+            let mut rich_texts: Vec<(String, cosmic_text::Attrs)> =
+                Vec::with_capacity(text_elem.runs.len() + 1);
+            if let Some(prefix) = dir_prefix {
+                rich_texts.push((prefix.to_string(), attrs.clone()));
+            }
+            for (run_idx, run) in text_elem.runs.iter().enumerate() {
+                let mut run_attrs = attrs.clone().metadata(run_idx + 1);
+                if let Some(c) = run.color {
+                    run_attrs = run_attrs.color(cosmic_text::Color::rgba(c.r, c.g, c.b, c.a));
+                }
+                if let Some(w) = run.font_weight {
+                    run_attrs = run_attrs.weight(cosmic_text::Weight(w.to_css_weight()));
+                }
+                if let Some(s) = run.font_style {
+                    run_attrs = run_attrs.style(match s {
+                        FontStyle::Italic => cosmic_text::Style::Italic,
+                        FontStyle::Normal => cosmic_text::Style::Normal,
+                    });
+                }
+                let run_text = apply_text_direction(&run.text, text_elem.direction);
+                rich_texts.push((run_text, run_attrs));
+            }
+            let span_refs: Vec<(&str, cosmic_text::Attrs)> = rich_texts
+                .iter()
+                .map(|(text, a)| (text.as_str(), a.clone()))
+                .collect();
+            buf.set_rich_text(
+                font_system,
+                span_refs,
+                attrs,
+                cosmic_text::Shaping::Advanced,
+            );
+        }
         for line in buf.lines.iter_mut() {
             let is_rtl = unicode_bidi::BidiInfo::new(line.text(), None)
                 .paragraphs
@@ -417,6 +457,81 @@ fn render_text_to_surface(
     for run in buffer.layout_runs() {
         for glyph_range in glyph_run_ranges(run.glyphs) {
             let glyphs = &run.glyphs[glyph_range];
+            let text_run_opt = glyphs[0]
+                .metadata
+                .checked_sub(1)
+                .and_then(|idx| text_elem.runs.get(idx));
+            let run_color = glyphs[0].color_opt.map(|c| Color {
+                r: c.r(),
+                g: c.g(),
+                b: c.b(),
+                a: c.a(),
+            }).unwrap_or(*fill_color);
+
+            if let Some(tr) = text_run_opt {
+                let slice_x = text_elem.x + glyphs[0].x;
+                let slice_w: f32 = glyphs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| {
+                        glyphs.get(i + 1).map_or(g.w, |next| next.x - g.x).max(0.0)
+                    })
+                    .sum();
+                let base_y = text_elem.y + vertical_offset + run.line_y;
+
+                if let Some(bg) = tr.background_color {
+                    if slice_w > 0.0 {
+                        if let Some(rect) = krilla::geom::Rect::from_xywh(
+                            slice_x,
+                            base_y - font_size * 0.85,
+                            slice_w,
+                            font_size * 1.15,
+                        ) {
+                            let mut pb = krilla::geom::PathBuilder::new();
+                            pb.push_rect(rect);
+                            if let Some(path) = pb.finish() {
+                                surface.set_fill(Some(Fill {
+                                    paint: rgb::Color::new(bg.r, bg.g, bg.b).into(),
+                                    opacity: NormalizedF32::new(bg.a as f32 / 255.0).unwrap(),
+                                    rule: FillRule::NonZero,
+                                }));
+                                surface.set_stroke(None);
+                                surface.draw_path(&path);
+                            }
+                        }
+                    }
+                }
+
+                if let Some(ref dec) = tr.text_decoration {
+                    let dec_y = match dec.as_str() {
+                        "underline" => Some(base_y + font_size * 0.14),
+                        "line-through" => Some(base_y - font_size * 0.30),
+                        _ => None,
+                    };
+                    if let (Some(ly), true) = (dec_y, slice_w > 0.0) {
+                        let mut pb = krilla::geom::PathBuilder::new();
+                        pb.move_to(slice_x, ly);
+                        pb.line_to(slice_x + slice_w, ly);
+                        if let Some(path) = pb.finish() {
+                            surface.set_fill(None);
+                            surface.set_stroke(Some(krilla::paint::Stroke {
+                                paint: rgb::Color::new(run_color.r, run_color.g, run_color.b).into(),
+                                width: (font_size * 0.07).max(0.5),
+                                opacity: NormalizedF32::new(run_color.a as f32 / 255.0).unwrap(),
+                                ..Default::default()
+                            }));
+                            surface.draw_path(&path);
+                            surface.set_stroke(None);
+                        }
+                    }
+                }
+            }
+
+            surface.set_fill(Some(Fill {
+                paint: rgb::Color::new(run_color.r, run_color.g, run_color.b).into(),
+                opacity: NormalizedF32::new(run_color.a as f32 / 255.0).unwrap(),
+                rule: FillRule::NonZero,
+            }));
             let run_font_id = glyphs[0].font_id;
             let run_font = glyph_fonts
                 .entry(run_font_id)
@@ -497,13 +612,21 @@ fn glyph_run_ranges(glyphs: &[cosmic_text::LayoutGlyph]) -> Vec<Range<usize>> {
     let mut start = 0;
     let mut level = first.level;
     let mut font_id = first.font_id;
+    let mut color_opt = first.color_opt;
+    let mut metadata = first.metadata;
 
     for (index, glyph) in glyphs.iter().enumerate().skip(1) {
-        if glyph.level != level || glyph.font_id != font_id {
+        if glyph.level != level
+            || glyph.font_id != font_id
+            || glyph.color_opt != color_opt
+            || glyph.metadata != metadata
+        {
             ranges.push(start..index);
             start = index;
             level = glyph.level;
             font_id = glyph.font_id;
+            color_opt = glyph.color_opt;
+            metadata = glyph.metadata;
         }
     }
 
@@ -855,6 +978,7 @@ mod tests {
                 line_height: 30.0,
                 clip: false,
                 auto_shrink: false,
+                runs: Vec::new(),
             }),
             // Body text (Arabic/RTL)
             PositionedElement::Text(TextElement {
@@ -874,6 +998,7 @@ mod tests {
                 line_height: 25.0,
                 clip: false,
                 auto_shrink: false,
+                runs: Vec::new(),
             }),
             // English subtitles (Latin/LTR)
             PositionedElement::Text(TextElement {
@@ -893,6 +1018,7 @@ mod tests {
                 line_height: 18.0,
                 clip: false,
                 auto_shrink: false,
+                runs: Vec::new(),
             }),
             // QR Code (SVG parsed and drawn as paths)
             PositionedElement::QrCodeSvg(SvgElement {
@@ -1017,10 +1143,75 @@ mod tests {
                 line_height: 20.0,
                 clip: false,
                 auto_shrink: false,
+                runs: Vec::new(),
             })],
             &fonts,
         )
         .expect("Mixed-direction Arabic and Latin text should render");
+        assert!(!output.bytes.is_empty());
+    }
+
+    #[test]
+    fn test_rich_text_runs_render_with_multiple_colors_in_pdf() {
+        let fonts = FontCache::with_system_fonts();
+        let family = if fonts
+            .get_font("Noto Sans Arabic", 400, crate::render::font_cache::FontStyleKind::Normal)
+            .is_some()
+        {
+            "Noto Sans Arabic"
+        } else if fonts
+            .get_font("DejaVu Sans", 400, crate::render::font_cache::FontStyleKind::Normal)
+            .is_some()
+        {
+            "DejaVu Sans"
+        } else {
+            return;
+        };
+
+        let output = render_single_page(
+            210.0,
+            297.0,
+            vec![PositionedElement::Text(TextElement {
+                x: 30.0,
+                y: 40.0,
+                width: 150.0,
+                height: 25.0,
+                content: "الترتيب: الثاني مكرر".to_string(),
+                runs: vec![
+                    TextRun {
+                        text: "الترتيب: ".to_string(),
+                        color: Some(Color::BLACK),
+                        font_weight: Some(FontWeight::Bold),
+                        font_style: None,
+                        font_size: None,
+                        text_decoration: None,
+                        background_color: None,
+                    },
+                    TextRun {
+                        text: "الثاني مكرر".to_string(),
+                        color: Some(Color::new(185, 28, 28)),
+                        font_weight: Some(FontWeight::Bold),
+                        font_style: None,
+                        font_size: None,
+                        text_decoration: Some("underline".to_string()),
+                        background_color: Some(Color::new(254, 249, 195)),
+                    },
+                ],
+                font_family: family.to_string(),
+                font_size: 14.0,
+                font_weight: FontWeight::Normal,
+                font_style: FontStyle::Normal,
+                color: Color::BLACK,
+                text_align: TextAlign::Start,
+                vertical_align: VerticalAlign::Middle,
+                direction: TextDirection::Rtl,
+                line_height: 18.0,
+                clip: false,
+                auto_shrink: false,
+            })],
+            &fonts,
+        )
+        .expect("Rich text runs should render to PDF");
         assert!(!output.bytes.is_empty());
     }
 }
