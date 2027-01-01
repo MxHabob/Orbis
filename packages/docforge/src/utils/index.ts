@@ -24,3 +24,11 @@ export {
   isSheetSize,
   type PageDimensions,
 } from "./page-sizes";
+export {
+  applyStyleToSelection,
+  mergeAdjacentRuns,
+  normalizeTextRuns,
+  runsToPlainText,
+  syncRunsWithContent,
+  type TextSpanStylePatch,
+} from "./rich-text";

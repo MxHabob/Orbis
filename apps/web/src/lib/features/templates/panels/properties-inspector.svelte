@@ -27,12 +27,18 @@ import PropertySelect from "../shared/property-select.svelte";
 import {
   DEFAULT_FONT_FAMILY as DEFAULT_TEMPLATE_FONT,
   SUPPORTED_FONT_FAMILIES,
+  applyStyleToSelection,
   createDynamicSlotColumn,
   distributeColumnWidthsEqual as distributeColumnsEqualCore,
   getTableStylePreset,
+  normalizeTextRuns,
   resolveSupportedFontFamily,
   summarizeColumnWidths,
+  syncRunsWithContent,
+  type TableColumnOverride,
   type TableStylePresetId,
+  type TextSpan,
+  type TextSpanStylePatch,
 } from "@docforge/core";
 import type { EditorStore } from "../stores/editor-store.svelte";
 
@@ -48,6 +54,158 @@ let {
 
 let tableTab = $state<"data" | "columns" | "style">("data");
 let expandedColumnIdx = $state<number | null>(0);
+let inspectorTextSel = $state<{ start: number; end: number }>({ start: 0, end: 0 });
+let newOverrideKey = $state("");
+
+function handleInspectorTextSelect(el: HTMLTextAreaElement) {
+  const start = el.selectionStart ?? 0;
+  const end = el.selectionEnd ?? 0;
+  inspectorTextSel = { start, end };
+  if (node) {
+    store.textSelection = { nodeId: node.id, start, end };
+  }
+}
+
+function applyInspectorSpanStyle(patch: TextSpanStylePatch) {
+  if (inspectorTextSel.end <= inspectorTextSel.start) return;
+  const nextRuns = applyStyleToSelection(
+    nodeProps.content || "",
+    nodeProps.runs,
+    inspectorTextSel.start,
+    inspectorTextSel.end,
+    patch,
+  );
+  updateProp("runs", nextRuns);
+}
+
+function updateTextContentWithRuns(nextContent: string) {
+  const nextRuns = syncRunsWithContent(nodeProps.runs, nextContent);
+  store.updateSelectedProps({
+    props: {
+      ...nodeProps,
+      content: nextContent,
+      ...(nextRuns ? { runs: nextRuns } : {}),
+    },
+  } as any);
+}
+
+function upsertColumnOverride(key: string, patch: Partial<TableColumnOverride>) {
+  const cleanKey = key.trim();
+  if (!cleanKey) return;
+  const current = { ...(nodeProps.columnOverrides || {}) } as Record<string, TableColumnOverride>;
+  current[cleanKey] = { ...(current[cleanKey] || {}), ...patch };
+  updateProp("columnOverrides", current);
+}
+
+function removeColumnOverride(key: string) {
+  const current = { ...(nodeProps.columnOverrides || {}) } as Record<string, TableColumnOverride>;
+  delete current[key];
+  updateProp("columnOverrides", Object.keys(current).length > 0 ? current : undefined);
+}
+
+const STATIC_ROW_DEFAULTS = () =>
+  columns.map((c: any) => ({ value: c.field ? `{{${c.field}}}` : "", colSpan: 1 }));
+
+function addStaticRow() {
+  const current = Array.isArray(nodeProps.staticRows) ? [...nodeProps.staticRows] : [];
+  current.push({ cells: STATIC_ROW_DEFAULTS() });
+  updateProp("staticRows", current);
+}
+
+function removeStaticRow(rowIdx: number) {
+  const current = Array.isArray(nodeProps.staticRows) ? [...nodeProps.staticRows] : [];
+  current.splice(rowIdx, 1);
+  updateProp("staticRows", current.length > 0 ? current : undefined);
+}
+
+function updateStaticCell(rowIdx: number, cellIdx: number, patch: Record<string, unknown>) {
+  const current = Array.isArray(nodeProps.staticRows) ? [...nodeProps.staticRows] : [];
+  const row = current[rowIdx];
+  if (!row || !Array.isArray(row.cells)) return;
+  const cells = [...row.cells];
+  const existing = cells[cellIdx];
+  const base =
+    typeof existing === "string"
+      ? { value: existing }
+      : { ...(existing || { value: "" }) };
+  cells[cellIdx] = { ...base, ...patch };
+  current[rowIdx] = { ...row, cells };
+  updateProp("staticRows", current);
+}
+
+const dynamicSchemaColumnCandidates = $derived.by(() => {
+  const schemas = (store.systemSchemas || {}) as Record<string, any>;
+  const dataSourceKey = typeof nodeProps.dataSource === "string" ? nodeProps.dataSource.trim() : "";
+  const sourceSchema = dataSourceKey ? schemas[dataSourceKey] : undefined;
+
+  const extractFields = (node: any): Array<{ field: string; header: string; headerAr: string }> => {
+    if (!node || typeof node !== "object") return [];
+    const itemProps = node.itemSchema?.properties || node.items?.properties || node.properties;
+    if (!itemProps || typeof itemProps !== "object") return [];
+    return Object.entries(itemProps).map(([key, def]: [string, any]) => ({
+      field: key,
+      header: String(def?.label || key),
+      headerAr: String(def?.labelAr || def?.label_ar || def?.label || key),
+    }));
+  };
+
+  if (Array.isArray(schemas.tableColumns) && schemas.tableColumns.length > 0) {
+    return schemas.tableColumns
+      .filter((c: any) => c && (c.field || c.key))
+      .map((c: any) => ({
+        field: String(c.field || c.key),
+        header: String(c.header || c.field || c.key),
+        headerAr: String(c.headerAr || c.header_ar || c.header || c.field || c.key),
+      }));
+  }
+
+  return extractFields(sourceSchema);
+});
+
+function convertDynamicColumnsToEditable() {
+  const existing = Array.isArray(columns) ? columns : [];
+  const staticFields = new Set(
+    existing
+      .filter((c: any) => c.kind !== "dynamic-slot" && (c.field || c.key))
+      .map((c: any) => String(c.field || c.key)),
+  );
+  const candidates = dynamicSchemaColumnCandidates.filter(
+    (c) => !staticFields.has(c.field),
+  );
+
+  const nextCols: any[] = [];
+  let expanded = false;
+  for (const col of existing) {
+    if (col.kind === "dynamic-slot") {
+      if (!expanded && candidates.length > 0) {
+        expanded = true;
+        for (const cand of candidates) {
+          nextCols.push({
+            id: cand.field,
+            header: cand.header,
+            headerAr: cand.headerAr,
+            field: cand.field,
+            width: "auto",
+            alignment: col.alignment || "center",
+            headerAlignment: col.headerAlignment || "center",
+            isVisible: true,
+          });
+        }
+      }
+    } else {
+      nextCols.push(col);
+    }
+  }
+
+  store.updateSelectedProps({
+    props: {
+      ...nodeProps,
+      columnsSource: undefined,
+      columns: nextCols,
+    },
+  } as any);
+  expandedColumnIdx = nextCols.length > 0 ? 0 : null;
+}
 
 const node = $derived(store.selectedNode);
 let imageFileInput: HTMLInputElement | undefined = $state();
@@ -758,6 +916,64 @@ function applyYemeniCertificateColumnsPreset() {
                     </Button>
                   </div>
                 </div>
+
+                <!-- Freeform Static Rows Builder -->
+                <div class="space-y-2 pt-2 border-t border-border/60">
+                  <div class="flex items-center justify-between">
+                    <span class="property-label">{m.template_inspector_freeform_rows_title()}</span>
+                    <Button variant="outline" size="xs" onclick={addStaticRow} class="h-6 px-2 text-[10px] gap-1 cursor-pointer">
+                      <Plus class="size-3" /> {m.template_inspector_freeform_add_row()}
+                    </Button>
+                  </div>
+                  {#if Array.isArray(nodeProps.staticRows) && nodeProps.staticRows.length > 0}
+                    <div class="space-y-2">
+                      {#each nodeProps.staticRows as sRow, rIdx (rIdx)}
+                        <div class="rounded border border-border/70 p-2 space-y-1.5 bg-muted/20">
+                          <div class="flex items-center justify-between text-[10px] text-muted-foreground">
+                            <span>{m.template_inspector_freeform_row_label({ index: rIdx + 1 })}</span>
+                            <button type="button" onclick={() => removeStaticRow(rIdx)} class="text-destructive hover:underline cursor-pointer">{m.template_inspector_dynamic_override_remove()}</button>
+                          </div>
+                          {#if Array.isArray(sRow.cells)}
+                            {#each sRow.cells as sCell, cIdx (cIdx)}
+                              {@const cellObj = typeof sCell === "string" ? { value: sCell, colSpan: 1, rowSpan: 1 } : sCell}
+                              <div class="grid grid-cols-[1fr_42px_42px_28px] gap-1 items-center">
+                                <Input
+                                  value={cellObj.value || ""}
+                                  placeholder={m.template_inspector_freeform_cell_placeholder()}
+                                  onchange={(e) => updateStaticCell(rIdx, cIdx, { value: (e.target as HTMLInputElement).value })}
+                                  class="h-7 text-[11px] font-mono"
+                                />
+                                <Input
+                                  type="number"
+                                  min="1"
+                                  value={cellObj.colSpan ?? 1}
+                                  title={m.template_inspector_freeform_colspan_title()}
+                                  onchange={(e) => updateStaticCell(rIdx, cIdx, { colSpan: Math.max(1, parseInt((e.target as HTMLInputElement).value) || 1) })}
+                                  class="h-7 text-[11px] text-center"
+                                />
+                                <Input
+                                  type="number"
+                                  min="1"
+                                  value={cellObj.rowSpan ?? 1}
+                                  title={m.template_inspector_freeform_rowspan_title()}
+                                  onchange={(e) => updateStaticCell(rIdx, cIdx, { rowSpan: Math.max(1, parseInt((e.target as HTMLInputElement).value) || 1) })}
+                                  class="h-7 text-[11px] text-center"
+                                />
+                                <input
+                                  type="color"
+                                  value={cellObj.color || "#000000"}
+                                  title={m.template_inspector_freeform_cell_color_title()}
+                                  oninput={(e) => updateStaticCell(rIdx, cIdx, { color: e.currentTarget.value })}
+                                  class="h-7 w-7 rounded border border-border cursor-pointer"
+                                />
+                              </div>
+                            {/each}
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
               </div>
 
             {:else if tableTab === "columns"}
@@ -784,6 +1000,14 @@ function applyYemeniCertificateColumnsPreset() {
                       </Button>
                     {/if}
                   </div>
+                  <Button
+                    variant="secondary"
+                    size="xs"
+                    onclick={convertDynamicColumnsToEditable}
+                    class="w-full h-7 text-[11px] cursor-pointer"
+                  >
+                    {m.template_inspector_convert_dynamic_to_editable()}
+                  </Button>
                 {/if}
 
                 <div class="flex items-center justify-between gap-2">
@@ -913,6 +1137,24 @@ function applyYemeniCertificateColumnsPreset() {
                                 />
                               </div>
                               <div class="inspector-field">
+                                <span class="property-label">{m.template_inspector_parent_group_ar()}</span>
+                                <Input
+                                  type="text"
+                                  value={col.parentGroupAr || ""}
+                                  onchange={(e) => updateColumn(idx, "parentGroupAr", (e.target as HTMLInputElement).value || undefined)}
+                                  class="h-8 text-xs"
+                                />
+                              </div>
+                              <div class="inspector-field">
+                                <span class="property-label">{m.template_inspector_parent_group_en()}</span>
+                                <Input
+                                  type="text"
+                                  value={col.parentGroup || ""}
+                                  onchange={(e) => updateColumn(idx, "parentGroup", (e.target as HTMLInputElement).value || undefined)}
+                                  class="h-8 text-xs"
+                                />
+                              </div>
+                              <div class="inspector-field">
                                 <span class="property-label">{m.template_inspector_field()}</span>
                                 <Input
                                   type="text"
@@ -1029,6 +1271,72 @@ function applyYemeniCertificateColumnsPreset() {
                     </div>
                   {/each}
                 </div>
+
+                {#if Boolean(nodeProps.columnsSource)}
+                  {@const overrides = (nodeProps.columnOverrides || {}) as Record<string, TableColumnOverride>}
+                  <div class="space-y-2 pt-3 border-t border-border/60">
+                    <div class="flex items-center justify-between">
+                      <span class="property-label">{m.template_inspector_dynamic_overrides_title()}</span>
+                    </div>
+                    {#if dynamicSchemaColumnCandidates.length > 0}
+                      <div class="flex flex-wrap gap-1">
+                        {#each dynamicSchemaColumnCandidates as cand (cand.field)}
+                          {#if !overrides[cand.field]}
+                            <button
+                              type="button"
+                              onclick={() => upsertColumnOverride(cand.field, { headerAr: cand.headerAr, header: cand.header })}
+                              class="px-1.5 py-0.5 text-[10px] font-mono rounded border border-border bg-muted/40 hover:bg-accent cursor-pointer"
+                            >+ {cand.field}</button>
+                          {/if}
+                        {/each}
+                      </div>
+                    {/if}
+                    <div class="flex gap-1">
+                      <Input
+                        bind:value={newOverrideKey}
+                        placeholder={m.template_inspector_dynamic_override_key_placeholder()}
+                        class="h-7 text-[11px] font-mono"
+                      />
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onclick={() => { upsertColumnOverride(newOverrideKey, { headerAr: "" }); newOverrideKey = ""; }}
+                        class="h-7 px-2 text-[11px] shrink-0 cursor-pointer"
+                      >{m.template_inspector_dynamic_override_add()}</Button>
+                    </div>
+                    {#each Object.entries(overrides) as [oKey, oVal] (oKey)}
+                      <div class="rounded border border-border/70 p-2 space-y-1.5 bg-muted/20">
+                        <div class="flex items-center justify-between">
+                          <span class="text-[11px] font-mono font-semibold">{oKey}</span>
+                          <div class="flex items-center gap-2">
+                            <label class="flex items-center gap-1 text-[10px] cursor-pointer">
+                              <Checkbox
+                                checked={oVal.isVisible !== false}
+                                onCheckedChange={(c) => upsertColumnOverride(oKey, { isVisible: c === true })}
+                              />
+                              <span>{m.template_inspector_dynamic_override_show()}</span>
+                            </label>
+                            <button type="button" onclick={() => removeColumnOverride(oKey)} class="text-[10px] text-destructive hover:underline cursor-pointer">{m.template_inspector_dynamic_override_remove()}</button>
+                          </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                          <Input
+                            value={oVal.headerAr || ""}
+                            placeholder={m.template_inspector_dynamic_override_ar_placeholder()}
+                            onchange={(e) => upsertColumnOverride(oKey, { headerAr: (e.target as HTMLInputElement).value || undefined })}
+                            class="h-7 text-[11px]"
+                          />
+                          <Input
+                            value={oVal.header || ""}
+                            placeholder={m.template_inspector_dynamic_override_en_placeholder()}
+                            onchange={(e) => upsertColumnOverride(oKey, { header: (e.target as HTMLInputElement).value || undefined })}
+                            class="h-7 text-[11px]"
+                          />
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
               </div>
 
             {:else}
@@ -1227,11 +1535,40 @@ function applyYemeniCertificateColumnsPreset() {
             <Label class="text-xs font-semibold text-foreground">{m.template_inspector_content()}</Label>
             <Textarea
               value={nodeProps.content || ""}
-              oninput={(e) => updateProp("content", (e.target as HTMLTextAreaElement).value)}
+              oninput={(e) => updateTextContentWithRuns((e.target as HTMLTextAreaElement).value)}
+              onselect={(e) => handleInspectorTextSelect(e.currentTarget)}
+              onkeyup={(e) => handleInspectorTextSelect(e.currentTarget)}
+              onmouseup={(e) => handleInspectorTextSelect(e.currentTarget)}
               rows={4}
               class="text-xs font-mono"
               placeholder={m.template_inspector_text_expression_placeholder({ "{student_name": "{{student_name" })}
             />
+
+            {#if inspectorTextSel.end > inspectorTextSel.start}
+              <div class="rounded-md border border-primary/30 bg-primary/5 p-2 space-y-1.5">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="font-medium text-primary">{m.template_inspector_rich_text_selection({ count: inspectorTextSel.end - inspectorTextSel.start })}</span>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <input
+                    type="color"
+                    value={nodeProps.color || "#000000"}
+                    oninput={(e) => applyInspectorSpanStyle({ color: e.currentTarget.value })}
+                    class="h-7 w-8 rounded border border-border cursor-pointer"
+                    title={m.template_inspector_rich_text_color_title()}
+                  />
+                  <Button variant="outline" size="xs" onclick={() => applyInspectorSpanStyle({ fontWeight: "bold" })} class="h-7 px-2 text-xs font-bold cursor-pointer">B</Button>
+                  <Button variant="outline" size="xs" onclick={() => applyInspectorSpanStyle({ fontWeight: "normal" })} class="h-7 px-2 text-xs cursor-pointer">{m.template_inspector_normal()}</Button>
+                  <Button variant="outline" size="xs" onclick={() => applyInspectorSpanStyle({ fontStyle: "italic" })} class="h-7 px-2 text-xs italic cursor-pointer">I</Button>
+                  <Button variant="outline" size="xs" onclick={() => applyInspectorSpanStyle({ textDecoration: "underline" })} class="h-7 px-2 text-xs underline cursor-pointer">U</Button>
+                </div>
+              </div>
+            {:else if Array.isArray(nodeProps.runs) && nodeProps.runs.length > 0}
+              <div class="flex items-center justify-between rounded border border-border/60 px-2 py-1 text-[10px] text-muted-foreground">
+                <span>{m.template_inspector_rich_text_runs_count({ count: nodeProps.runs.length })}</span>
+                <button type="button" onclick={() => updateProp("runs", undefined)} class="text-destructive hover:underline cursor-pointer">{m.template_inspector_rich_text_clear_runs()}</button>
+              </div>
+            {/if}
 
             <div class="grid grid-cols-2 gap-2 text-xs">
               <div>

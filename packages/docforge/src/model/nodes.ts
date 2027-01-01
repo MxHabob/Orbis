@@ -109,12 +109,26 @@ export interface GridNode extends BaseNode {
 
 // ── Content Nodes ────────────────────────────────────────────
 
+/** Inline styled text span for rich text blocks */
+export interface TextSpan {
+  /** Span text, may contain {{expressions}} */
+  text: string;
+  color?: string;
+  fontWeight?: "normal" | "bold" | "light";
+  fontStyle?: "normal" | "italic";
+  textDecoration?: "none" | "underline" | "line-through";
+  fontSize?: number;
+  backgroundColor?: string;
+}
+
 /** Rich text block with optional expression interpolation */
 export interface TextNode extends BaseNode {
   type: "Text";
   props: {
     /** Text content, may contain {{expressions}} */
     content: string;
+    /** Optional styled spans for inline rich-text formatting */
+    runs?: TextSpan[];
     position?: Position;
     fontSize: number;
     fontFamily: string;
@@ -123,6 +137,7 @@ export interface TextNode extends BaseNode {
     color?: string;
     backgroundColor?: string;
     textAlign?: "start" | "center" | "end" | "justify";
+    verticalAlign?: "top" | "center" | "bottom";
     direction?: "rtl" | "ltr" | "auto";
     /** Unitless CSS line-height multiplier, such as 1.5. */
     lineHeight?: number;
@@ -181,6 +196,8 @@ export interface TableNode extends BaseNode {
     columns: TableColumn[];
     /** Optional context path for dynamic columns (e.g. "tableColumns") */
     columnsSource?: string;
+    /** Per-column overrides keyed by column field or id (e.g. rename "مجموع ف1" -> "المجموع") */
+    columnOverrides?: Record<string, TableColumnOverride>;
     /** Data source path for rows (resolves to an array) */
     dataSource?: string;
     /** Shrink row height & font size to fit within table box height */
@@ -263,6 +280,9 @@ export interface TableColumn {
   /** Column header label */
   header: string;
   headerAr?: string;
+  /** Optional grouped header label (rendered as a spanning header row above columns) */
+  parentGroup?: string;
+  parentGroupAr?: string;
   isVisible?: boolean;
   /** Data source field path for this column */
   field?: string;
@@ -291,8 +311,42 @@ export interface TableColumn {
     | "label";
 }
 
+export interface TableColumnOverride {
+  header?: string;
+  headerAr?: string;
+  parentGroup?: string;
+  parentGroupAr?: string;
+  isVisible?: boolean;
+  width?: number | string;
+  alignment?: "left" | "center" | "right" | "start" | "end";
+  headerAlignment?: "left" | "center" | "right" | "start" | "end";
+  fontWeight?: "normal" | "bold" | string;
+  textColor?: string;
+  totalType?:
+    | "none"
+    | "sum"
+    | "avg"
+    | "average"
+    | "count"
+    | "min"
+    | "max"
+    | "label";
+  format?: string;
+}
+
+export interface TableCell {
+  /** Cell text or {{expression}} */
+  value: string;
+  colSpan?: number;
+  rowSpan?: number;
+  backgroundColor?: string;
+  color?: string;
+  fontWeight?: "normal" | "bold";
+  alignment?: "start" | "center" | "end";
+}
+
 export interface TableRow {
-  cells: string[];
+  cells: Array<string | TableCell>;
 }
 
 /** Native barcode element supporting 7 formats */

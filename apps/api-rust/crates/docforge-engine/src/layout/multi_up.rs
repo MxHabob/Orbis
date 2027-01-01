@@ -982,6 +982,7 @@ mod tests {
             line_height: 15.0,
             clip: false,
             auto_shrink: false,
+            runs: Vec::new(),
         });
 
         let offset = offset_element(&elem, 50.0, 100.0);

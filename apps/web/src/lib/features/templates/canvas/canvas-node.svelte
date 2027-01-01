@@ -9,13 +9,15 @@ import CanvasNode from "./canvas-node.svelte";
  * the GPU compositor layer by CanvasRoot, so zooming triggers ZERO node
  * re-renders and ZERO <foreignObject> size glitches.
  */
-import type { TemplateNode } from "@docforge/core";
+import type { TemplateNode, TextSpan } from "@docforge/core";
 import {
   computeTableColumnPositions,
   computeTableRowMetrics,
   expandDynamicSlotsForCanvas,
+  normalizeTextRuns,
   resolveCellAlignment,
   resolveSupportedFontFamily,
+  syncRunsWithContent,
 } from "@docforge/core";
 import { mmToPx } from "@docforge/core/canvas";
 import type { EditorStore } from "../stores/editor-store.svelte";
@@ -132,11 +134,24 @@ function handleDoubleClick(e: MouseEvent) {
 function commitEdit() {
   if (!isEditing) return;
   if (editDraft !== (nodeProps.content ?? "")) {
+    const nextRuns = syncRunsWithContent(nodeProps.runs, editDraft);
     store.updateNodeProps(node.id, {
-      props: { ...nodeProps, content: editDraft },
+      props: {
+        ...nodeProps,
+        content: editDraft,
+        ...(nextRuns ? { runs: nextRuns } : {}),
+      },
     });
   }
   store.editingNodeId = null;
+}
+
+function updateTextSelection(el: HTMLTextAreaElement) {
+  store.textSelection = {
+    nodeId: node.id,
+    start: el.selectionStart ?? 0,
+    end: el.selectionEnd ?? 0,
+  };
 }
 
 function handleEditKeydown(e: KeyboardEvent) {
@@ -177,11 +192,14 @@ function parseContentSegments(content: string): ContentSegment[] {
   return segments;
 }
 
-const textSegments = $derived(
-  node.type === "Text" && nodeProps.content
-    ? parseContentSegments(nodeProps.content)
-    : [],
-);
+const textRunSegments = $derived.by(() => {
+  if (node.type !== "Text") return [] as Array<{ span: TextSpan; segments: ContentSegment[] }>;
+  const runs = normalizeTextRuns(nodeProps.content ?? "", nodeProps.runs);
+  return runs.map((span) => ({
+    span,
+    segments: parseContentSegments(span.text),
+  }));
+});
 
 // ── Table Layout Derivation (canonical 1:1 px via @docforge/core) ───
 const tableLayout = $derived.by(() => {
@@ -216,6 +234,15 @@ const tableLayout = $derived.by(() => {
     1,
   );
 
+  const hasGroupedHeader =
+    showHeader &&
+    colPositions.some((cp) => {
+      const c = cp.col as any;
+      const lbl = isRtl ? c.parentGroupAr || c.parentGroup : c.parentGroup || c.parentGroupAr;
+      return typeof lbl === "string" && lbl.trim().length > 0;
+    });
+  const groupHeaderH = hasGroupedHeader ? Math.max(18, metrics.headerH * 0.82) : 0;
+
   return {
     cols: colPositions.map((cp) => cp.col),
     colPositions,
@@ -223,6 +250,8 @@ const tableLayout = $derived.by(() => {
     hasDynamicColumns,
     columnsSource: nodeProps.columnsSource as string | undefined,
     showHeader,
+    hasGroupedHeader,
+    groupHeaderH,
     showTotals,
     showGrid,
     showBorder,
@@ -248,6 +277,45 @@ const tableLayout = $derived.by(() => {
   };
 });
 
+function buildStaticCellLayout(rowsData: any[] | undefined, colPositions: any[]) {
+  const covered = new Set<string>();
+  const rowCells = new Map<number, Map<number, any>>();
+  if (!Array.isArray(rowsData)) return rowCells;
+
+  for (let ri = 0; ri < rowsData.length; ri++) {
+    const row = rowsData[ri];
+    if (!row || !Array.isArray(row.cells)) continue;
+    const cellMap = new Map<number, any>();
+    let colIdx = 0;
+    for (const raw of row.cells) {
+      while (colIdx < colPositions.length && covered.has(`${ri}:${colIdx}`)) {
+        colIdx++;
+      }
+      if (colIdx >= colPositions.length) break;
+      const isObj = typeof raw === "object" && raw !== null;
+      const colSpan = isObj ? Math.max(1, Number(raw.colSpan ?? raw.colspan ?? 1)) : 1;
+      const rowSpan = isObj ? Math.max(1, Number(raw.rowSpan ?? raw.rowspan ?? 1)) : 1;
+      for (let r = ri; r < Math.min(rowsData.length, ri + rowSpan); r++) {
+        for (let c = colIdx; c < Math.min(colPositions.length, colIdx + colSpan); c++) {
+          if (r !== ri || c !== colIdx) covered.add(`${r}:${c}`);
+        }
+      }
+      cellMap.set(colIdx, {
+        value: isObj ? String(raw.value ?? raw.content ?? "") : String(raw ?? ""),
+        colSpan,
+        rowSpan,
+        backgroundColor: isObj ? raw.backgroundColor : undefined,
+        color: isObj ? raw.color : undefined,
+        fontWeight: isObj ? raw.fontWeight : undefined,
+        alignment: isObj ? raw.alignment : undefined,
+      });
+      colIdx += colSpan;
+    }
+    rowCells.set(ri, cellMap);
+  }
+  return rowCells;
+}
+
 function getCellDisplayText(
   col: any,
   rowIdx: number,
@@ -256,7 +324,11 @@ function getCellDisplayText(
   if (col.isDynamicSlotPlaceholder) return "—";
   const field = col.field || col.key || "";
   if (runtimeRows && runtimeRows[rowIdx]) {
-    const val = runtimeRows[rowIdx][field];
+    const row = runtimeRows[rowIdx];
+    if (Array.isArray(row.cells)) {
+      return "";
+    }
+    const val = row[field];
     return val != null ? String(val) : "";
   }
   const f = field.toLowerCase();
@@ -306,6 +378,9 @@ function getTotalDisplayText(col: any): string {
             bind:this={editEl}
             bind:value={editDraft}
             use:focusEditable
+            onselect={(e) => updateTextSelection(e.currentTarget)}
+            onkeyup={(e) => updateTextSelection(e.currentTarget)}
+            onmouseup={(e) => updateTextSelection(e.currentTarget)}
             onblur={commitEdit}
             onkeydown={handleEditKeydown}
             style="
@@ -368,7 +443,7 @@ function getTotalDisplayText(col: any): string {
               margin: 0;
             "
           >
-            <span style="display: inline;">{#each textSegments as seg, i (i)}{#if seg.type === "variable"}<span style="background: #dbeafe; color: #1d4ed8; border-radius: 3px; padding: 0 3px; font-size: 0.85em; font-weight: 600; white-space: nowrap;">{`{{${seg.key}}}`}</span>{:else}{seg.value}{/if}{/each}{#if textSegments.length === 0}{nodeProps.content || ""}{/if}</span>
+            <span style="display: inline;">{#each textRunSegments as { span, segments }, ri (ri)}{@const spanColor = span.color ? resolveTemplateColor(span.color) : undefined}<span style="color: {spanColor || 'inherit'}; font-weight: {span.fontWeight === 'bold' ? 700 : span.fontWeight === 'light' ? 300 : span.fontWeight || 'inherit'}; font-style: {span.fontStyle || 'inherit'}; text-decoration: {span.textDecoration || 'inherit'}; background: {span.backgroundColor ? resolveTemplateColor(span.backgroundColor) : 'transparent'};">{#each segments as seg, si (si)}{#if seg.type === "variable"}<span style="background: #dbeafe; color: {spanColor || '#1d4ed8'}; border-radius: 3px; padding: 0 3px; font-size: 0.85em; font-weight: 600; white-space: nowrap;">{`{{${seg.key}}}`}</span>{:else}{seg.value}{/if}{/each}</span>{/each}{#if textRunSegments.length === 0}{nodeProps.content || ""}{/if}</span>
           </div>
         {/if}
       </foreignObject>
@@ -471,16 +546,57 @@ function getTotalDisplayText(col: any): string {
         <!-- Table container background -->
         <rect width={w} height={h} fill={tbl.rowBgColor} />
 
-        <!-- Header Row -->
+        <!-- Header Row (supports 2-level grouped headers) -->
         {#if tbl.showHeader}
-          <rect x="0" y="0" width={w} height={tbl.headerH} fill={tbl.headerBgColor} />
+          {@const totalHdrH = tbl.groupHeaderH + tbl.headerH}
+          <rect x="0" y="0" width={w} height={totalHdrH} fill={tbl.headerBgColor} />
+          {#if tbl.hasGroupedHeader}
+            {#each tbl.colPositions as cp, gi (cp.col.id || gi)}
+              {@const gc = cp.col as any}
+              {@const grpLbl = (tbl.isRtl ? gc.parentGroupAr || gc.parentGroup : gc.parentGroup || gc.parentGroupAr) || ""}
+              {@const prevGc = gi > 0 ? (tbl.colPositions[gi - 1]!.col as any) : null}
+              {@const prevLbl = prevGc ? ((tbl.isRtl ? prevGc.parentGroupAr || prevGc.parentGroup : prevGc.parentGroup || prevGc.parentGroupAr) || "") : ""}
+              {#if grpLbl.trim() && grpLbl !== prevLbl}
+                {@const endIdx = (() => {
+                  let j = gi + 1;
+                  while (j < tbl.colPositions.length) {
+                    const nc = tbl.colPositions[j]!.col as any;
+                    const nLbl = (tbl.isRtl ? nc.parentGroupAr || nc.parentGroup : nc.parentGroup || nc.parentGroupAr) || "";
+                    if (nLbl !== grpLbl) break;
+                    j++;
+                  }
+                  return j;
+                })()}
+                {@const grpW = tbl.colPositions.slice(gi, endIdx).reduce((s, p) => s + p.width, 0)}
+                {@const grpX = tbl.isRtl ? tbl.colPositions[endIdx - 1]!.x : cp.x}
+                <foreignObject x={grpX} y="0" width={grpW} height={tbl.groupHeaderH}>
+                  <div
+                    xmlns="http://www.w3.org/1999/xhtml"
+                    dir={tbl.isRtl ? "rtl" : "ltr"}
+                    style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
+                  >
+                    <span
+                      style="width:100%;text-align:center;color:{tbl.headerTextColor};font-size:{tbl.headerFontSize * 0.95}px;font-weight:{tbl.headerFontWeight};font-family:'{tbl.fontFamily}','Noto Sans Arabic',sans-serif;line-height:1.15;"
+                    >{grpLbl}</span>
+                  </div>
+                </foreignObject>
+                {#if tbl.showGrid}
+                  <line x1={grpX} y1={tbl.groupHeaderH} x2={grpX + grpW} y2={tbl.groupHeaderH} stroke={tbl.borderColor} stroke-width={tbl.borderWidth * 0.8} />
+                {/if}
+              {/if}
+            {/each}
+          {/if}
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
             {@const c = cp.col as any}
             {@const align = resolveCellAlignment(c.headerAlignment || c.alignment || c.align, tbl.isRtl, "center")}
+            {@const cGrp = (tbl.isRtl ? c.parentGroupAr || c.parentGroup : c.parentGroup || c.parentGroupAr) || ""}
+            {@const inGrp = tbl.hasGroupedHeader && cGrp.trim().length > 0}
+            {@const leafY = inGrp ? tbl.groupHeaderH : 0}
+            {@const leafH = tbl.hasGroupedHeader && !inGrp ? totalHdrH : tbl.headerH}
             {#if c.isDynamicSlotPlaceholder}
-              <rect x={cp.x} y="0" width={cp.width} height={tbl.headerH} fill="rgba(59, 130, 246, 0.08)" />
+              <rect x={cp.x} y={leafY} width={cp.width} height={leafH} fill="rgba(59, 130, 246, 0.08)" />
             {/if}
-            <foreignObject x={cp.x} y="0" width={cp.width} height={tbl.headerH}>
+            <foreignObject x={cp.x} y={leafY} width={cp.width} height={leafH}>
               <div
                 xmlns="http://www.w3.org/1999/xhtml"
                 dir={tbl.isRtl ? "rtl" : "ltr"}
@@ -495,25 +611,42 @@ function getTotalDisplayText(col: any): string {
         {/if}
 
         <!-- Data Rows -->
-        {#each Array(tbl.numRows) as _, ri (ri)}
-          {@const rowY = tbl.headerH + ri * tbl.rowH}
+        {@const tableRowsData = nodeProps.staticRows || nodeProps.rows}
+        {@const staticCellMap = buildStaticCellLayout(Array.isArray(tableRowsData) ? tableRowsData : undefined, tbl.colPositions)}
+        {@const rowCount = Array.isArray(tableRowsData) && tableRowsData.length > 0 ? tableRowsData.length : tbl.numRows}
+        {@const bodyStartY = tbl.showHeader ? tbl.groupHeaderH + tbl.headerH : 0}
+        {#each Array(rowCount) as _, ri (ri)}
+          {@const rowY = bodyStartY + ri * tbl.rowH}
+          {@const rowCells = staticCellMap.get(ri)}
           {#if ri % 2 === 1}
             <rect x="0" y={rowY} width={w} height={tbl.rowH} fill={tbl.alternateRowBgColor} />
           {/if}
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
-            {@const c = cp.col as any}
-            {@const align = resolveCellAlignment(c.alignment || c.align, tbl.isRtl, tbl.isRtl ? "start" : "center")}
-            <foreignObject x={cp.x} y={rowY} width={cp.width} height={tbl.rowH}>
-              <div
-                xmlns="http://www.w3.org/1999/xhtml"
-                dir={tbl.isRtl ? "rtl" : "ltr"}
-                style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
-              >
-                <span
-                  style="width:100%;text-align:{align.textAlign};color:{c.textColor || tbl.textColor};font-size:{tbl.fontSize}px;font-weight:{c.fontWeight || tbl.fontWeight};font-family:'{tbl.fontFamily}','Noto Sans Arabic',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
-                >{getCellDisplayText(c, ri, nodeProps.rows)}</span>
-              </div>
-            </foreignObject>
+            {@const staticCell = rowCells?.get(i)}
+            {@const hasStaticRows = rowCells !== undefined}
+            {#if !hasStaticRows || staticCell}
+              {@const c = cp.col as any}
+              {@const spanCols = staticCell ? Math.min(staticCell.colSpan, tbl.colPositions.length - i) : 1}
+              {@const spanRows = staticCell ? Math.min(staticCell.rowSpan, rowCount - ri) : 1}
+              {@const spanWidth = spanCols > 1 ? tbl.colPositions.slice(i, i + spanCols).reduce((s, p) => s + p.width, 0) : cp.width}
+              {@const spanHeight = tbl.rowH * spanRows}
+              {@const spanX = spanCols > 1 && tbl.isRtl ? tbl.colPositions[i + spanCols - 1]!.x : cp.x}
+              {@const align = resolveCellAlignment(staticCell?.alignment || c.alignment || c.align, tbl.isRtl, tbl.isRtl ? "start" : "center")}
+              {#if staticCell?.backgroundColor}
+                <rect x={spanX} y={rowY} width={spanWidth} height={spanHeight} fill={resolveTemplateColor(staticCell.backgroundColor)} />
+              {/if}
+              <foreignObject x={spanX} y={rowY} width={spanWidth} height={spanHeight}>
+                <div
+                  xmlns="http://www.w3.org/1999/xhtml"
+                  dir={tbl.isRtl ? "rtl" : "ltr"}
+                  style="width:100%;height:100%;display:flex;align-items:center;justify-content:{align.justifyContent};padding:0 {tbl.padding}px;overflow:hidden;box-sizing:border-box;"
+                >
+                  <span
+                    style="width:100%;text-align:{align.textAlign};color:{staticCell?.color ? resolveTemplateColor(staticCell.color) : (c.textColor || tbl.textColor)};font-size:{tbl.fontSize}px;font-weight:{staticCell?.fontWeight || c.fontWeight || tbl.fontWeight};font-family:'{tbl.fontFamily}','Noto Sans Arabic',sans-serif;line-height:1.2;white-space:pre-wrap;word-break:break-word;"
+                  >{staticCell ? staticCell.value : getCellDisplayText(c, ri, tableRowsData)}</span>
+                </div>
+              </foreignObject>
+            {/if}
           {/each}
           {#if tbl.showGrid}
             <line x1="0" y1={rowY + tbl.rowH} x2={w} y2={rowY + tbl.rowH} stroke={tbl.borderColor} stroke-width={tbl.borderWidth} />
@@ -522,7 +655,7 @@ function getTotalDisplayText(col: any): string {
 
         <!-- Totals Row -->
         {#if tbl.showTotals}
-          {@const totY = tbl.headerH + tbl.numRows * tbl.rowH}
+          {@const totY = bodyStartY + rowCount * tbl.rowH}
           <rect x="0" y={totY} width={w} height={tbl.totalsH} fill="#f1f5f9" />
           {#each tbl.colPositions as cp, i (cp.col.id || i)}
             {@const c = cp.col as any}

@@ -44,11 +44,14 @@ export type {
   SeparatorNode,
   ShapeNode,
   SpacerNode,
+  TableCell,
   TableColumn,
+  TableColumnOverride,
   TableNode,
   TableRow,
   TemplateNode,
   TextNode,
+  TextSpan,
   WatermarkNode,
 } from "./nodes";
 

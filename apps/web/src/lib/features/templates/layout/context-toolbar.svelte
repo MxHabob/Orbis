@@ -52,6 +52,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@orbis/ui/tooltip";
+import { applyStyleToSelection } from "@docforge/core";
 import ColorPicker from "../shared/color-picker.svelte";
 import type { EditorStore } from "../stores/editor-store.svelte";
 
@@ -112,6 +113,28 @@ const nodeType = $derived(isMultiSelect ? commonType : (node?.type ?? null));
 
 function updateProp(key: string, value: unknown) {
   store.updateSelectedProps({ props: { ...nodeProps, [key]: value } } as any);
+}
+
+function applyTextStyle(key: "fontWeight" | "fontStyle" | "textDecoration" | "color", value: string) {
+  const sel = store.textSelection;
+  if (node && sel && sel.nodeId === node.id && sel.end > sel.start) {
+    const patchValue =
+      key === "fontWeight"
+        ? value === "700" || value === "bold"
+          ? "bold"
+          : "normal"
+        : value;
+    const nextRuns = applyStyleToSelection(
+      nodeProps.content || "",
+      nodeProps.runs,
+      sel.start,
+      sel.end,
+      { [key]: patchValue },
+    );
+    updateProp("runs", nextRuns);
+    return;
+  }
+  updateProp(key, value);
 }
 
 function updateShapePaint(property: "fill" | "stroke", value: string) {
@@ -281,13 +304,13 @@ function handleAlign(
       <div class="ctx-divider"></div>
 
       <div class="ctx-group">
-        <button type="button" class="ctx-format-btn" class:active={nodeProps.fontWeight === "700" || nodeProps.fontWeight === "bold"} onclick={() => updateProp("fontWeight", nodeProps.fontWeight === "700" || nodeProps.fontWeight === "bold" ? "400" : "700")}>
+        <button type="button" class="ctx-format-btn" class:active={nodeProps.fontWeight === "700" || nodeProps.fontWeight === "bold"} onmousedown={(e) => e.preventDefault()} onclick={() => applyTextStyle("fontWeight", nodeProps.fontWeight === "700" || nodeProps.fontWeight === "bold" ? "400" : "700")}>
           <Bold size={13} />
         </button>
-        <button type="button" class="ctx-format-btn" class:active={nodeProps.fontStyle === "italic"} onclick={() => updateProp("fontStyle", nodeProps.fontStyle === "italic" ? "normal" : "italic")}>
+        <button type="button" class="ctx-format-btn" class:active={nodeProps.fontStyle === "italic"} onmousedown={(e) => e.preventDefault()} onclick={() => applyTextStyle("fontStyle", nodeProps.fontStyle === "italic" ? "normal" : "italic")}>
           <Italic size={13} />
         </button>
-        <button type="button" class="ctx-format-btn" class:active={nodeProps.textDecoration === "underline"} onclick={() => updateProp("textDecoration", nodeProps.textDecoration === "underline" ? "none" : "underline")}>
+        <button type="button" class="ctx-format-btn" class:active={nodeProps.textDecoration === "underline"} onmousedown={(e) => e.preventDefault()} onclick={() => applyTextStyle("textDecoration", nodeProps.textDecoration === "underline" ? "none" : "underline")}>
           <Underline size={13} />
         </button>
       </div>
@@ -298,7 +321,7 @@ function handleAlign(
         <input
           type="color"
           value={nodeProps.color || "#000000"}
-          oninput={(e) => updateProp("color", e.currentTarget.value)}
+          oninput={(e) => applyTextStyle("color", e.currentTarget.value)}
           class="ctx-color-swatch"
         />
       </div>
