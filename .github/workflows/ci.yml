@@ -30,6 +30,7 @@ jobs:
       js: ${{ steps.filter.outputs.js }}
       rust: ${{ steps.filter.outputs.rust }}
       desktop_rust: ${{ steps.filter.outputs.desktop_rust }}
+      ministry: ${{ steps.filter.outputs.ministry }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +41,7 @@ jobs:
           filters: |
             js:
               - 'apps/web/**'
+              - 'apps/ministry/web/**'
               - 'apps/mobile/**'
               - 'packages/**'
               - 'turbo.json'
@@ -51,6 +53,12 @@ jobs:
             desktop_rust:
               - 'apps/desktop/src-tauri/**'
               - 'apps/api-rust/**'
+              - '.github/workflows/ci.yml'
+            ministry:
+              - 'apps/ministry/**'
+              - 'apps/api-rust/crates/orbis-domain/**'
+              - 'apps/api-rust/crates/orbis-infra/**'
+              - 'packages/**'
               - '.github/workflows/ci.yml'
 
   # ── Job 1: JavaScript / TypeScript (fast, no Rust, no Postgres) ──
@@ -324,3 +332,59 @@ jobs:
           bun run generate
           bunx biome format --write packages/sdk
           git diff --stat --exit-code packages/sdk
+
+  # ── Job 6: Ministry Portal (API + Web + Desktop) ──────────────
+  ministry-checks:
+    name: Ministry · Web, API & Desktop Checks
+    needs: changes
+    if: needs.changes.outputs.ministry == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Install Linux native dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --yes --no-install-recommends \
+            pkg-config libdbus-1-dev libssl-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check & build Ministry Web
+        run: |
+          bun run --cwd apps/ministry/web check
+          bun run --cwd apps/ministry/web build
+
+      - name: Cache Ministry Rust build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/ministry/api -> target
+            apps/ministry/desktop/src-tauri -> target
+          shared-key: orbis-ministry-ci
+
+      - name: Check Ministry API & Desktop crates
+        run: |
+          cargo check --manifest-path apps/ministry/api/Cargo.toml
+          cargo check --manifest-path apps/ministry/desktop/src-tauri/Cargo.toml

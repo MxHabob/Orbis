@@ -9,6 +9,12 @@ import { Input } from "@orbis/ui/input";
 import { Label } from "@orbis/ui/label";
 import { Button } from "@orbis/ui/button";
 import { Separator } from "@orbis/ui/separator";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@orbis/ui/select";
 import ColorPicker from "../shared/color-picker.svelte";
 import { DocumentPage, Refresh } from "@orbis/icons";
 
@@ -20,6 +26,27 @@ let {
 
 const pageSetup = $derived(store.document.meta.pageSetup);
 const margins = $derived(pageSetup.margins);
+const documentType = $derived(store.document.meta.documentType || "REPORT");
+
+const documentTypeOptions = $derived([
+  { value: "MONTHLY_CERTIFICATE", label: m.template_doc_monthly_certificate() },
+  { value: "MIDTERM_CERTIFICATE", label: m.template_doc_midterm_certificate() },
+  { value: "TERM_CERTIFICATE", label: m.template_doc_term_certificate() },
+  { value: "ANNUAL_CERTIFICATE", label: m.template_doc_annual_certificate() },
+  { value: "CERTIFICATE", label: m.template_doc_certificate() },
+  { value: "TRANSCRIPT", label: m.template_doc_transcript() },
+  { value: "REPORT", label: m.template_doc_report() },
+  { value: "ID_CARD", label: m.template_doc_id_card() },
+  { value: "EXAM_CARD", label: m.template_doc_seating() },
+  { value: "RECEIPT", label: m.template_doc_receipt() },
+  { value: "VOUCHER", label: m.template_doc_custom() },
+]);
+
+function updateDocumentType(val: string) {
+  if (!val) return;
+  store.document.meta.documentType = val;
+  store.updatePageSetup({});
+}
 
 const pageSizes = $derived(
   SHEET_SIZES.map((id) => ({
@@ -56,6 +83,27 @@ function toggleOrientation() {
 
 <div class="page-setup-panel">
   <div class="panel-content">
+    <!-- Document / Certificate Type -->
+    <div class="section">
+      <div class="section-header">
+        <span class="section-title">{m.template_label_doc_type()}</span>
+      </div>
+      <Select type="single" value={documentType} onValueChange={updateDocumentType}>
+        <SelectTrigger class="h-8 w-full text-xs">
+          <span>
+            {documentTypeOptions.find((o) => o.value === documentType)?.label ?? documentType}
+          </span>
+        </SelectTrigger>
+        <SelectContent>
+          {#each documentTypeOptions as opt (opt.value)}
+            <SelectItem value={opt.value} class="text-xs">{opt.label}</SelectItem>
+          {/each}
+        </SelectContent>
+      </Select>
+    </div>
+
+    <Separator />
+
     <!-- Page Size -->
     <div class="section">
       <Label class="text-xs font-medium text-foreground">{m.template_prop_page_size()}</Label>

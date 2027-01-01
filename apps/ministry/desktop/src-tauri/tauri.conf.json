@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Orbis Ministry Office",
+  "identifier": "com.mulverse.orbis.ministry",
+  "version": "1.0.0",
+  "build": {
+    "beforeDevCommand": "bun run --cwd ../web dev",
+    "beforeBuildCommand": "bun run --cwd ../web build",
+    "devUrl": "http://127.0.0.1:4180",
+    "frontendDist": "../web/build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Orbis Ministry Office",
+        "width": 1220,
+        "height": 800,
+        "minWidth": 960,
+        "minHeight": 640,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://127.0.0.1:* http://localhost:* https:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all"
+  }
+}

@@ -20,7 +20,10 @@ pub struct ReportDefEntry {
 
 fn default_parameters_json(provider_key: &str) -> &'static str {
     if provider_key == "academic.teacher_manual_grade_sheet" {
-        return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":true,"entityType":"academic_period","sortOrder":0},{"key":"section_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":1},{"key":"subject_id","label":"Subject","labelAr":"المادة","paramType":"id","required":false,"entityType":"subject","sortOrder":2},{"key":"teacher_id","label":"Teacher","labelAr":"المعلم","paramType":"id","required":false,"entityType":"teacher","sortOrder":3}]"#;
+        return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":0},{"key":"section_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":1},{"key":"subject_id","label":"Subject","labelAr":"المادة","paramType":"id","required":false,"entityType":"subject","sortOrder":2},{"key":"teacher_id","label":"Teacher","labelAr":"المعلم","paramType":"id","required":false,"entityType":"teacher","sortOrder":3}]"#;
+    }
+    if provider_key == "academic.class_schedule" {
+        return r#"[{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":0},{"key":"section_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":1},{"key":"teacher_id","label":"Teacher","labelAr":"المعلم","paramType":"id","required":false,"entityType":"teacher","sortOrder":2},{"key":"room_id","label":"Room","labelAr":"القاعة","paramType":"id","required":false,"entityType":"room","sortOrder":3},{"key":"subject_id","label":"Subject","labelAr":"المادة","paramType":"id","required":false,"entityType":"subject","sortOrder":4}]"#;
     }
     if provider_key == "academic.term_result" {
         return r#"[{"key":"student_id","label":"Student","labelAr":"الطالب","paramType":"id","required":false,"entityType":"student","sortOrder":0},{"key":"period_id","label":"Academic period","labelAr":"الفترة الدراسية","paramType":"id","required":false,"entityType":"academic_period","sortOrder":1},{"key":"class_id","label":"Section","labelAr":"الشعبة","paramType":"id","required":false,"entityType":"section","sortOrder":2}]"#;
@@ -230,7 +233,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "scheduling",
             description: "Complete institution timetable matrix across all classes and rooms",
             description_ar: "الجدول العام الموحد لكافة الحصص والشعب والقاعات الدراسية",
-            provider_key: "academic.term_result",
+            provider_key: "academic.class_schedule",
         },
         ReportDefEntry {
             code: "rep.academic.teacher-weekly-schedule",
@@ -240,7 +243,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "scheduling",
             description: "Weekly period schedule and assigned teaching load per teacher",
             description_ar: "بيان الحصص الأسبوعية وتوزيع النصاب التعليمي لكل معلم",
-            provider_key: "academic.term_result",
+            provider_key: "academic.class_schedule",
         },
         ReportDefEntry {
             code: "rep.academic.room-occupancy-schedule",
@@ -250,7 +253,7 @@ pub fn get_master_report_catalog() -> Vec<ReportDefEntry> {
             category: "scheduling",
             description: "Hourly timetable of laboratory and classroom utilization",
             description_ar: "جدول إشغال المعامل والقاعات التدريسية على مدار الأسبوع",
-            provider_key: "academic.term_result",
+            provider_key: "academic.class_schedule",
         },
         ReportDefEntry {
             code: "rep.attendance.daily-absence",
@@ -973,6 +976,10 @@ mod tests {
             "Catalog: {} report definitions, {} stock designs; unavailable through general provider registry: {missing:?}",
             catalog.len(),
             templates.len()
+        );
+        assert!(
+            missing.is_empty(),
+            "All catalog reports must be supported by their provider: {missing:?}"
         );
         let template_codes: HashSet<&str> = templates.iter().map(|t| t.0).collect();
 

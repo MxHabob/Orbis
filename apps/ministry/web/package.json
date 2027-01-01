@@ -1,0 +1,38 @@
+{
+  "name": "@orbis/ministry-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite dev --port 4180 --strictPort --clearScreen false",
+    "build": "vite build",
+    "preview": "vite preview",
+    "prepare": "svelte-kit sync",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+  },
+  "dependencies": {
+    "@orbis/avatar-engine": "workspace:*",
+    "@orbis/icons": "workspace:*",
+    "@orbis/svelte-grid": "workspace:*",
+    "@orbis/translation": "workspace:*",
+    "@orbis/ui": "workspace:*",
+    "@tauri-apps/api": "latest",
+    "@tauri-apps/plugin-dialog": "^2.4.2",
+    "@tauri-apps/plugin-fs": "latest"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-static": "^4.0.1",
+    "@sveltejs/kit": "^3.5.3",
+    "@sveltejs/vite-plugin-svelte": "^7.1.2",
+    "@tailwindcss/vite": "^4.3.0",
+    "@tauri-apps/cli": "latest",
+    "svelte": "^5.56.1",
+    "svelte-check": "^4.6.0",
+    "tailwindcss": "^4.3.0",
+    "typescript": "catalog:",
+    "vite": "^8.0.16"
+  }
+}

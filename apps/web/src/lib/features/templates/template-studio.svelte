@@ -249,22 +249,25 @@ async function saveTemplate(newName?: string): Promise<boolean> {
   const snapshot = JSON.stringify(store.document);
   try {
     const document = JSON.parse(snapshot) as TemplateDocument;
-    const update: UpdateTemplateRequest = {
+    const nextDocType = document.meta.documentType || record.document_type;
+    const update: UpdateTemplateRequest & { document_type?: string } = {
       name: renamed && !arabic ? name : record.name,
       name_ar: renamed && arabic ? name : record.name_ar,
       description: record.description,
       description_ar: record.description_ar,
+      document_type: nextDocType,
       page_size: document.meta.pageSetup.size,
       orientation: document.meta.pageSetup.orientation,
       margins_json: JSON.stringify(document.meta.pageSetup.margins),
       document_json: serializeDocument(document),
     };
-    await api.updateTemplate(record.id, update);
+    await api.updateTemplate(record.id, update as UpdateTemplateRequest);
     if (!mounted) return false;
     templateRecord = {
       ...record,
       name: update.name ?? record.name,
       name_ar: update.name_ar,
+      document_type: nextDocType,
     };
     store.markSaved(snapshot);
     clearDraftForTab();

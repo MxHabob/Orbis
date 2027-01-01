@@ -18,6 +18,7 @@ pub mod folder_service;
 pub mod group_service;
 pub mod identity_provisioning_service;
 pub mod integration_service;
+pub mod ministry_sync_service;
 pub mod notification_service;
 pub mod onboarding_service;
 pub mod organization_service;

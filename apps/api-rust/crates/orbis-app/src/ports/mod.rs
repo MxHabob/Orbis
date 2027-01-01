@@ -6,6 +6,7 @@ pub mod integration_pipeline;
 pub mod integrations;
 pub mod license;
 pub mod lms;
+pub mod ministry_sync;
 pub mod reporting;
 pub mod repositories;
 pub mod security;

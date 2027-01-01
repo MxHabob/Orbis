@@ -1766,6 +1766,92 @@ export function createAcademicsApi(transport: ApiTransport) {
       );
     },
 
+    async listMinistryOffices(countryCode?: string) {
+      return (
+        transport.call(
+          transport.client.get({
+            url: "/api/v1/ministry-sync/offices",
+            query: countryCode ? { country_code: countryCode } : undefined,
+          }) as Promise<{ data?: any[]; error?: unknown }>,
+        ) ?? []
+      );
+    },
+
+    async getMinistrySyncConfig() {
+      return transport.call(
+        transport.client.get({
+          url: "/api/v1/ministry-sync/config",
+        }) as Promise<{ data?: any; error?: unknown }>,
+      );
+    },
+
+    async saveMinistrySyncConfig(req: any) {
+      return transport.call(
+        transport.client.put({
+          url: "/api/v1/ministry-sync/config",
+          body: req,
+        }) as Promise<{ data?: any; error?: unknown }>,
+      );
+    },
+
+    async testMinistrySyncConnection() {
+      return transport.call(
+        transport.client.post({
+          url: "/api/v1/ministry-sync/config/test",
+        }) as Promise<{
+          data?: { connected: boolean; office_name: string };
+          error?: unknown;
+        }>,
+      );
+    },
+
+    async previewMinistrySync(req: any) {
+      return transport.call(
+        transport.client.post({
+          url: "/api/v1/ministry-sync/preview",
+          body: req,
+        }) as Promise<{ data?: any; error?: unknown }>,
+      );
+    },
+
+    async executeMinistrySync(req: any) {
+      return transport.call(
+        transport.client.post({
+          url: "/api/v1/ministry-sync/execute",
+          body: req,
+        }) as Promise<{ data?: any; error?: unknown }>,
+      );
+    },
+
+    async exportMinistryOfflineBundle(req: any): Promise<Blob> {
+      const response = await transport.client.post({
+        url: "/api/v1/ministry-sync/export-bundle",
+        body: req,
+        parseAs: "blob",
+      });
+      if (response.error) throw response.error;
+      return response.data as Blob;
+    },
+
+    async listMinistrySyncBatches() {
+      return (
+        transport.call(
+          transport.client.get({
+            url: "/api/v1/ministry-sync/batches",
+          }) as Promise<{ data?: any[]; error?: unknown }>,
+        ) ?? []
+      );
+    },
+
+    async refreshMinistrySyncBatch(id: string) {
+      return transport.call(
+        transport.client.post({
+          url: "/api/v1/ministry-sync/batches/{id}/refresh",
+          path: { id },
+        }) as Promise<{ data?: any; error?: unknown }>,
+      );
+    },
+
     async previewSecrets(
       req: GenerateSecretsRequest,
     ): Promise<SecretPreviewDto> {

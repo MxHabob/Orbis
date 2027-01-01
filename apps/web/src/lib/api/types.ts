@@ -2189,6 +2189,14 @@ export interface SubjectAnnualResult {
   credit_hours: number;
   term_1_result?: SubjectTermResult | null;
   term_2_result?: SubjectTermResult | null;
+  term_results?: Array<{
+    term_id?: string | null;
+    term_code: string;
+    term_name: string;
+    term_name_ar: string;
+    weighted_contribution: number;
+    result?: SubjectTermResult | null;
+  }>;
   annual_total: number;
   annual_max: number;
   percentage: number;
@@ -2933,6 +2941,20 @@ export interface OrbisApiClient {
   generateSeating(req: GenerateSeatingRequest): Promise<SeatingDto[]>;
   deleteSeating(id: string): Promise<void>;
   bulkDeleteSeating(ids: string[]): Promise<{ deleted: number }>;
+  listMinistryOffices(countryCode?: string): Promise<MinistryOfficeEntryDto[]>;
+  getMinistrySyncConfig(): Promise<MinistryOfficeConfigDto | null>;
+  saveMinistrySyncConfig(
+    req: SaveMinistryConfigRequest,
+  ): Promise<MinistryOfficeConfigDto>;
+  testMinistrySyncConnection(): Promise<{
+    connected: boolean;
+    office_name: string;
+  }>;
+  previewMinistrySync(req: SyncPeriodRequest): Promise<MinistrySyncPreviewDto>;
+  executeMinistrySync(req: SyncPeriodRequest): Promise<MinistrySyncBatchDto>;
+  exportMinistryOfflineBundle(req: SyncPeriodRequest): Promise<Blob>;
+  listMinistrySyncBatches(): Promise<MinistrySyncBatchDto[]>;
+  refreshMinistrySyncBatch(id: string): Promise<MinistrySyncBatchDto>;
   previewSecrets(req: GenerateSecretsRequest): Promise<SecretPreviewDto>;
   listSecrets(sessionId: string, scheduleId?: string): Promise<SecretDto[]>;
   generateSecrets(req: GenerateSecretsRequest): Promise<SecretDto[]>;
@@ -3854,4 +3876,81 @@ export interface AcademicIntelligenceDto {
   behavior_negative_count: number;
   behavior_health_rate?: number | null;
   behavior_net_points: number;
+}
+
+export interface MinistryOfficeEntryDto {
+  code: string;
+  country_code: string;
+  region_ar: string;
+  region_en: string;
+  name_ar: string;
+  name: string;
+  api_url: string;
+}
+
+export interface MinistryOfficeConfigDto {
+  id: string;
+  org_id: string;
+  office_code: string;
+  office_name: string;
+  office_name_ar: string;
+  api_url: string;
+  school_code: string;
+  sync_secret: string;
+  auto_sync_enabled: boolean;
+  last_tested_at?: string | null;
+}
+
+export interface SaveMinistryConfigRequest {
+  office_code: string;
+  api_url?: string | null;
+  school_code: string;
+  sync_secret?: string | null;
+  auto_sync_enabled?: boolean;
+}
+
+export interface SyncPeriodRequest {
+  period_id: string;
+  sync_type?: string;
+  report_codes?: string[];
+}
+
+export interface MinistryGradeSyncSampleDto {
+  snapshot_id: string;
+  student_number: string;
+  student_name: string;
+  student_name_ar: string;
+  section_name?: string | null;
+  subject_name?: string | null;
+  score?: number | null;
+  max_score?: number | null;
+  percentage?: number | null;
+  outcome?: string | null;
+}
+
+export interface MinistrySyncPreviewDto {
+  period_id: string;
+  period_name: string;
+  approved_grades_count: number;
+  unapproved_grades_count: number;
+  available_reports: string[];
+  warnings: string[];
+  sample_grades: MinistryGradeSyncSampleDto[];
+}
+
+export interface MinistrySyncBatchDto {
+  id: string;
+  period_id: string;
+  period_name: string;
+  office_code: string;
+  office_name_ar: string;
+  sync_type: string;
+  transport_mode: "online" | "offline_export";
+  status: "draft" | "sending" | "synced" | "approved" | "rejected" | "failed";
+  records_count: number;
+  reports_count: number;
+  payload_hash: string;
+  remote_batch_id?: string | null;
+  office_feedback?: string | null;
+  synced_at: string;
 }

@@ -1,0 +1,20 @@
+{
+  "name": "@orbis/ministry-desktop",
+  "productName": "Orbis Ministry Office",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "latest",
+    "@tauri-apps/plugin-dialog": "^2.4.2",
+    "@tauri-apps/plugin-fs": "latest"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "latest"
+  }
+}

@@ -43,6 +43,7 @@ pub mod journal_entry;
 pub mod lesson_substitution;
 pub mod license;
 pub mod mfa;
+pub mod ministry_sync;
 pub mod notification;
 pub mod notification_preference;
 pub mod org_unit;

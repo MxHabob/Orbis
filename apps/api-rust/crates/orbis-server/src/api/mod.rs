@@ -258,6 +258,7 @@ pub mod iam_routes;
 pub mod integration_routes;
 pub mod learning_live_openapi;
 pub mod manual_sheets;
+pub mod ministry_sync_routes;
 pub mod mulverse_routes;
 pub mod notification_routes;
 pub mod onboarding_routes;

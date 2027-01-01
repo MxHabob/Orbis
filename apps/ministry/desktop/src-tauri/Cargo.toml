@@ -1,0 +1,21 @@
+[package]
+name = "orbis-ministry-desktop"
+version = "1.0.0"
+description = "Orbis Ministry District Office Desktop App"
+authors = ["Mulverse", "Mohamed Alhabob"]
+edition = "2024"
+
+[lib]
+name = "orbis_ministry_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2.2.2"
+tauri-plugin-fs = "2"
+tokio = { version = "1.38", features = ["full"] }
+tracing = "0.1"
+orbis-ministry-api = { path = "../../api" }

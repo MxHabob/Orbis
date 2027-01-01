@@ -100,6 +100,11 @@ const navGroups = $derived([
         label: m.common_nav_reports(),
         icon: ChartBar,
       },
+      {
+        path: "ministry-sync",
+        label: m.academics_nav_ministry_sync(),
+        icon: DocumentCheck,
+      },
     ],
   },
 ]);

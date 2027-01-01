@@ -3,8 +3,10 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const PACKS_DIR = path.join(ROOT, "packages/i18n/packs");
-const PARAGLIDE_DIR = path.join(ROOT, "apps/web/src/lib/paraglide");
-const OUT_DIR = path.join(PARAGLIDE_DIR, "messages");
+const TARGET_PARAGLIDE_DIRS = [
+  path.join(ROOT, "apps/web/src/lib/paraglide"),
+  path.join(ROOT, "apps/ministry/web/src/lib/paraglide"),
+];
 
 function loadLocaleMessages(locale: "ar" | "en"): Record<string, string> {
   const dir = path.join(PACKS_DIR, locale);
@@ -294,39 +296,46 @@ export * from "./messages/_index.js";
 export * as m from "./messages/_index.js";
 `;
 
-fs.mkdirSync(PARAGLIDE_DIR, { recursive: true });
-fs.rmSync(OUT_DIR, { recursive: true, force: true });
-fs.mkdirSync(OUT_DIR, { recursive: true });
-fs.writeFileSync(path.join(PARAGLIDE_DIR, "runtime.js"), runtimeJs, "utf8");
-fs.writeFileSync(path.join(PARAGLIDE_DIR, "runtime.d.ts"), runtimeDts, "utf8");
-fs.writeFileSync(path.join(PARAGLIDE_DIR, "server.js"), serverJs, "utf8");
-fs.writeFileSync(path.join(PARAGLIDE_DIR, "server.d.ts"), serverDts, "utf8");
-fs.writeFileSync(
-  path.join(PARAGLIDE_DIR, "messages.js"),
-  messagesEntryJs,
-  "utf8",
-);
-fs.writeFileSync(
-  path.join(OUT_DIR, "_ar.js"),
-  `export default ${JSON.stringify(ar)};\n`,
-  "utf8",
-);
-fs.writeFileSync(
-  path.join(OUT_DIR, "_en.js"),
-  `export default ${JSON.stringify(en)};\n`,
-  "utf8",
-);
-fs.writeFileSync(
-  path.join(OUT_DIR, "_index.js"),
-  `${jsLines.join("\n")}\n`,
-  "utf8",
-);
-fs.writeFileSync(
-  path.join(OUT_DIR, "_index.d.ts"),
-  `${dtsLines.join("\n")}\n`,
-  "utf8",
-);
+for (const PARAGLIDE_DIR of TARGET_PARAGLIDE_DIRS) {
+  const OUT_DIR = path.join(PARAGLIDE_DIR, "messages");
+  fs.mkdirSync(PARAGLIDE_DIR, { recursive: true });
+  fs.rmSync(OUT_DIR, { recursive: true, force: true });
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  fs.writeFileSync(path.join(PARAGLIDE_DIR, "runtime.js"), runtimeJs, "utf8");
+  fs.writeFileSync(
+    path.join(PARAGLIDE_DIR, "runtime.d.ts"),
+    runtimeDts,
+    "utf8",
+  );
+  fs.writeFileSync(path.join(PARAGLIDE_DIR, "server.js"), serverJs, "utf8");
+  fs.writeFileSync(path.join(PARAGLIDE_DIR, "server.d.ts"), serverDts, "utf8");
+  fs.writeFileSync(
+    path.join(PARAGLIDE_DIR, "messages.js"),
+    messagesEntryJs,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(OUT_DIR, "_ar.js"),
+    `export default ${JSON.stringify(ar)};\n`,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(OUT_DIR, "_en.js"),
+    `export default ${JSON.stringify(en)};\n`,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(OUT_DIR, "_index.js"),
+    `${jsLines.join("\n")}\n`,
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(OUT_DIR, "_index.d.ts"),
+    `${dtsLines.join("\n")}\n`,
+    "utf8",
+  );
 
-console.log(
-  `Generated ${allKeys.length} local i18n message functions in ${path.relative(ROOT, OUT_DIR)}`,
-);
+  console.log(
+    `Generated ${allKeys.length} local i18n message functions in ${path.relative(ROOT, OUT_DIR)}`,
+  );
+}

@@ -5,10 +5,12 @@ use std::path::PathBuf;
 mod baseline_lms;
 mod m20261220_000001_baseline_schema;
 mod m20261221_000001_live_participant_connection;
+mod m20270101_000001_ministry_sync;
 
 pub const BASELINE_MIGRATION_NAME: &str = "m20261220_000001_baseline_schema";
 
 const CONNECTION_MIGRATION_NAME: &str = "m20261221_000001_live_participant_connection";
+const MINISTRY_SYNC_MIGRATION_NAME: &str = "m20270101_000001_ministry_sync";
 
 pub struct Migrator;
 
@@ -18,6 +20,7 @@ impl MigratorTrait for Migrator {
         vec![
             Box::new(m20261220_000001_baseline_schema::Migration),
             Box::new(m20261221_000001_live_participant_connection::Migration),
+            Box::new(m20270101_000001_ministry_sync::Migration),
         ]
     }
 }
@@ -40,7 +43,11 @@ pub async fn reconcile_legacy_migrations(db: &DatabaseConnection) -> Result<bool
 
     let has_legacy = rows.iter().any(|row| {
         row.try_get::<String>("", "version")
-            .map(|v| v != BASELINE_MIGRATION_NAME && v != CONNECTION_MIGRATION_NAME)
+            .map(|v| {
+                v != BASELINE_MIGRATION_NAME
+                    && v != CONNECTION_MIGRATION_NAME
+                    && v != MINISTRY_SYNC_MIGRATION_NAME
+            })
             .unwrap_or(false)
     });
 
@@ -51,10 +58,11 @@ pub async fn reconcile_legacy_migrations(db: &DatabaseConnection) -> Result<bool
     let txn = db.begin().await?;
     txn.execute(Statement::from_sql_and_values(
         db.get_database_backend(),
-        "DELETE FROM seaql_migrations WHERE version NOT IN ($1, $2)",
+        "DELETE FROM seaql_migrations WHERE version NOT IN ($1, $2, $3)",
         [
             BASELINE_MIGRATION_NAME.into(),
             CONNECTION_MIGRATION_NAME.into(),
+            MINISTRY_SYNC_MIGRATION_NAME.into(),
         ],
     ))
     .await?;

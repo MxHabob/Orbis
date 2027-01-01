@@ -330,6 +330,41 @@ const passRate = $derived(
   totalStudents > 0 ? Math.round((passedStudents / totalStudents) * 100) : 0,
 );
 
+// Dynamic term columns for annual view (driven by actual terms in annualResults / academic calendar)
+const annualTermColumns = $derived.by(() => {
+  if (viewMode !== "annual") return [];
+  const seen = new Map<string, { key: string; label: string }>();
+  for (const card of annualResults) {
+    for (const subj of card.subjects ?? []) {
+      for (const tr of subj.term_results ?? []) {
+        const key = tr.term_id ? String(tr.term_id) : tr.term_code;
+        if (!seen.has(key)) {
+          seen.set(key, {
+            key,
+            label: isRtl ? tr.term_name_ar || tr.term_name : tr.term_name,
+          });
+        }
+      }
+    }
+  }
+  if (seen.size === 0 && selectedYearId) {
+    const yearTerms = (periodsQuery.data ?? []).filter(
+      (p) =>
+        p.year_id === selectedYearId &&
+        ["semester", "trimester", "quarter"].includes(
+          String(p.period_type ?? "").toLowerCase(),
+        ),
+    );
+    for (const term of yearTerms) {
+      seen.set(term.id, {
+        key: term.id,
+        label: isRtl ? term.name_ar || term.name : term.name,
+      });
+    }
+  }
+  return Array.from(seen.values());
+});
+
 // ── Grid columns & source ───────────────────────────────────
 const columns = $derived.by<OrbisColumnDef[]>(() => {
   const cols: OrbisColumnDef[] = [
@@ -356,6 +391,19 @@ const columns = $derived.by<OrbisColumnDef[]>(() => {
       readonly: true,
       pin: "left",
     },
+    ...annualTermColumns.map(
+      (term): OrbisColumnDef => ({
+        id: `term_${term.key}`,
+        prop: `term_${term.key}`,
+        header: term.label,
+        name: term.label,
+        width: 110,
+        size: 110,
+        type: "number",
+        align: "end",
+        readonly: true,
+      }),
+    ),
     {
       id: "total_score",
       prop: "total_score",
@@ -456,28 +504,53 @@ function formatResultStatus(status?: string | null): string {
 }
 
 const gridSource = $derived(
-  activeResults.map((r, i) => ({
-    id: r.student_id,
-    __rowIndex: i + 1,
-    student_id: r.student_id,
-    student_name:
-      l(
-        (r as { student_name_ar?: string | null }).student_name_ar,
-        r.student_name,
-      ) || r.student_name,
-    student_number: r.student_number,
-    total_score: Number(r.total_score),
-    max_possible_score: Number(r.max_possible_score),
-    overall_percentage: Number(r.overall_percentage),
-    gpa:
-      "gpa" in r && r.gpa != null
-        ? Number(r.gpa)
-        : "cumulative_gpa" in r && r.cumulative_gpa != null
-          ? Number(r.cumulative_gpa)
-          : "—",
-    rank_in_class: r.rank_in_class ?? "—",
-    status: formatResultStatus(r.status),
-  })),
+  activeResults.map((r, i) => {
+    const termTotals: Record<string, number> = {};
+    if (viewMode === "annual" && "subjects" in r) {
+      for (const term of annualTermColumns) {
+        let sum = 0;
+        let hasValue = false;
+        for (const subj of (r as StudentAnnualReportCard).subjects ?? []) {
+          const match = (subj.term_results ?? []).find(
+            (tr) =>
+              (tr.term_id ? String(tr.term_id) : tr.term_code) === term.key,
+          );
+          if (match) {
+            sum += Number(
+              match.result?.term_total ?? match.weighted_contribution ?? 0,
+            );
+            hasValue = true;
+          }
+        }
+        if (hasValue) {
+          termTotals[`term_${term.key}`] = Math.round(sum * 100) / 100;
+        }
+      }
+    }
+    return {
+      id: r.student_id,
+      __rowIndex: i + 1,
+      student_id: r.student_id,
+      student_name:
+        l(
+          (r as { student_name_ar?: string | null }).student_name_ar,
+          r.student_name,
+        ) || r.student_name,
+      student_number: r.student_number,
+      ...termTotals,
+      total_score: Number(r.total_score),
+      max_possible_score: Number(r.max_possible_score),
+      overall_percentage: Number(r.overall_percentage),
+      gpa:
+        "gpa" in r && r.gpa != null
+          ? Number(r.gpa)
+          : "cumulative_gpa" in r && r.cumulative_gpa != null
+            ? Number(r.cumulative_gpa)
+            : "—",
+      rank_in_class: r.rank_in_class ?? "—",
+      status: formatResultStatus(r.status),
+    };
+  }),
 );
 
 function handleGridAction(event: GridActionEvent) {
