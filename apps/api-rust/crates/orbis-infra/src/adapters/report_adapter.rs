@@ -3983,8 +3983,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
             ("finance.general_ledger" | "finance.journal_entries", _) => {
                 r#"SELECT CAST(j.id AS text) AS record_id,
                 a.code || ' — ' || COALESCE(NULLIF(TRIM(a.name_ar), ''), a.name) AS label,
-                CAST(j.accounting_date AS text) AS entry_date,
-                COALESCE(NULLIF(TRIM(j.description_ar), ''), j.description) AS category,
+                CAST(j.accounting_date AS text) AS entry_date, j.description AS category,
                 l.debit_amount AS debit, l.credit_amount AS credit, CAST(NULL AS DECIMAL) AS balance,
                 j.currency_code AS currency,
                 CASE WHEN COALESCE(j.is_reversed, FALSE) THEN 'reversed' ELSE COALESCE(j.status, 'posted') END AS status,
@@ -4177,7 +4176,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
                 "credit": credit,
                 "balance": balance,
                 "currency": text("currency")?,
-                "status": translate_finance_label(text("status")?),
+                "status": text("status")?,
                 "reference": text("reference")?,
             }));
         }

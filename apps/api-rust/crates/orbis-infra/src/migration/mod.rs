@@ -208,7 +208,8 @@ mod tests {
             applied,
             vec![
                 BASELINE_MIGRATION_NAME.to_string(),
-                CONNECTION_MIGRATION_NAME.to_string()
+                CONNECTION_MIGRATION_NAME.to_string(),
+                MINISTRY_SYNC_MIGRATION_NAME.to_string(),
             ]
         );
 
@@ -312,7 +313,8 @@ mod tests {
             applied,
             vec![
                 BASELINE_MIGRATION_NAME.to_string(),
-                CONNECTION_MIGRATION_NAME.to_string()
+                CONNECTION_MIGRATION_NAME.to_string(),
+                MINISTRY_SYNC_MIGRATION_NAME.to_string(),
             ]
         );
 
