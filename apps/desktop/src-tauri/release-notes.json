@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "version": "1.2.57",
+      "version": "1.2.58",
       "releaseDate": "2027-01-01",
-      "title": "Orbis v1.2.57",
-      "subtitle": "Discover what's new in this release.",
+      "title": "Orbis v1.2.58",
+      "subtitle": "Upgrades `@docforge/core`, `docforge-engine`, and the Template Studio with inline rich-text formatting (`runs`), dynamic column overrides, multi-level grouped table headers, and a freeform table builder with cell-level `colSpan`/`rowSpan` and variable interpolation.",
       "sections": [
         {
           "type": "feature",
@@ -13,7 +13,19 @@
           "items": [
             {
               "title": "Added",
-              "description": "fix reports, annual results, certificate templates, and ministry sync (reports,certificates,ministry)"
+              "description": "Added inline `TextSpan` (`runs`) rich-text formatting across `@docforge/core`, `docforge-engine` PDF rendering (color, bold, italic, underline, background), and the Template Studio toolbar/inspector."
+            },
+            {
+              "title": "Added",
+              "description": "Added `columnOverrides` on `TableNode` so institutions can rename, hide, or restyle dynamic `tableColumns` from the schema without losing dynamic data binding."
+            },
+            {
+              "title": "Added",
+              "description": "Added 2-level grouped table headers (`parentGroup` / `parentGroupAr`) and freeform `staticRows` cell editing with `colSpan`, `rowSpan`, per-cell styling, and `{{expression}}` evaluation."
+            },
+            {
+              "title": "Added",
+              "description": "Added schema-driven column conversion (`Convert to Editable Columns`) and full Arabic/English i18n keys (`packages/i18n`)."
             }
           ]
         },
@@ -23,11 +35,55 @@
           "items": [
             {
               "title": "Fixed",
-              "description": "move vercel.json to apps/web with build and outputDirectory=build (web)"
+              "description": "add libdbus-1-dev to API release and fix desktop frontendDist path (ministry)"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.2.57",
+      "releaseDate": "2027-01-01",
+      "title": "Orbis v1.2.57",
+      "subtitle": "Comprehensive fixes for reporting, annual results review, dynamic certificate templates (A5 landscape), and Ministry Portal sync & release automation.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "Added Ministry Portal sync integration and `bun run release:ministry` independent release workflow (`ministry-v1.0.0`)."
+            },
+            {
+              "title": "Added",
+              "description": "Added dynamic term columns to annual results review and exam session/schedule parameter selectors to reporting workspace."
+            },
+            {
+              "title": "Added",
+              "description": "Added `MONTHLY_CERTIFICATE` and `MIDTERM_CERTIFICATE` document types in template creation and editor page setup."
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "Fixed all 7 unsupported report definitions (`Report definition not found`), recursive `period_id` filtering for grades/enrollments, faculty attendance register (`attendance.teacher_log`), and finance report formatting."
             },
             {
               "title": "Fixed",
-              "description": "configure vercel.json outputDirectory for static build (web)"
+              "description": "Fixed annual results calculation for hierarchical calendars where terms sit under an `Annual` parent period."
+            },
+            {
+              "title": "Fixed",
+              "description": "Fixed term vs monthly certificate column detection, `AnnualGrades` vs `CertificateSubjects` column duplication, and A5 landscape certificate templates."
+            },
+            {
+              "title": "Fixed",
+              "description": "Fixed Vercel static output directory configuration (`apps/web/vercel.json`)."
             }
           ]
         }
