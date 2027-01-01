@@ -54,12 +54,14 @@ Usage:
   bun run release notes [--force]
   bun run release commit
   bun run release solver <patch|minor|major|x.y.z> [--dry-run]
+  bun run release ministry [patch|minor|major|x.y.z] [--dry-run]
 
 Shortcuts:
   bun run release:prepare ...
   bun run release:notes ...
   bun run release:commit
-  bun run release:solver ...`);
+  bun run release:solver ...
+  bun run release:ministry ...`);
 }
 
 function prepareRelease(args) {
@@ -199,6 +201,83 @@ function releaseSolver(args) {
   );
 }
 
+function parseMinistrySemver(tag) {
+  const match = /^ministry-v(\d+)\.(\d+)\.(\d+)$/.exec(tag);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+function releaseMinistry(args) {
+  const dryRun = args.includes("--dry-run");
+  const target = args.find((arg) => !arg.startsWith("--")) ?? "patch";
+
+  let version;
+  if (["patch", "minor", "major"].includes(target)) {
+    const tags = git(["tag", "--list", "ministry-v*"])
+      .split(/\r?\n/)
+      .map((t) => parseMinistrySemver(t.trim()))
+      .filter(Boolean)
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    if (tags.length === 0) {
+      version = "1.0.0";
+    } else {
+      const [maj, min, pat] = tags.at(-1);
+      version =
+        target === "major"
+          ? `${maj + 1}.0.0`
+          : target === "minor"
+            ? `${maj}.${min + 1}.0`
+            : `${maj}.${min}.${pat + 1}`;
+    }
+  } else {
+    const clean = target.replace(/^ministry-v|^v/, "");
+    if (!/^\d+\.\d+\.\d+$/.test(clean)) {
+      throw new Error(
+        "Usage: bun run release:ministry [patch|minor|major|x.y.z] [--dry-run]",
+      );
+    }
+    version = clean;
+  }
+
+  const tag = `ministry-v${version}`;
+  if (git(["tag", "--list", tag])) {
+    throw new Error(`Tag ${tag} already exists locally.`);
+  }
+
+  if (dryRun) {
+    console.log(`[dry-run] Would prepare and tag Ministry release: ${tag}`);
+    return;
+  }
+
+  const ministryFiles = [
+    "apps/ministry/api/Cargo.toml",
+    "apps/ministry/web/package.json",
+    "apps/ministry/desktop/package.json",
+    "apps/ministry/desktop/src-tauri/Cargo.toml",
+    "apps/ministry/desktop/src-tauri/tauri.conf.json",
+  ];
+
+  for (const rel of ministryFiles) {
+    const full = path.join(rootDir, rel);
+    const raw = fs.readFileSync(full, "utf8");
+    const updated = rel.endsWith(".toml")
+      ? raw.replace(/^(version\s*=\s*")([^"]+)(")/m, `$1${version}$3`)
+      : raw.replace(/("version"\s*:\s*")([^"]+)(")/, `$1${version}$3`);
+    fs.writeFileSync(full, updated, "utf8");
+  }
+
+  git(["add", "--", ...ministryFiles]);
+  if (git(["diff", "--cached", "--name-only"])) {
+    git(["commit", "-m", `chore(release): ${tag}`], { stdio: "inherit" });
+  }
+
+  git(["tag", "-a", tag, "-m", `Orbis Ministry ${version}`], {
+    stdio: "inherit",
+  });
+  console.log(
+    `Created independent Ministry release tag ${tag}. Push with: git push origin ${tag}`,
+  );
+}
+
 function main() {
   const [command, ...rest] = process.argv.slice(2);
   switch (command) {
@@ -213,6 +292,9 @@ function main() {
       break;
     case "solver":
       releaseSolver(rest);
+      break;
+    case "ministry":
+      releaseMinistry(rest);
       break;
     case undefined:
     case "help":

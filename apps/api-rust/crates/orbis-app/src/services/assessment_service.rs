@@ -4294,9 +4294,18 @@ impl AssessmentService {
 
         let (year_name, term_periods) = if let Some(pr) = &self.period_repo {
             let all_periods = pr.find_by_year(calendar_id).await?;
+            let annual_ids: std::collections::HashSet<Uuid> = all_periods
+                .iter()
+                .filter(|p| p.org_id == org_id && p.period_type.is_annual())
+                .map(|p| p.id)
+                .collect();
             let mut terms: Vec<_> = all_periods
                 .into_iter()
-                .filter(|p| p.org_id == org_id && p.is_term())
+                .filter(|p| {
+                    p.org_id == org_id
+                        && p.period_type.is_term()
+                        && p.parent_id.is_none_or(|pid| annual_ids.contains(&pid))
+                })
                 .collect();
             terms.sort_by_key(|p| p.sort_order.unwrap_or(i32::MAX));
 
@@ -5034,10 +5043,18 @@ impl AssessmentService {
         let year_period_ids: std::collections::HashSet<Uuid> =
             all_year_periods.iter().map(|p| p.id).collect();
 
-        // Collect all top-level terms in this academic year (supports 1, 2, 3, 4, or N terms)
+        // Collect all top-level terms in this academic year (supports 1, 2, 3, 4, or N terms,
+        // including calendars where terms sit under an Annual root period).
+        let annual_ids: std::collections::HashSet<Uuid> = all_year_periods
+            .iter()
+            .filter(|p| p.period_type.is_annual())
+            .map(|p| p.id)
+            .collect();
         let mut term_periods: Vec<AcademicPeriod> = all_year_periods
             .into_iter()
-            .filter(|p| p.is_term())
+            .filter(|p| {
+                p.period_type.is_term() && p.parent_id.is_none_or(|pid| annual_ids.contains(&pid))
+            })
             .collect();
         term_periods.sort_by_key(|p| p.sort_order.unwrap_or(i32::MAX));
 

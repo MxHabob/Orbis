@@ -2,6 +2,38 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.2.57",
+      "releaseDate": "2027-01-01",
+      "title": "Orbis v1.2.57",
+      "subtitle": "Discover what's new in this release.",
+      "sections": [
+        {
+          "type": "feature",
+          "title": "Added",
+          "items": [
+            {
+              "title": "Added",
+              "description": "fix reports, annual results, certificate templates, and ministry sync (reports,certificates,ministry)"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "title": "Fixed",
+          "items": [
+            {
+              "title": "Fixed",
+              "description": "move vercel.json to apps/web with build and outputDirectory=build (web)"
+            },
+            {
+              "title": "Fixed",
+              "description": "configure vercel.json outputDirectory for static build (web)"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "1.2.56",
       "releaseDate": "2026-12-28",
       "title": "Orbis v1.2.56",

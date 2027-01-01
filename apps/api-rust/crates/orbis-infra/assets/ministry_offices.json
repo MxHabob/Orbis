@@ -1,0 +1,11 @@
+[
+  {
+    "code": "YE-IBB",
+    "country_code": "YE",
+    "region_ar": "محافظة إب",
+    "region_en": "Ibb Governorate",
+    "name_ar": "مكتب التربية والتعليم - إب",
+    "name": "Education Office - Ibb",
+    "api_url": "http://127.0.0.1:3100"
+  }
+]

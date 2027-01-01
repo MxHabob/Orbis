@@ -115,6 +115,7 @@ pub struct AppState {
     pub notification_service: Arc<orbis_app::services::NotificationService>,
     pub workflow_service: Arc<orbis_app::services::WorkflowService>,
     pub report_service: Arc<orbis_app::services::ReportService>,
+    pub ministry_sync_service: Arc<orbis_app::services::ministry_sync_service::MinistrySyncService>,
     pub ai_service: Arc<orbis_app::services::AiOrchestrationService>,
     pub autopilot_service: Arc<orbis_app::services::AutopilotService>,
     pub autopilot_task_repo: Arc<dyn orbis_app::ports::repositories::AutopilotTaskRepository>,
@@ -580,6 +581,21 @@ impl AppState {
             permission_checker.clone(),
         ));
 
+        let ministry_sync_repo = Arc::new(
+            orbis_infra::repositories::ministry_sync_repo::SeaMinistrySyncRepo::new(db.clone()),
+        );
+        let ministry_sync_transport = Arc::new(
+            orbis_infra::repositories::ministry_sync_repo::HttpMinistrySyncTransport::new(),
+        );
+        let ministry_sync_service = Arc::new(
+            orbis_app::services::ministry_sync_service::MinistrySyncService::new(
+                ministry_sync_repo,
+                ministry_sync_transport,
+                org_repo.clone(),
+                permission_checker.clone(),
+            ),
+        );
+
         let autopilot_engine = Arc::new(
             orbis_app::autopilot::engine::AutopilotEngine::new(
                 policy_repo.clone(),
@@ -802,6 +818,7 @@ impl AppState {
             notification_service,
             workflow_service,
             report_service,
+            ministry_sync_service,
             ai_service,
             autopilot_service,
             autopilot_task_repo,

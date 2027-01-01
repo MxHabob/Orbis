@@ -18,6 +18,48 @@ use zip::{CompressionMethod, ZipWriter};
 
 const MAX_REPORT_ROWS: usize = 5_000;
 
+fn push_period_tree_filter(
+    sql: &mut String,
+    values: &mut Vec<sea_orm::Value>,
+    column_expr: &str,
+    period_id: Uuid,
+) {
+    values.push(period_id.into());
+    let idx = values.len();
+    sql.push_str(&format!(
+        " AND {column_expr} IN (\
+            WITH RECURSIVE period_tree AS (\
+                SELECT id FROM academic_periods WHERE id = ${idx} AND org_id = $1 \
+                UNION ALL \
+                SELECT ap.id FROM academic_periods ap \
+                INNER JOIN period_tree pt ON ap.parent_id = pt.id \
+                WHERE ap.org_id = $1\
+            ) SELECT id FROM period_tree\
+        )"
+    ));
+}
+
+async fn resolve_default_period_id(
+    calendar_repo: &CalendarRepoImpl,
+    org_id: Uuid,
+) -> Result<Uuid, DomainError> {
+    let periods = AcademicPeriodRepository::find_by_org(calendar_repo, org_id).await?;
+    let active = periods
+        .iter()
+        .find(|p| {
+            matches!(
+                p.state,
+                orbis_domain::entities::academic_period::AcademicPeriodState::ActiveTeaching
+                    | orbis_domain::entities::academic_period::AcademicPeriodState::FinalExams
+                    | orbis_domain::entities::academic_period::AcademicPeriodState::GradeSubmission
+            )
+        })
+        .or_else(|| periods.first());
+    active
+        .map(|p| p.id)
+        .ok_or_else(|| DomainError::Validation("No academic period found for organization".into()))
+}
+
 fn report_row_limit_summary(returned_rows: usize) -> Vec<ParameterSummaryItem> {
     if returned_rows < MAX_REPORT_ROWS {
         return Vec::new();
@@ -2297,12 +2339,12 @@ fn detect_table_shape(
     {
         return DynamicTableShape::Transcript;
     }
+    if sample_row.is_some_and(|r| r.contains_key("term1Score")) {
+        return DynamicTableShape::AnnualGrades;
+    }
     if sample_row.is_some_and(|r| r.contains_key("subject_name") || r.contains_key("t1_coursework"))
     {
         return DynamicTableShape::CertificateSubjects;
-    }
-    if sample_row.is_some_and(|r| r.contains_key("term1Score")) {
-        return DynamicTableShape::AnnualGrades;
     }
     DynamicTableShape::TermGrades
 }
@@ -2355,6 +2397,13 @@ fn is_monthly_print_context(
         return true;
     }
 
+    if matches!(
+        period_type.as_str(),
+        "semester" | "trimester" | "quarter" | "term" | "annual"
+    ) {
+        return false;
+    }
+
     if let Some(row) = sample_row {
         use orbis_domain::entities::assessment_scheme::AssessmentComponent;
         for scheme in db_schemes {
@@ -2385,9 +2434,8 @@ fn build_dynamic_table_columns(
     use orbis_domain::entities::assessment_scheme::{AssessmentComponent, AssessmentComponentKind};
 
     let preferred_levels: &[&str] = match shape {
-        DynamicTableShape::AnnualGrades | DynamicTableShape::CertificateSubjects => {
-            &["annual", "certificate"]
-        }
+        DynamicTableShape::AnnualGrades => &["annual"],
+        DynamicTableShape::CertificateSubjects => &["annual", "certificate"],
         DynamicTableShape::Transcript | DynamicTableShape::TermGrades if is_monthly => &[
             "monthly_period",
             "coursework",
@@ -3618,7 +3666,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use rust_decimal::prelude::ToPrimitive;
         use sea_orm::{ConnectionTrait, Statement};
@@ -3934,7 +3982,7 @@ impl ReportDataProvider for FinanceReportDataProvider {
             }
             ("finance.general_ledger" | "finance.journal_entries", _) => {
                 r#"SELECT CAST(j.id AS text) AS record_id,
-                a.code || ' — ' || COALESCE(a.name_ar, a.name) AS label,
+                a.code || ' — ' || COALESCE(NULLIF(TRIM(a.name_ar), ''), a.name) AS label,
                 CAST(j.accounting_date AS text) AS entry_date, j.description AS category,
                 l.debit_amount AS debit, l.credit_amount AS credit, CAST(NULL AS DECIMAL) AS balance,
                 j.currency_code AS currency,
@@ -4033,8 +4081,34 @@ impl ReportDataProvider for FinanceReportDataProvider {
             .map_err(|error| {
                 DomainError::Internal(format!("Finance report query failed: {error}"))
             })?;
+        let translate_finance_label = |raw: String| -> String {
+            if !locale.is_rtl() {
+                return raw;
+            }
+            match raw.trim().to_lowercase().as_str() {
+                "posted" => "مرحّل".into(),
+                "reconciled" => "مطابق".into(),
+                "reversed" => "معكوس".into(),
+                "draft" => "مسودة".into(),
+                "received" => "مستلم".into(),
+                "active" => "نشط".into(),
+                "inactive" => "غير نشط".into(),
+                "pending" => "معلق".into(),
+                "partial" => "جزئي".into(),
+                "paid" => "مدفوع".into(),
+                "overdue" => "متأخر".into(),
+                "asset" => "أصول".into(),
+                "liability" => "التزامات".into(),
+                "equity" => "حقوق ملكية".into(),
+                "revenue" | "income" => "إيرادات".into(),
+                "expense" => "مصروفات".into(),
+                "vat_output" => "ضريبة مخرجات".into(),
+                "vat_input" => "ضريبة مدخلات".into(),
+                _ => raw,
+            }
+        };
         let mut data = Vec::with_capacity(rows.len());
-        for row in &rows {
+        for (idx, row) in rows.iter().enumerate() {
             let decimal = |column: &str| -> Result<Option<f64>, DomainError> {
                 let value = match row.try_get::<Option<rust_decimal::Decimal>>("", column) {
                     Ok(value) => value,
@@ -4083,44 +4157,300 @@ impl ReportDataProvider for FinanceReportDataProvider {
                     }
                 }
             };
+            let debit = decimal("debit")?;
+            let credit = decimal("credit")?;
+            let balance = match decimal("balance")? {
+                Some(b) => Some(b),
+                None if self.key == "finance.trial_balance" => {
+                    Some(debit.unwrap_or(0.0) - credit.unwrap_or(0.0))
+                }
+                None => None,
+            };
             data.push(serde_json::json!({
-                "id": text("record_id")?, "label": text("label")?,
-                "date": text("entry_date")?, "category": text("category")?,
-                "debit": decimal("debit")?, "credit": decimal("credit")?,
-                "balance": decimal("balance")?, "currency": text("currency")?,
-                "status": text("status")?, "reference": text("reference")?,
+                "seq": idx + 1,
+                "id": text("record_id")?,
+                "label": text("label")?,
+                "date": text("entry_date")?,
+                "category": translate_finance_label(text("category")?),
+                "debit": debit,
+                "credit": credit,
+                "balance": balance,
+                "currency": text("currency")?,
+                "status": text("status")?,
+                "reference": text("reference")?,
             }));
         }
-        let headers = [
-            ("id", "ID", "المعرف", ColumnDataType::Text),
-            (
-                "label",
-                "Account / Party",
-                "الحساب / الطرف",
-                ColumnDataType::Text,
-            ),
-            ("date", "Date", "التاريخ", ColumnDataType::Text),
-            ("category", "Type", "النوع", ColumnDataType::Text),
-            ("debit", "Debit", "مدين", ColumnDataType::Currency),
-            ("credit", "Credit", "دائن", ColumnDataType::Currency),
-            ("balance", "Balance", "الرصيد", ColumnDataType::Currency),
-            ("currency", "Currency", "العملة", ColumnDataType::Text),
-            ("status", "Status", "الحالة", ColumnDataType::Text),
-            ("reference", "Reference", "المرجع", ColumnDataType::Text),
-        ];
+        let headers: Vec<(&str, &str, &str, ColumnDataType, &str, Option<ColumnAlign>)> =
+            match self.key {
+                "finance.trial_balance"
+                | "finance.income_statement"
+                | "finance.balance_sheet"
+                | "finance.expenses"
+                | "finance.vat_summary"
+                | "finance.cost_center_summary" => vec![
+                    (
+                        "seq",
+                        "#",
+                        "#",
+                        ColumnDataType::Sequence,
+                        "6%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "label",
+                        "Account",
+                        "الحساب",
+                        ColumnDataType::Text,
+                        "34%",
+                        None,
+                    ),
+                    (
+                        "category",
+                        "Type",
+                        "النوع",
+                        ColumnDataType::Text,
+                        "14%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "debit",
+                        "Debit",
+                        "مدين",
+                        ColumnDataType::Currency,
+                        "13%",
+                        Some(ColumnAlign::End),
+                    ),
+                    (
+                        "credit",
+                        "Credit",
+                        "دائن",
+                        ColumnDataType::Currency,
+                        "13%",
+                        Some(ColumnAlign::End),
+                    ),
+                    (
+                        "balance",
+                        "Balance",
+                        "الرصيد",
+                        ColumnDataType::Currency,
+                        "13%",
+                        Some(ColumnAlign::End),
+                    ),
+                    (
+                        "currency",
+                        "Currency",
+                        "العملة",
+                        ColumnDataType::Text,
+                        "7%",
+                        Some(ColumnAlign::Center),
+                    ),
+                ],
+                "finance.general_ledger" | "finance.journal_entries" => vec![
+                    (
+                        "seq",
+                        "#",
+                        "#",
+                        ColumnDataType::Sequence,
+                        "5%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "date",
+                        "Date",
+                        "التاريخ",
+                        ColumnDataType::Text,
+                        "11%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "reference",
+                        "Ref",
+                        "المرجع",
+                        ColumnDataType::Text,
+                        "13%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "label",
+                        "Account",
+                        "الحساب",
+                        ColumnDataType::Text,
+                        "22%",
+                        None,
+                    ),
+                    (
+                        "category",
+                        "Description",
+                        "البيان",
+                        ColumnDataType::Text,
+                        "19%",
+                        None,
+                    ),
+                    (
+                        "debit",
+                        "Debit",
+                        "مدين",
+                        ColumnDataType::Currency,
+                        "10%",
+                        Some(ColumnAlign::End),
+                    ),
+                    (
+                        "credit",
+                        "Credit",
+                        "دائن",
+                        ColumnDataType::Currency,
+                        "10%",
+                        Some(ColumnAlign::End),
+                    ),
+                    (
+                        "currency",
+                        "Curr",
+                        "العملة",
+                        ColumnDataType::Text,
+                        "5%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "status",
+                        "Status",
+                        "الحالة",
+                        ColumnDataType::Status,
+                        "5%",
+                        Some(ColumnAlign::Center),
+                    ),
+                ],
+                "finance.cash_collection" => vec![
+                    (
+                        "seq",
+                        "#",
+                        "#",
+                        ColumnDataType::Sequence,
+                        "6%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "date",
+                        "Date",
+                        "التاريخ",
+                        ColumnDataType::Text,
+                        "18%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "category",
+                        "Method",
+                        "طريقة الدفع",
+                        ColumnDataType::Text,
+                        "22%",
+                        None,
+                    ),
+                    (
+                        "debit",
+                        "Collected",
+                        "المحصل",
+                        ColumnDataType::Currency,
+                        "20%",
+                        Some(ColumnAlign::End),
+                    ),
+                    (
+                        "currency",
+                        "Currency",
+                        "العملة",
+                        ColumnDataType::Text,
+                        "12%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "reference",
+                        "Count",
+                        "عدد العمليات",
+                        ColumnDataType::Text,
+                        "22%",
+                        Some(ColumnAlign::Center),
+                    ),
+                ],
+                _ => vec![
+                    (
+                        "seq",
+                        "#",
+                        "#",
+                        ColumnDataType::Sequence,
+                        "6%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "reference",
+                        "Student #",
+                        "الرقم",
+                        ColumnDataType::Text,
+                        "13%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "label",
+                        "Student",
+                        "الطالب",
+                        ColumnDataType::Text,
+                        "23%",
+                        None,
+                    ),
+                    (
+                        "category",
+                        "Fee",
+                        "الرسوم",
+                        ColumnDataType::Text,
+                        "20%",
+                        None,
+                    ),
+                    (
+                        "date",
+                        "Due Date",
+                        "الاستحقاق",
+                        ColumnDataType::Text,
+                        "12%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "balance",
+                        "Balance",
+                        "المتبقي",
+                        ColumnDataType::Currency,
+                        "12%",
+                        Some(ColumnAlign::End),
+                    ),
+                    (
+                        "currency",
+                        "Curr",
+                        "العملة",
+                        ColumnDataType::Text,
+                        "6%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    (
+                        "status",
+                        "Status",
+                        "الحالة",
+                        ColumnDataType::Status,
+                        "8%",
+                        Some(ColumnAlign::Center),
+                    ),
+                ],
+            };
         let columns = headers
             .iter()
-            .map(|(key, header, header_ar, data_type)| ColumnDef {
-                key: (*key).into(),
-                header: (*header).into(),
-                header_ar: (*header_ar).into(),
-                data_type: data_type.clone(),
-                width: None,
-                align: None,
-                format: None,
-                visible: true,
-                total_type: None,
-            })
+            .map(
+                |(key, header, header_ar, data_type, width, align)| ColumnDef {
+                    key: (*key).into(),
+                    header: (*header).into(),
+                    header_ar: (*header_ar).into(),
+                    data_type: data_type.clone(),
+                    width: Some((*width).into()),
+                    align: align.clone(),
+                    format: None,
+                    visible: true,
+                    total_type: None,
+                },
+            )
             .collect();
         let parameter_summary = report_row_limit_summary(data.len());
         Ok(ReportDataset {
@@ -4576,7 +4906,9 @@ impl ReportDataProvider for StudentListDataProvider {
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let class_filter = parse_uuid_param(parameters, "class_id")?;
+        let class_filter = parse_uuid_param(parameters, "class_id")?
+            .or(parse_uuid_param(parameters, "section_id")?);
+        let period_filter = parse_uuid_param(parameters, "period_id")?;
         let order_by = student_sort_clause(&org_context.student_sort, "s");
         let mut sql = format!(
             r#"SELECT
@@ -4592,8 +4924,11 @@ impl ReportDataProvider for StudentListDataProvider {
         );
         let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
         if let Some(cid) = class_filter {
-            sql.push_str(" AND e.section_id = $2");
             values.push(cid.into());
+            sql.push_str(&format!(" AND e.section_id = ${}", values.len()));
+        }
+        if let Some(pid) = period_filter {
+            push_period_tree_filter(&mut sql, &mut values, "e.period_id", pid);
         }
         sql.push_str(&format!(" ORDER BY sec.name, {order_by} LIMIT 5000"));
 
@@ -4712,7 +5047,8 @@ impl ReportDataProvider for StudentLifecycleReportDataProvider {
         use sea_orm::{ConnectionTrait, Statement};
 
         let period_id = parse_uuid_param(parameters, "period_id")?;
-        let class_id = parse_uuid_param(parameters, "class_id")?;
+        let class_id = parse_uuid_param(parameters, "class_id")?
+            .or(parse_uuid_param(parameters, "section_id")?);
         let is_transfer = self.key == "students.transfer_log";
         let (report_code, title, title_ar, date_expr, filter) = if is_transfer {
             (
@@ -4747,8 +5083,7 @@ impl ReportDataProvider for StudentLifecycleReportDataProvider {
         );
         let mut values: Vec<sea_orm::Value> = vec![org_id.into()];
         if let Some(period_id) = period_id {
-            values.push(period_id.into());
-            sql.push_str(&format!(" AND e.period_id = ${}", values.len()));
+            push_period_tree_filter(&mut sql, &mut values, "e.period_id", period_id);
         }
         if let Some(class_id) = class_id {
             values.push(class_id.into());
@@ -5059,6 +5394,8 @@ impl ReportDataProvider for TermResultDataProvider {
             report_code,
             "rep.academic.student-grades-summary"
                 | "rep.academic.student-term-report-card"
+                | "rep.academic.honor-roll"
+                | "rep.academic.remedial-list"
                 | "rep.exam.result-master-sheet"
         )
     }
@@ -5086,7 +5423,8 @@ impl ReportDataProvider for TermResultDataProvider {
 
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let period_filter = parse_uuid_param(parameters, "period_id")?;
-        let class_filter = parse_uuid_param(parameters, "class_id")?;
+        let class_filter = parse_uuid_param(parameters, "class_id")?
+            .or(parse_uuid_param(parameters, "section_id")?);
         let is_general_mode = student_filter.is_none();
         let student_order = student_sort_clause(&org_context.student_sort, "st");
 
@@ -5132,9 +5470,12 @@ impl ReportDataProvider for TermResultDataProvider {
             values.push(sid.into());
         }
         if let Some(pid) = period_filter {
-            let idx = values.len() + 1;
-            sql.push_str(&format!(" AND g.period_id = ${idx}"));
-            values.push(pid.into());
+            push_period_tree_filter(
+                &mut sql,
+                &mut values,
+                "COALESCE(g.period_id, cs.period_id)",
+                pid,
+            );
         }
         if let Some(cid) = class_filter {
             let idx = values.len() + 1;
@@ -6599,7 +6940,10 @@ impl ReportDataProvider for AnnualResultDataProvider {
         };
 
         let student_filter = parse_uuid_param(parameters, "student_id")?;
-        let class_filter = parse_uuid_param(parameters, "class_id")?;
+        let class_filter = parse_uuid_param(parameters, "class_id")?
+            .or(parse_uuid_param(parameters, "section_id")?);
+        let year_filter = parse_uuid_param(parameters, "year_id")?;
+        let period_filter = parse_uuid_param(parameters, "period_id")?;
         let is_general_mode = student_filter.is_none();
         let student_order = student_sort_clause(&org_context.student_sort, "st");
 
@@ -6649,6 +6993,19 @@ impl ReportDataProvider for AnnualResultDataProvider {
             let idx = values.len() + 1;
             sql.push_str(&format!(" AND cs.section_id = ${idx}"));
             values.push(cid.into());
+        }
+        if let Some(yid) = year_filter {
+            let idx = values.len() + 1;
+            sql.push_str(&format!(" AND ap.calendar_id = ${idx}"));
+            values.push(yid.into());
+        }
+        if let Some(pid) = period_filter {
+            push_period_tree_filter(
+                &mut sql,
+                &mut values,
+                "COALESCE(g.period_id, cs.period_id)",
+                pid,
+            );
         }
 
         sql.push_str(&format!(
@@ -6830,7 +7187,8 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             }
         };
         let student_filter = parse_uuid_param(parameters, "student_id")?;
-        let class_filter = parse_uuid_param(parameters, "class_id")?;
+        let class_filter = parse_uuid_param(parameters, "class_id")?
+            .or(parse_uuid_param(parameters, "section_id")?);
         let year_filter = parse_uuid_param(parameters, "year_id")?;
         let period_filter = parse_uuid_param(parameters, "period_id")?;
         let is_general_mode = student_filter.is_none();
@@ -6910,9 +7268,12 @@ impl ReportDataProvider for AcademicCertificateDataProvider {
             values.push(yid.into());
         }
         if let Some(pid) = period_filter {
-            let idx = values.len() + 1;
-            sql.push_str(&format!(" AND g.period_id = ${idx}"));
-            values.push(pid.into());
+            push_period_tree_filter(
+                &mut sql,
+                &mut values,
+                "COALESCE(g.period_id, cs.period_id)",
+                pid,
+            );
         }
 
         sql.push_str(&format!(
@@ -7917,11 +8278,133 @@ impl ReportDataProvider for AttendanceReportDataProvider {
         org_id: Uuid,
         org_context: &OrgReportContext,
         parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
         use sea_orm::{ConnectionTrait, Statement};
 
-        let class_filter = parse_uuid_param(parameters, "class_id")?;
+        if self.key == "attendance.teacher_log" {
+            let rows = self
+                .db
+                .query_all(Statement::from_sql_and_values(
+                    self.db.get_database_backend(),
+                    r#"SELECT
+                        e.employee_number,
+                        COALESCE(NULLIF(concat_ws(' ', NULLIF(trim(p.first_name_ar), ''), NULLIF(trim(p.middle_name_ar), ''), NULLIF(trim(p.last_name_ar), '')), ''), NULLIF(concat_ws(' ', NULLIF(trim(p.first_name), ''), NULLIF(trim(p.middle_name), ''), NULLIF(trim(p.last_name), '')), ''), p.display_name, e.employee_number, '') AS employee_name,
+                        COALESCE(e.job_title, e.employee_type, '') AS job_title,
+                        COALESCE(e.department, '') AS department,
+                        COALESCE(e.work_shift, '') AS work_shift,
+                        e.status
+                    FROM employees e
+                    LEFT JOIN persons p ON e.person_id = p.id
+                    WHERE e.org_id = $1 AND COALESCE(e.is_deleted, FALSE) = FALSE
+                    ORDER BY e.employee_number ASC LIMIT 5000"#,
+                    vec![org_id.into()],
+                ))
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("Teacher attendance register query failed: {e}"))
+                })?;
+
+            let mut data_rows = Vec::with_capacity(rows.len());
+            for (idx, row) in rows.iter().enumerate() {
+                let raw_status = row.try_get::<String>("", "status").unwrap_or_default();
+                let status = if locale.is_rtl() {
+                    match raw_status.as_str() {
+                        "active" => "على رأس العمل".to_string(),
+                        "on_leave" => "إجازة".to_string(),
+                        "suspended" => "موقوف".to_string(),
+                        "terminated" => "منتهي الخدمة".to_string(),
+                        _ => raw_status,
+                    }
+                } else {
+                    raw_status
+                };
+                data_rows.push(serde_json::json!({
+                    "seq": idx + 1,
+                    "employee_number": row.try_get::<String>("", "employee_number").unwrap_or_default(),
+                    "employee_name": row.try_get::<String>("", "employee_name").unwrap_or_default(),
+                    "job_title": row.try_get::<String>("", "job_title").unwrap_or_default(),
+                    "department": row.try_get::<String>("", "department").unwrap_or_default(),
+                    "work_shift": row.try_get::<String>("", "work_shift").unwrap_or_default(),
+                    "status": status,
+                }));
+            }
+            let total_count = data_rows.len() as u64;
+            return Ok(ReportDataset {
+                report_code: self.key.into(),
+                report_name: "Faculty & Staff Attendance Register".into(),
+                report_name_ar: "سجل دوام وحضور الكادر التعليمي والإداري".into(),
+                org: org_context.clone(),
+                parameter_summary: report_row_limit_summary(rows.len()),
+                columns: vec![
+                    col_def(
+                        "seq",
+                        "#",
+                        "#",
+                        ColumnDataType::Sequence,
+                        "6%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    col_def(
+                        "employee_number",
+                        "Employee #",
+                        "الرقم الوظيفي",
+                        ColumnDataType::Text,
+                        "14%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    col_def(
+                        "employee_name",
+                        "Employee Name",
+                        "اسم الموظف / المعلم",
+                        ColumnDataType::Text,
+                        "28%",
+                        None,
+                    ),
+                    col_def(
+                        "job_title",
+                        "Role",
+                        "المسمى الوظيفي",
+                        ColumnDataType::Text,
+                        "18%",
+                        None,
+                    ),
+                    col_def(
+                        "department",
+                        "Department",
+                        "القسم",
+                        ColumnDataType::Text,
+                        "14%",
+                        None,
+                    ),
+                    col_def(
+                        "work_shift",
+                        "Shift",
+                        "الفترة",
+                        ColumnDataType::Text,
+                        "10%",
+                        Some(ColumnAlign::Center),
+                    ),
+                    col_def(
+                        "status",
+                        "Status",
+                        "الحالة",
+                        ColumnDataType::Status,
+                        "10%",
+                        Some(ColumnAlign::Center),
+                    ),
+                ],
+                rows: data_rows,
+                groups: None,
+                aggregations: None,
+                total_count,
+                generated_at: chrono::Utc::now(),
+                generated_by: None,
+            });
+        }
+
+        let class_filter = parse_uuid_param(parameters, "class_id")?
+            .or(parse_uuid_param(parameters, "section_id")?);
         let student_filter = parse_uuid_param(parameters, "student_id")?;
         let order_by = student_sort_clause(&org_context.student_sort, "s");
 
@@ -7935,11 +8418,6 @@ impl ReportDataProvider for AttendanceReportDataProvider {
                 "Chronic Truancy & At-Risk Students",
                 "تقرير الغياب المتكرر والإنذار المبكر",
                 " AND a.status = 'absent'",
-            ),
-            "attendance.teacher_log" => (
-                "Attendance Marking Compliance Log",
-                "سجل رصد الحضور والغياب",
-                "",
             ),
             _ => (
                 "Monthly Attendance Summary",
@@ -8882,21 +9360,170 @@ impl ReportDataProvider for ManualRosterProvider {
         self.key
     }
 
-    fn supports_report_code(&self, _report_code: &str) -> bool {
-        // These sources produce a set of printable documents rather than a single flat dataset.
-        false
+    fn supports_report_code(&self, report_code: &str) -> bool {
+        match self.key {
+            "academic.teacher_manual_grade_sheet" => {
+                report_code == "rep.academic.teacher-manual-grade-sheet"
+            }
+            "attendance.manual_register" => report_code == "rep.attendance.manual-register",
+            _ => false,
+        }
     }
 
     async fn fetch_data(
         &self,
-        _org_id: Uuid,
-        _org_context: &OrgReportContext,
-        _parameters: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        org_id: Uuid,
+        org_context: &OrgReportContext,
+        parameters: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
-        Err(DomainError::Validation(
-            "Use scoped document execution for manual rosters".into(),
-        ))
+        let mut effective_params = parameters.clone();
+        if parse_uuid_param(&effective_params, "period_id")?.is_none() {
+            let default_period = resolve_default_period_id(&self.calendar_repo, org_id).await?;
+            effective_params.insert(
+                "period_id".into(),
+                ParamValue::Id(default_period.to_string()),
+            );
+        }
+        let ctx = orbis_app::context::RequestContext {
+            tenant_id: org_id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: Uuid::new_v4().to_string(),
+            source: orbis_app::context::ActionSource::System,
+            org_unit_path: None,
+        };
+        let scope = ExtractionScope::from_legacy_params(&effective_params);
+        let resolved =
+            crate::reporting::scope_resolver::DbScopeResolver::new(self.academic_repo.db.clone())
+                .resolve_scope(&ctx, &scope)
+                .await?;
+        let docs = match self
+            .fetch_documents(&ctx, &resolved, org_context, &effective_params, locale)
+            .await
+        {
+            Ok(docs) => docs,
+            Err(DomainError::Validation(msg))
+                if msg.contains("No active subject assignments") || msg.contains("No students") =>
+            {
+                Vec::new()
+            }
+            Err(err) => return Err(err),
+        };
+
+        let is_grade_sheet = self.key == "academic.teacher_manual_grade_sheet";
+        let mut data_rows = Vec::new();
+        let mut seq = 0u64;
+        for doc in &docs {
+            let sheet = &doc.context_data["sheet"];
+            let section_name = sheet["sectionName"].as_str().unwrap_or_default();
+            let subject_name = sheet["subjectName"].as_str().unwrap_or_default();
+            let teacher_name = sheet["teacherName"].as_str().unwrap_or_default();
+            let period_name = sheet["periodName"].as_str().unwrap_or_default();
+            if let Some(rows) = doc.context_data["rows"].as_array() {
+                for row in rows {
+                    seq += 1;
+                    let mut obj = serde_json::json!({
+                        "seq": seq,
+                        "student_number": row["studentNumber"].as_str().unwrap_or_default(),
+                        "student_name": row["studentName"].as_str().unwrap_or_default(),
+                        "section_name": section_name,
+                        "period_name": period_name,
+                    });
+                    if is_grade_sheet {
+                        obj["subject_name"] = serde_json::json!(subject_name);
+                        obj["teacher_name"] = serde_json::json!(teacher_name);
+                    }
+                    data_rows.push(obj);
+                }
+            }
+        }
+        let total_count = data_rows.len() as u64;
+        let mut columns = vec![
+            col_def(
+                "seq",
+                "#",
+                "#",
+                ColumnDataType::Sequence,
+                "6%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "student_number",
+                "Student #",
+                "الرقم الأكاديمي",
+                ColumnDataType::Text,
+                "15%",
+                Some(ColumnAlign::Center),
+            ),
+            col_def(
+                "student_name",
+                "Student",
+                "اسم الطالب",
+                ColumnDataType::Text,
+                "30%",
+                None,
+            ),
+            col_def(
+                "section_name",
+                "Section",
+                "الشعبة",
+                ColumnDataType::Text,
+                "16%",
+                None,
+            ),
+        ];
+        if is_grade_sheet {
+            columns.push(col_def(
+                "subject_name",
+                "Subject",
+                "المادة",
+                ColumnDataType::Text,
+                "17%",
+                None,
+            ));
+            columns.push(col_def(
+                "teacher_name",
+                "Teacher",
+                "المعلم",
+                ColumnDataType::Text,
+                "16%",
+                None,
+            ));
+        } else {
+            columns.push(col_def(
+                "period_name",
+                "Period",
+                "الفترة",
+                ColumnDataType::Text,
+                "33%",
+                None,
+            ));
+        }
+
+        Ok(ReportDataset {
+            report_code: self.key.into(),
+            report_name: if is_grade_sheet {
+                "Teacher Manual Grade Sheet"
+            } else {
+                "Manual Attendance Register"
+            }
+            .into(),
+            report_name_ar: if is_grade_sheet {
+                "كشف الدرجات اليدوي للمعلم"
+            } else {
+                "سجل الحضور والغياب اليدوي"
+            }
+            .into(),
+            org: org_context.clone(),
+            parameter_summary: Vec::new(),
+            columns,
+            rows: data_rows,
+            groups: None,
+            aggregations: None,
+            total_count,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
     }
 
     async fn fetch_documents(
@@ -9645,20 +10272,166 @@ impl ReportDataProvider for SchedulePrintProvider {
     fn provider_key(&self) -> &str {
         "academic.class_schedule"
     }
-    fn supports_report_code(&self, _code: &str) -> bool {
-        false
+    fn supports_report_code(&self, code: &str) -> bool {
+        matches!(
+            code,
+            "rep.academic.master-timetable"
+                | "rep.academic.teacher-weekly-schedule"
+                | "rep.academic.room-occupancy-schedule"
+        )
     }
 
     async fn fetch_data(
         &self,
-        _org_id: Uuid,
-        _org: &OrgReportContext,
-        _params: &HashMap<String, ParamValue>,
-        _locale: &ReportLocale,
+        org_id: Uuid,
+        org: &OrgReportContext,
+        params: &HashMap<String, ParamValue>,
+        locale: &ReportLocale,
     ) -> Result<ReportDataset, DomainError> {
-        Err(DomainError::Validation(
-            "Use document printing for timetables".into(),
-        ))
+        let mut effective_params = params.clone();
+        if parse_uuid_param(&effective_params, "period_id")?.is_none() {
+            let default_period = resolve_default_period_id(
+                &CalendarRepoImpl {
+                    db: self.db.clone(),
+                },
+                org_id,
+            )
+            .await?;
+            effective_params.insert(
+                "period_id".into(),
+                ParamValue::Id(default_period.to_string()),
+            );
+        }
+        let ctx = orbis_app::context::RequestContext {
+            tenant_id: org_id,
+            actor: orbis_domain::iam::actor::Actor::System,
+            request_id: Uuid::new_v4().to_string(),
+            source: orbis_app::context::ActionSource::System,
+            org_unit_path: None,
+        };
+        let scope = ExtractionScope::from_legacy_params(&effective_params);
+        let resolved = crate::reporting::scope_resolver::DbScopeResolver::new(self.db.clone())
+            .resolve_scope(&ctx, &scope)
+            .await?;
+        let docs = self
+            .fetch_documents(&ctx, &resolved, org, &effective_params, locale)
+            .await?;
+
+        let mut data_rows = Vec::new();
+        let mut seq = 0u64;
+        if let Some(doc) = docs.first() {
+            let day_map: HashMap<i64, String> = doc.context_data["weekdays"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|w| {
+                            Some((
+                                w["day"].as_i64()?,
+                                w["label"].as_str().unwrap_or_default().to_string(),
+                            ))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let slot_map: HashMap<String, String> = doc.context_data["timeSlots"]
+                .as_array()
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|s| {
+                            let id = s["id"].as_str()?.to_string();
+                            let name = s["name"].as_str().unwrap_or_default();
+                            let range = s["timeRange"].as_str().unwrap_or_default();
+                            let label = if range.is_empty() {
+                                name.to_string()
+                            } else {
+                                format!("{name} ({range})")
+                            };
+                            Some((id, label))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            if let Some(lessons) = doc.context_data["lessons"].as_array() {
+                for lesson in lessons {
+                    seq += 1;
+                    let day_num = lesson["day"].as_i64().unwrap_or_default();
+                    let day_label = day_map
+                        .get(&day_num)
+                        .cloned()
+                        .unwrap_or_else(|| day_num.to_string());
+                    let slot_id = lesson["slotId"].as_str().unwrap_or_default();
+                    let slot_label = slot_map.get(slot_id).cloned().unwrap_or_default();
+                    data_rows.push(serde_json::json!({
+                        "seq": seq,
+                        "day": day_label,
+                        "slot": slot_label,
+                        "class_name": lesson["class"].as_str().unwrap_or_default(),
+                        "subject": lesson["subject"].as_str().unwrap_or_default(),
+                        "teacher": lesson["teacher"].as_str().unwrap_or_default(),
+                        "room": lesson["room"].as_str().unwrap_or_default(),
+                    }));
+                }
+            }
+        }
+        let total_count = data_rows.len() as u64;
+        Ok(ReportDataset {
+            report_code: "academic.class_schedule".into(),
+            report_name: "Timetable Schedule".into(),
+            report_name_ar: "الجدول الدراسي".into(),
+            org: org.clone(),
+            parameter_summary: Vec::new(),
+            columns: vec![
+                col_def(
+                    "seq",
+                    "#",
+                    "#",
+                    ColumnDataType::Sequence,
+                    "6%",
+                    Some(ColumnAlign::Center),
+                ),
+                col_def("day", "Day", "اليوم", ColumnDataType::Text, "12%", None),
+                col_def(
+                    "slot",
+                    "Period / Time",
+                    "الحصة",
+                    ColumnDataType::Text,
+                    "18%",
+                    None,
+                ),
+                col_def(
+                    "class_name",
+                    "Section",
+                    "الشعبة",
+                    ColumnDataType::Text,
+                    "16%",
+                    None,
+                ),
+                col_def(
+                    "subject",
+                    "Subject",
+                    "المادة",
+                    ColumnDataType::Text,
+                    "18%",
+                    None,
+                ),
+                col_def(
+                    "teacher",
+                    "Teacher",
+                    "المعلم",
+                    ColumnDataType::Text,
+                    "16%",
+                    None,
+                ),
+                col_def("room", "Room", "القاعة", ColumnDataType::Text, "14%", None),
+            ],
+            rows: data_rows,
+            groups: None,
+            aggregations: None,
+            total_count,
+            generated_at: chrono::Utc::now(),
+            generated_by: None,
+        })
     }
 
     async fn fetch_documents(
@@ -9675,9 +10448,20 @@ impl ReportDataProvider for SchedulePrintProvider {
         };
         use std::collections::{BTreeMap, HashSet};
 
-        let period_id = parse_uuid_param(params, "period_id")?
-            .ok_or_else(|| DomainError::Validation("period_id is required".into()))?;
-        let section_id = parse_uuid_param(params, "section_id")?;
+        let period_id = match parse_uuid_param(params, "period_id")? {
+            Some(pid) => pid,
+            None => {
+                resolve_default_period_id(
+                    &CalendarRepoImpl {
+                        db: self.db.clone(),
+                    },
+                    scope.org_id,
+                )
+                .await?
+            }
+        };
+        let section_id =
+            parse_uuid_param(params, "section_id")?.or(parse_uuid_param(params, "class_id")?);
         let teacher_id = parse_uuid_param(params, "teacher_id")?;
         let room_id = parse_uuid_param(params, "room_id")?;
         let subject_id = parse_uuid_param(params, "subject_id")?;

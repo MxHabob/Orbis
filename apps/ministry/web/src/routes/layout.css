@@ -1,0 +1,94 @@
+@import "@orbis/ui/globals.css";
+@source "../../../../../packages/ui/src";
+@source "../../../../../packages/svelte-grid/src";
+
+html,
+body {
+  overflow: hidden;
+  height: 100dvh;
+  width: 100dvw;
+  margin: 0;
+  padding: 0;
+  font-family: "IBM Plex Sans Arabic", var(--font-sans), sans-serif;
+  font-weight: var(--font-weight-normal);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  font-optical-sizing: auto;
+}
+
+body,
+#svelte,
+[data-sveltekit-body] {
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-sidebar {
+  width: 3rem;
+  max-width: 3rem;
+}
+
+@media (max-width: 960px) {
+  .app-sidebar {
+    width: 2.75rem;
+    max-width: 2.75rem;
+  }
+}
+
+:root,
+html {
+  color-scheme: light dark;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+html:not(.dark) {
+  color-scheme: light;
+}
+
+html[dir="rtl"] :is(input, textarea):placeholder-shown:not(.text-center) {
+  text-align: right;
+}
+
+/* Subtle sleek scrollbars (matches apps/web) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 120, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 120, 0.45);
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.scrollbar-hide {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}

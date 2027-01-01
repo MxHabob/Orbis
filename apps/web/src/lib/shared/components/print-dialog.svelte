@@ -484,9 +484,31 @@ const templatesQuery = createQuery(() => ({
       ];
     };
 
-    let list = documentType
-      ? await fetchForEntityTypes(true)
-      : await fetchForEntityTypes(false);
+    const isCertificateDoc =
+      documentType === "MONTHLY_CERTIFICATE" ||
+      documentType === "MIDTERM_CERTIFICATE" ||
+      documentType === "TERM_CERTIFICATE" ||
+      documentType === "ANNUAL_CERTIFICATE";
+
+    let list =
+      documentType && !isCertificateDoc
+        ? await fetchForEntityTypes(true)
+        : await fetchForEntityTypes(false);
+
+    if (isCertificateDoc) {
+      const certTypes = new Set([
+        "MONTHLY_CERTIFICATE",
+        "MIDTERM_CERTIFICATE",
+        "TERM_CERTIFICATE",
+        "ANNUAL_CERTIFICATE",
+      ]);
+      const certTemplates = list.filter((t) =>
+        certTypes.has(String(t.document_type ?? "")),
+      );
+      if (certTemplates.length > 0) {
+        list = certTemplates;
+      }
+    }
 
     if ((entityType === "exam" || entityType === "exams") && !documentType) {
       const cardTemplates = await api.listTemplates({
@@ -905,7 +927,20 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
             bundle: "merged_pdf",
             templateId:
               selectedTemplate &&
-              (!documentType || selectedTemplate.document_type === documentType)
+              (!documentType ||
+                selectedTemplate.document_type === documentType ||
+                ([
+                  "MONTHLY_CERTIFICATE",
+                  "MIDTERM_CERTIFICATE",
+                  "TERM_CERTIFICATE",
+                  "ANNUAL_CERTIFICATE",
+                ].includes(documentType) &&
+                  [
+                    "MONTHLY_CERTIFICATE",
+                    "MIDTERM_CERTIFICATE",
+                    "TERM_CERTIFICATE",
+                    "ANNUAL_CERTIFICATE",
+                  ].includes(String(selectedTemplate.document_type ?? ""))))
                 ? selectedTemplateKey || undefined
                 : undefined,
             locale: getLocale() === "ar" ? "ar" : "en",
@@ -913,7 +948,20 @@ async function generatePdf(mode: "preview" | "output"): Promise<boolean> {
         : await fetchBatchPdf({
             templateId:
               selectedTemplate &&
-              (!documentType || selectedTemplate.document_type === documentType)
+              (!documentType ||
+                selectedTemplate.document_type === documentType ||
+                ([
+                  "MONTHLY_CERTIFICATE",
+                  "MIDTERM_CERTIFICATE",
+                  "TERM_CERTIFICATE",
+                  "ANNUAL_CERTIFICATE",
+                ].includes(documentType) &&
+                  [
+                    "MONTHLY_CERTIFICATE",
+                    "MIDTERM_CERTIFICATE",
+                    "TERM_CERTIFICATE",
+                    "ANNUAL_CERTIFICATE",
+                  ].includes(String(selectedTemplate.document_type ?? ""))))
                 ? selectedTemplateKey || undefined
                 : undefined,
             reportCode: effectiveReportCode || unifiedReport?.reportCode,

@@ -1,0 +1,37 @@
+[package]
+name = "orbis-ministry-api"
+version = "1.0.0"
+description = "Orbis Ministry District Office Backend API"
+authors = ["Mulverse", "Mohamed Alhabob"]
+edition = "2024"
+
+[lib]
+name = "orbis_ministry_api"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ministry-api"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.7.5"
+tokio = { version = "1.38", features = ["full"] }
+sea-orm = { version = "1.1.0", features = ["sqlx-sqlite", "sqlx-postgres", "runtime-tokio-native-tls", "macros"] }
+serde = { version = "1.0.204", features = ["derive"] }
+serde_json = "1.0.120"
+bcrypt = "0.15.1"
+jsonwebtoken = "9.3.0"
+uuid = { version = "1.9.1", features = ["v4", "serde"] }
+chrono = { version = "0.4.38", features = ["serde"] }
+tower-http = { version = "0.5.2", features = ["cors", "trace"] }
+sha2 = "0.10"
+hmac = "0.12"
+hex = "0.4"
+base64 = "0.22"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+rand = "0.8"
+tracing = "0.1.40"
+tracing-subscriber = { version = "0.3.18", features = ["env-filter"] }
+orbis-domain = { path = "../../api-rust/crates/orbis-domain" }
+orbis-infra = { path = "../../api-rust/crates/orbis-infra" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

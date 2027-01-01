@@ -46,9 +46,10 @@ use utoipa::OpenApi;
 use api::{
     academic_routes, ai_routes, assessment_routes, autopilot_routes, bootstrap_routes,
     calendar_routes, document_routes, employee_routes, entitlement_routes, exam_routes,
-    finance_routes, folder_routes, group_routes, iam_routes, integration_routes, mulverse_routes,
-    notification_routes, onboarding_routes, org_routes, override_routes, person_routes,
-    progression_routes, report_routes, scheduling_routes, storage_routes, student_routes,
+    finance_routes, folder_routes, group_routes, iam_routes, integration_routes,
+    ministry_sync_routes, mulverse_routes, notification_routes, onboarding_routes, org_routes,
+    override_routes, person_routes, progression_routes, report_routes, scheduling_routes,
+    storage_routes, student_routes,
 };
 
 // ── OpenAPI Spec ────────────────────────────────────────────────
@@ -1092,6 +1093,7 @@ pub fn app_router(state: state::AppState) -> Router {
         .merge(integration_routes::routes())
         .merge(mulverse_routes::routes())
         .merge(report_routes::routes())
+        .merge(ministry_sync_routes::routes())
         .merge(ai_routes::routes())
         .merge(entitlement_routes::routes())
         .merge(autopilot_routes::routes())

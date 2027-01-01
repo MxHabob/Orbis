@@ -213,9 +213,11 @@ async function handleSubmit() {
 }
 
 const documentTypes = [
-  "CERTIFICATE",
+  "MONTHLY_CERTIFICATE",
+  "MIDTERM_CERTIFICATE",
   "TERM_CERTIFICATE",
   "ANNUAL_CERTIFICATE",
+  "CERTIFICATE",
   "REPORT",
   "TRANSCRIPT",
   "ID_CARD",
@@ -226,6 +228,8 @@ const documentTypes = [
 
 function documentLabel(type: string) {
   const labels: Record<string, string> = {
+    MONTHLY_CERTIFICATE: m.template_doc_monthly_certificate(),
+    MIDTERM_CERTIFICATE: m.template_doc_midterm_certificate(),
     CERTIFICATE: m.template_doc_certificate(),
     ID_CARD: m.template_doc_id_card(),
     RECEIPT: m.template_doc_receipt(),

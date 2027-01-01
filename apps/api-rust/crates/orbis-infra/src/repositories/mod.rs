@@ -19,6 +19,8 @@ pub mod integration_repos;
 pub mod job_persistence;
 pub mod license_quota;
 pub mod mfa_repo;
+pub mod ministry_offices_catalog;
+pub mod ministry_sync_repo;
 pub mod notification_repos;
 pub mod org_repo;
 pub mod org_unit_repo;

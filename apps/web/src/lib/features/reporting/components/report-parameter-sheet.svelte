@@ -18,6 +18,8 @@ import { l } from "#lib/core/i18n";
 import type {
   AcademicPeriodDto,
   ClassDto,
+  ExamScheduleDto,
+  ExamSessionDto,
   ReportDefinitionDto,
   StudentDetailDto,
 } from "#lib/api";
@@ -28,10 +30,14 @@ interface Props {
   periods: AcademicPeriodDto[];
   classes: ClassDto[];
   students?: StudentDetailDto[];
+  examSessions?: ExamSessionDto[];
+  examSchedules?: ExamScheduleDto[];
   selectedFormat: "PDF" | "XLSX" | "CSV" | "HTML";
   selectedPeriodId: string;
   selectedSectionId: string;
   selectedStudentId?: string;
+  selectedExamSessionId?: string;
+  selectedExamScheduleId?: string;
   dateFrom: string;
   dateTo: string;
   isGenerating: boolean;
@@ -45,10 +51,14 @@ let {
   periods,
   classes,
   students = [],
+  examSessions = [],
+  examSchedules = [],
   selectedFormat = $bindable<"PDF" | "HTML">("PDF"),
   selectedPeriodId = $bindable(""),
   selectedSectionId = $bindable(""),
   selectedStudentId = $bindable(""),
+  selectedExamSessionId = $bindable(""),
+  selectedExamScheduleId = $bindable(""),
   dateFrom = $bindable(""),
   dateTo = $bindable(""),
   isGenerating,
@@ -57,6 +67,13 @@ let {
 }: Props = $props();
 
 const domain = $derived((selectedDefinition?.domain ?? "").toLowerCase());
+const paramKeys = $derived(
+  new Set((selectedDefinition?.parameters ?? []).map((p) => p.key)),
+);
+const needsExamSession = $derived(
+  domain === "exam" || domain === "exams" || paramKeys.has("exam_session_id"),
+);
+const needsExamSchedule = $derived(paramKeys.has("exam_schedule_id"));
 const needsAcademicFilters = $derived(
   [
     "academic",
@@ -120,6 +137,40 @@ const needsDateRange = $derived(
                 showAllOption
                 allOptionLabel={m.operations_ui_all_classes_sections()}
                 onchange={(v) => (selectedSectionId = !v || v === "all" ? "" : v)}
+                class="w-full"
+              />
+            </div>
+          {/if}
+
+          {#if needsExamSession}
+            <div class="space-y-1.5">
+              <Label class="text-xs font-semibold">{m.exam_reports_session_label()}</Label>
+              <SearchableSelect
+                value={selectedExamSessionId}
+                items={examSessions}
+                getItemValue={(s) => String(s.id)}
+                getItemLabel={(s) => l(s.name_ar, s.name) || s.name}
+                onchange={(v) => {
+                  selectedExamSessionId = v ?? "";
+                  selectedExamScheduleId = "";
+                }}
+                class="w-full"
+              />
+            </div>
+          {/if}
+
+          {#if needsExamSchedule}
+            <div class="space-y-1.5">
+              <Label class="text-xs font-semibold">{m.common_exams_detail_schedule()}</Label>
+              <SearchableSelect
+                value={selectedExamScheduleId}
+                items={examSchedules}
+                getItemValue={(s) => String(s.id)}
+                getItemLabel={(s) =>
+                  s.exam_date
+                    ? `${s.exam_date}${s.start_time ? ` · ${s.start_time.slice(0, 5)}` : ""}`
+                    : String(s.id)}
+                onchange={(v) => (selectedExamScheduleId = v ?? "")}
                 class="w-full"
               />
             </div>

@@ -19739,6 +19739,7 @@
           "description": { "type": "string", "nullable": true },
           "description_ar": { "type": "string", "nullable": true },
           "document_json": { "type": "string", "nullable": true },
+          "document_type": { "type": "string", "nullable": true },
           "is_default": { "type": "boolean", "nullable": true },
           "margins_json": { "type": "string", "nullable": true },
           "name": { "type": "string", "nullable": true },

@@ -1321,6 +1321,8 @@
   "template_doc_certificate": "Certificates (Certificate)",
   "template_doc_custom": "Custom Document",
   "template_doc_id_card": "ID Cards (ID Card)",
+  "template_doc_midterm_certificate": "Midterm Certificate",
+  "template_doc_monthly_certificate": "Monthly Certificate",
   "template_doc_receipt": "Receipts (Receipt)",
   "template_doc_report": "Reports (Report)",
   "template_doc_seating": "Seating Cards (Seating)",

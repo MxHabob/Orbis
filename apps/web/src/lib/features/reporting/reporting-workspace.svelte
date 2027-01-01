@@ -37,6 +37,10 @@ import {
   createClassesQuery,
 } from "#lib/features/academics/queries";
 import { createStudentsQuery } from "#lib/features/students/queries";
+import {
+  createExamSessionsQuery,
+  createExamSubjectsQuery,
+} from "#lib/features/exams/queries";
 import { saveExportedFile } from "#lib/shared/utils/download";
 
 let { orgId, reportId }: { orgId: string; reportId?: string } = $props();
@@ -73,7 +77,16 @@ let selectedFormat = $state<"PDF" | "XLSX" | "CSV" | "HTML">("PDF");
 let selectedPeriodId = $state<string>("");
 let selectedSectionId = $state<string>("");
 let selectedStudentId = $state<string>("");
+let selectedExamSessionId = $state<string>("");
+let selectedExamScheduleId = $state<string>("");
 let dateFrom = $state<string>("");
+
+const examSessionsQuery = createExamSessionsQuery(
+  () => selectedPeriodId || undefined,
+);
+const examSessions = $derived(examSessionsQuery.data ?? []);
+const examSchedulesQuery = createExamSubjectsQuery(() => selectedExamSessionId);
+const examSchedules = $derived(examSchedulesQuery.data ?? []);
 let dateTo = $state<string>("");
 let isGenerating = $state(false);
 let jobStatus = $state<string>("");
@@ -125,6 +138,10 @@ function openGenerateSheet(def: ReportDefinitionDto) {
   if (!selectedPeriodId && periods.length > 0) {
     selectedPeriodId = academicContext.effectivePeriodId || periods[0].id;
   }
+  if (!selectedExamSessionId && examSessions.length > 0) {
+    selectedExamSessionId = examSessions[0].id;
+  }
+  selectedExamScheduleId = "";
   isSheetOpen = true;
 }
 
@@ -143,7 +160,10 @@ async function handleExecuteReport() {
   const params: Record<string, unknown> = {
     period_id: selectedPeriodId || undefined,
     class_id: selectedSectionId || undefined,
+    section_id: selectedSectionId || undefined,
     student_id: selectedStudentId || undefined,
+    exam_session_id: selectedExamSessionId || undefined,
+    exam_schedule_id: selectedExamScheduleId || undefined,
     date_from: dateFrom || undefined,
     date_to: dateTo || undefined,
     org_id: orgId,
@@ -382,10 +402,14 @@ async function handlePreviewReport(jobId: string) {
     {periods}
     {classes}
     {students}
+    {examSessions}
+    {examSchedules}
     bind:selectedFormat
     bind:selectedPeriodId
     bind:selectedSectionId
     bind:selectedStudentId
+    bind:selectedExamSessionId
+    bind:selectedExamScheduleId
     bind:dateFrom
     bind:dateTo
     {isGenerating}

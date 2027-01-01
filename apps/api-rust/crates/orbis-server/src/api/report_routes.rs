@@ -109,6 +109,7 @@ pub struct UpdateTemplateRequest {
     pub name_ar: Option<String>,
     pub description: Option<String>,
     pub description_ar: Option<String>,
+    pub document_type: Option<String>,
     pub page_size: Option<String>,
     pub orientation: Option<String>,
     pub margins_json: Option<String>,
@@ -482,6 +483,13 @@ pub async fn update_template(
     }
     if let Some(desc_ar) = req.description_ar {
         template.description_ar = Some(desc_ar);
+    }
+    if let Some(doc_type) = req
+        .document_type
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        template.document_type = doc_type;
     }
     if let Some(doc) = req.document_json {
         template.document_json = doc;
@@ -1714,20 +1722,40 @@ pub async fn batch_print(
                 }
             } else {
                 let locale_key = if locale.is_rtl() { "ar" } else { "en" };
-                let binding = state
+                let template = if let Some(binding) = state
                     .report_template_repo
                     .find_binding(definition.id, locale_key, &OutputFormat::Pdf)
                     .await
                     .map_err(|error| ApiError::internal(error.to_string()))?
-                    .ok_or_else(|| {
-                        ApiError::bad_request("No published PDF template is bound to this report")
-                    })?;
-                let template = state
-                    .report_template_repo
-                    .find_by_id(binding.template_id)
-                    .await
-                    .map_err(|error| ApiError::internal(error.to_string()))?
-                    .ok_or_else(|| ApiError::not_found("Bound report template not found"))?;
+                {
+                    state
+                        .report_template_repo
+                        .find_by_id(binding.template_id)
+                        .await
+                        .map_err(|error| ApiError::internal(error.to_string()))?
+                        .ok_or_else(|| ApiError::not_found("Bound report template not found"))?
+                } else if let Some(default_code) =
+                    orbis_infra::repositories::report_catalog::default_template_code_for_report(
+                        &definition.code,
+                    )
+                {
+                    state
+                        .report_template_repo
+                        .list_by_org(ctx.tenant_id, Some("published"), None, None)
+                        .await
+                        .map_err(|error| ApiError::internal(error.to_string()))?
+                        .into_iter()
+                        .find(|t| t.deleted_at.is_none() && t.code.as_deref() == Some(default_code))
+                        .ok_or_else(|| {
+                            ApiError::bad_request(
+                                "No published PDF template is bound to this report",
+                            )
+                        })?
+                } else {
+                    return Err(ApiError::bad_request(
+                        "No published PDF template is bound to this report",
+                    ));
+                };
                 validate_batch_template(&template, ctx.tenant_id)?;
                 title = Some(template.name.clone());
                 document_json = Some(published_template_document(&state, &template).await?);
@@ -1811,20 +1839,38 @@ pub async fn batch_print(
 
         if req.template_id.is_none() && document_json.is_none() {
             let locale_key = if locale.is_rtl() { "ar" } else { "en" };
-            let binding = state
+            let template = if let Some(binding) = state
                 .report_template_repo
                 .find_binding(definition.id, locale_key, &OutputFormat::Pdf)
                 .await
                 .map_err(|error| ApiError::internal(error.to_string()))?
-                .ok_or_else(|| {
-                    ApiError::bad_request("No published PDF template is bound to this report")
-                })?;
-            let template = state
-                .report_template_repo
-                .find_by_id(binding.template_id)
-                .await
-                .map_err(|error| ApiError::internal(error.to_string()))?
-                .ok_or_else(|| ApiError::not_found("Bound report template not found"))?;
+            {
+                state
+                    .report_template_repo
+                    .find_by_id(binding.template_id)
+                    .await
+                    .map_err(|error| ApiError::internal(error.to_string()))?
+                    .ok_or_else(|| ApiError::not_found("Bound report template not found"))?
+            } else if let Some(default_code) =
+                orbis_infra::repositories::report_catalog::default_template_code_for_report(
+                    &definition.code,
+                )
+            {
+                state
+                    .report_template_repo
+                    .list_by_org(ctx.tenant_id, Some("published"), None, None)
+                    .await
+                    .map_err(|error| ApiError::internal(error.to_string()))?
+                    .into_iter()
+                    .find(|t| t.deleted_at.is_none() && t.code.as_deref() == Some(default_code))
+                    .ok_or_else(|| {
+                        ApiError::bad_request("No published PDF template is bound to this report")
+                    })?
+            } else {
+                return Err(ApiError::bad_request(
+                    "No published PDF template is bound to this report",
+                ));
+            };
             validate_batch_template(&template, ctx.tenant_id)?;
             title = Some(template.name.clone());
             document_json = Some(published_template_document(&state, &template).await?);

@@ -17,6 +17,7 @@ export { default as AssignmentsWorkspace } from "./assignments-workspace.svelte"
 
 export { default as PromotionWizard } from "./promotion-wizard.svelte";
 export { default as PromotionHistory } from "./promotion-history.svelte";
+export { default as MinistrySyncWizard } from "./ministry-sync-wizard.svelte";
 export { default as ArchivedBanner } from "./archived-banner.svelte";
 
 export { default as ControlGrid } from "./components/control-grid.svelte";
